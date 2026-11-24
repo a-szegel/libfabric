@@ -300,10 +300,13 @@ int efa_test_queue_ope_with_flag(struct fid_ep *ep_fid, struct fid_av *av_fid,
 		 * efa_proto_ope_post_read() asserts a non-empty rma_iov, and
 		 * takes its zero-byte branch while bytes_read_total_len is 0.
 		 */
-		qop->txe->rma_iov_count = 1;
-		qop->txe->rma_iov[0].addr = (uint64_t) qop->buf;
-		qop->txe->rma_iov[0].len = sizeof(qop->buf);
-		qop->txe->rma_iov[0].key = 0x1234;
+		qop->txe->type = EFA_PROTO_TXE_DEVICE_READ;
+		memset(efa_proto_ope_read(qop->txe), 0,
+		       sizeof(struct efa_proto_ope_read));
+		efa_proto_ope_rma(qop->txe)->rma_iov_count = 1;
+		efa_proto_ope_rma(qop->txe)->rma_iov[0].addr = (uint64_t) qop->buf;
+		efa_proto_ope_rma(qop->txe)->rma_iov[0].len = sizeof(qop->buf);
+		efa_proto_ope_rma(qop->txe)->rma_iov[0].key = 0x1234;
 		qop->txe->internal_flags |= EFA_PROTO_OPE_QUEUED_READ;
 		dlist_insert_tail(&qop->txe->queued_entry, &ep->ope_queued_list);
 		break;
@@ -447,8 +450,8 @@ static struct efa_proto_ope *efa_test_find_local_read_txe(struct efa_proto_ep *e
 
 	dlist_foreach(&ep->base_ep.ope_list, item) {
 		ope = container_of(item, struct efa_proto_ope, ep_entry);
-		if (efa_proto_ope_is_txe(ope) &&
-		    ope->local_read_pkt_entry == pke)
+		if (ope->type == EFA_PROTO_TXE_DEVICE_READ &&
+		    efa_proto_txe_device_read(ope)->local_read_pkt_entry == pke)
 			return ope;
 	}
 
