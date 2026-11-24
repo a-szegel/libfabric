@@ -40,11 +40,10 @@ void efa_proto_txe_construct_common(struct efa_proto_ope *txe,
 	}
 
 	txe->internal_flags = internal_flags;
-	txe->bytes_received = 0;
-	txe->bytes_copied = 0;
-	txe->bytes_acked = 0;
-	txe->bytes_sent = 0;
-	txe->window = 0;
+	if (txe->proto && efa_proto_ope_has_sender(txe))
+		efa_proto_txe_init_sender(txe);
+	if (efa_proto_ope_has_receiver(txe))
+		efa_proto_txe_init_receiver(txe);
 	txe->iov_count = msg->iov_count;
 	if (efa_proto_ope_has_rma(txe))
 		efa_proto_ope_rma(txe)->rma_iov_count = 0;
@@ -63,7 +62,6 @@ void efa_proto_txe_construct_common(struct efa_proto_ope *txe,
 
 	/* set flags */
 	txe->fi_flags = efa_proto_msg_get_tx_flags(ep, fi_flags);
-	txe->bytes_runt = 0;
 	dlist_init(&txe->entry);
 
 	switch (op) {
@@ -202,6 +200,7 @@ efa_proto_txe_switch_protocol(struct efa_proto_ope *txe,
 {
 	struct efa_proto_ep *ep = txe->ep;
 	struct efa_proto_ope *new_txe;
+	struct efa_proto_ope_sender old_sender;
 	struct efa_proto_ope_rma old_rma;
 	struct efa_proto_ope old;
 	struct fi_msg msg = {0};
@@ -212,6 +211,8 @@ efa_proto_txe_switch_protocol(struct efa_proto_ope *txe,
 	assert(dlist_empty(&txe->queued_pkts));
 
 	old = *txe;
+	assert(efa_proto_ope_has_sender(txe));
+	old_sender = *efa_proto_ope_sender(txe);
 	if (efa_proto_ope_has_rma(txe))
 		old_rma = *efa_proto_ope_rma(txe);
 
@@ -246,9 +247,10 @@ efa_proto_txe_switch_protocol(struct efa_proto_ope *txe,
 		assert(efa_proto_ope_has_rma(&old));
 		*efa_proto_ope_rma(new_txe) = old_rma;
 	}
-	new_txe->bytes_sent = old.bytes_sent;
-	new_txe->bytes_acked = old.bytes_acked;
-	new_txe->bytes_runt = old.bytes_runt;
+	assert(efa_proto_ope_has_sender(new_txe));
+	efa_proto_ope_sender(new_txe)->bytes_sent = old_sender.bytes_sent;
+	efa_proto_ope_sender(new_txe)->bytes_acked = old_sender.bytes_acked;
+	efa_proto_ope_sender(new_txe)->bytes_runt = old_sender.bytes_runt;
 	new_txe->peer_error_prov_errno = old.peer_error_prov_errno;
 	new_txe->proto = proto;
 	new_txe->req_pkt_type = req_pkt_type;
@@ -2222,7 +2224,8 @@ int efa_proto_rxe_post_local_read_or_queue(struct efa_proto_ope *rxe,
 	/* The rx pkts are held until the local read completes */
 	if (err) {
 		efa_proto_pke_release_rx(efa_proto_txe_device_read(txe)->local_read_pkt_entry);
-			efa_proto_txe_release(txe);
+		efa_proto_txe_device_read(txe)->local_read_pkt_entry = NULL;
+		efa_proto_txe_release(txe);
 	} else {
 		/*Local RDMA read posted*/
 		efa_proto_pke_mark_held(efa_proto_txe_device_read(txe)->local_read_pkt_entry);
@@ -2279,8 +2282,8 @@ static ssize_t efa_proto_ope_post_nonreq_ctrl(struct efa_proto_ope *ope, int pkt
 		pke_handle_sent = &efa_proto_pke_handle_cts_sent;
 		break;
 	case EFA_PROTO_READRSP_PKT:
-		/* READRSP and ATOMRSP carry data from the start of the buffer. */
-		assert(ope->bytes_sent == 0);
+		/* READRSP carries data from the start of the buffer. */
+		assert(efa_proto_ope_sender(ope)->bytes_sent == 0);
 		err = efa_proto_pke_init_readrsp(pkt_entry, ope);
 		pke_handle_sent = &efa_proto_pke_handle_readrsp_sent;
 		break;
@@ -2288,7 +2291,6 @@ static ssize_t efa_proto_ope_post_nonreq_ctrl(struct efa_proto_ope *ope, int pkt
 		err = efa_proto_pke_init_eor(pkt_entry, ope);
 		break;
 	case EFA_PROTO_ATOMRSP_PKT:
-		assert(ope->bytes_sent == 0);
 		err = efa_proto_pke_init_atomrsp(pkt_entry, ope);
 		break;
 	case EFA_PROTO_RECEIPT_PKT:

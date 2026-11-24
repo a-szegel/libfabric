@@ -288,6 +288,9 @@ int efa_test_queue_ope_with_flag(struct fid_ep *ep_fid, struct fid_av *av_fid,
 		efa_proto_ep_queue_rnr_pkt(ep, pkt_entry);
 		break;
 	case EFA_TEST_QUEUED_FLAG_CTRL:
+		/* a txe that sends a CTS is the receiver of an emulated read */
+		qop->txe->type = EFA_PROTO_TXE_LONGCTS_RTR;
+		efa_proto_txe_init_receiver(qop->txe);
 		qop->queued_ctrl_type = EFA_PROTO_CTS_PKT;
 		qop->txe->queued_ctrl_type = qop->queued_ctrl_type;
 		qop->txe->internal_flags |= EFA_PROTO_OPE_QUEUED_CTRL;

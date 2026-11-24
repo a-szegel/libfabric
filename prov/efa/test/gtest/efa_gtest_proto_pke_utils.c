@@ -808,7 +808,7 @@ static ssize_t efa_test_rtm_init_runtread(struct efa_proto_pke *pkt_entry,
 	rtm_hdr->msg_length = txe->total_len;
 	rtm_hdr->send_id = txe->tx_id;
 	rtm_hdr->seg_offset = segment_offset;
-	rtm_hdr->runt_length = txe->bytes_runt;
+	rtm_hdr->runt_length = efa_proto_ope_sender(txe)->bytes_runt;
 	rtm_hdr->read_iov_count = txe->iov_count;
 
 	if (EFA_TEST_RTM_IS_TAGGED(variant)) {
@@ -855,7 +855,7 @@ void efa_test_rtm_init_build(struct fid_ep *ep, struct fid_av *av,
 		return;
 	}
 	if (family == EFA_TEST_RTM_FAM_RUNTREAD)
-		txe->bytes_runt = EFA_TEST_RTM_RUNT_LEN;
+		efa_proto_ope_sender(txe)->bytes_runt = EFA_TEST_RTM_RUNT_LEN;
 
 	pkt_entry = efa_proto_pke_alloc(efa_proto_ep, efa_proto_ep->efa_tx_pkt_pool,
 				      EFA_PROTO_PKE_FROM_EFA_TX_POOL);
@@ -1013,12 +1013,12 @@ void efa_test_rtm_sent_build(struct fid_ep *ep, struct fid_av *av,
 		return;
 	peer = txe->peer;
 	if (family == EFA_TEST_RTM_FAM_RUNTREAD)
-		txe->bytes_runt = EFA_TEST_RTM_RUNT_LEN;
+		efa_proto_ope_sender(txe)->bytes_runt = EFA_TEST_RTM_RUNT_LEN;
 	/* A boundary completion writes to the CQ only when completion is
 	 * requested; ask for it so the test can observe the SEND completion. */
 	txe->fi_flags |= FI_COMPLETION;
-	txe->bytes_sent = bytes_already;
-	txe->bytes_acked = bytes_already;
+	efa_proto_ope_sender(txe)->bytes_sent = bytes_already;
+	efa_proto_ope_sender(txe)->bytes_acked = bytes_already;
 
 	pkt_entry = efa_proto_pke_alloc(efa_proto_ep, efa_proto_ep->efa_tx_pkt_pool,
 				      EFA_PROTO_PKE_FROM_EFA_TX_POOL);
@@ -1072,8 +1072,8 @@ void efa_test_rtm_sent_build(struct fid_ep *ep, struct fid_av *av,
 			break;
 		}
 		/* sent handlers never free the txe; just read the counters. */
-		out->bytes_sent = txe->bytes_sent;
-		out->bytes_acked = txe->bytes_acked;
+		out->bytes_sent = efa_proto_ope_sender(txe)->bytes_sent;
+		out->bytes_acked = efa_proto_ope_sender(txe)->bytes_acked;
 		out->num_read_msg_in_flight =
 			ofi_atomic_get64(&domain->num_read_msg_in_flight) - read_in_flight_before;
 		out->num_runt_bytes_in_flight = peer->num_runt_bytes_in_flight;
@@ -1132,7 +1132,7 @@ void efa_test_rtm_sent_build(struct fid_ep *ep, struct fid_av *av,
 				     NULL) != -FI_EAGAIN);
 	out->num_runt_bytes_in_flight = peer->num_runt_bytes_in_flight;
 	if (out->txe_on_ope_list) {
-		out->bytes_acked = txe->bytes_acked;
+		out->bytes_acked = efa_proto_ope_sender(txe)->bytes_acked;
 		if (!pkt_entry_released)
 			efa_proto_pke_release_tx(pkt_entry);
 		efa_proto_txe_release(txe);
@@ -1347,9 +1347,9 @@ int efa_test_flushes_when_queue_full(struct fid_ep *ep, size_t num_pkts,
 
 		steps[i].ret = efa_proto_pke_copy_payload_to_ope(pke, rxe);
 		steps[i].queued_copy_num = efa_proto_ep->queued_copy_num;
-		steps[i].bytes_copied = rxe->bytes_copied;
+		steps[i].bytes_copied = efa_proto_ope_receiver(rxe)->bytes_copied;
 		steps[i].bytes_queued_blocking_copy =
-			rxe->bytes_queued_blocking_copy;
+			efa_proto_ope_receiver(rxe)->bytes_queued_blocking_copy;
 		steps[i].rx_pkts_released =
 			efa_proto_ep->efa_rx_pkts_to_post - to_post_before;
 	}

@@ -478,6 +478,8 @@ struct efa_proto_ope *efa_unit_test_alloc_txe(struct efa_resource *resource, uin
 
 	efa_proto_txe_construct(txe, efa_proto_ep, peer, &msg, op,
 			      efa_test_txe_type_of_op(op), 0, 0);
+	if (efa_proto_ope_has_sender(txe))
+		efa_proto_txe_init_sender(txe);
 	return txe;
 }
 
