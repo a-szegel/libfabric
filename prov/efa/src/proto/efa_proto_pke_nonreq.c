@@ -975,9 +975,9 @@ static void efa_proto_pke_peer_error_handle_rxe(struct efa_proto_ope *rxe,
 		 * segments, then the rxe (efa_proto_rxe_release frees peer_rxe via
 		 * free_entry, then release_internal).
 		 */
-		if (rxe->unexp_pkt) {
-			efa_proto_pke_release_rx_list(rxe->unexp_pkt);
-			rxe->unexp_pkt = NULL;
+		if (efa_proto_rxe_msg(rxe)->unexp_pkt) {
+			efa_proto_pke_release_rx_list(efa_proto_rxe_msg(rxe)->unexp_pkt);
+			efa_proto_rxe_msg(rxe)->unexp_pkt = NULL;
 		}
 		efa_proto_rxe_release(rxe);
 		return;

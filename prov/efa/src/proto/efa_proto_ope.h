@@ -238,36 +238,18 @@ struct efa_proto_ope {
 	/* linked with tx/rxe_list in rdm_peer */
 	struct dlist_entry peer_entry;			/*   368    16 */
 
-	/* --- cacheline 6 boundary (384 bytes) --- */
-	uint64_t bytes_runt;				/*   384     8 */
-
-	/* the following variables are for RX operation only */
-	/** send progress of an emulated read responder rxe */
-	struct efa_proto_ope_sender rxe_sender;		/*   392    40 */
-	/** receive progress of a message or emulated write rxe */
-	struct efa_proto_ope_receiver rxe_receiver;	/*   432    48 */
-
 #if ENABLE_DEBUG
 	/* linked with ope_recv_list in efa_proto_ep */
 	struct dlist_entry pending_recv_entry;
 #endif
 
-	/* --- cacheline 7 boundary (448 bytes) was 32 bytes ago --- */
-	size_t efa_outstanding_tx_ops;			/*   480     8 */
+	/* --- cacheline 6 boundary (384 bytes) --- */
+	size_t efa_outstanding_tx_ops;			/*   384     8 */
 
-	struct efa_proto_pke *unexp_pkt;		/*   488     8 */
-	/* the rxe_map that the rxe is ever inserted */
-	struct efa_proto_rxe_map *rxe_map;		/*   496     8 */
-	/* end of RX related variables */
-
-	/* used by peer SRX ops */
-	struct fi_peer_rx_entry *peer_rxe;		/*   504     8 */
-
-	/* --- cacheline 8 boundary (512 bytes) --- */
 	/**
 	 * @brief The REQ packet type selected for this ope.
 	 */
-	uint32_t req_pkt_type;				/*   512     4 */
+	uint32_t req_pkt_type;				/*   392     4 */
 
 	/**
 	 * @brief Provider errno to attach when emitting an EFA_PROTO_PEER_ERROR_PKT
@@ -277,10 +259,10 @@ struct efa_proto_ope {
 	 * populate the wire header's prov_errno field. Has no meaning if no
 	 * PEER_ERROR_PKT is being emitted from this ope.
 	 */
-	int peer_error_prov_errno;			/*   516     4 */
+	int peer_error_prov_errno;			/*   396     4 */
 
-	/* size: 520, cachelines: 9, members: 36 */
-	/* sum members: 513, holes: 2, sum holes: 7 */
+	/* size: 400, cachelines: 7, members: 30 */
+	/* sum members: 393, holes: 2, sum holes: 7 */
 };
 
 /**
@@ -351,52 +333,52 @@ struct efa_proto_ope_write {
 
 /** @brief txe of an eager message (EFA_PROTO_TXE_EAGER_MSG) */
 struct efa_proto_txe_eager_msg {
-	struct efa_proto_ope base;			/*     0   520 */
+	struct efa_proto_ope base;			/*     0   400 */
 
-	/* size: 520, cachelines: 9, members: 1 */
+	/* size: 400, cachelines: 7, members: 1 */
 };
 
 /** @brief txe of a zero copy message (EFA_PROTO_TXE_ZERO_COPY_MSG) */
 struct efa_proto_txe_zero_copy_msg {
-	struct efa_proto_ope base;			/*     0   520 */
+	struct efa_proto_ope base;			/*     0   400 */
 
-	/* size: 520, cachelines: 9, members: 1 */
+	/* size: 400, cachelines: 7, members: 1 */
 };
 
 /** @brief txe of a medium message (EFA_PROTO_TXE_MEDIUM_MSG) */
 struct efa_proto_txe_medium_msg {
-	struct efa_proto_ope base;			/*     0   520 */
-	/* --- cacheline 8 boundary (512 bytes) was 8 bytes ago --- */
-	struct efa_proto_ope_sender sender;		/*   520    40 */
+	struct efa_proto_ope base;			/*     0   400 */
+	/* --- cacheline 6 boundary (384 bytes) was 16 bytes ago --- */
+	struct efa_proto_ope_sender sender;		/*   400    40 */
 
-	/* size: 560, cachelines: 9, members: 2 */
+	/* size: 440, cachelines: 7, members: 2 */
 };
 
 /** @brief txe of a long CTS message (EFA_PROTO_TXE_LONGCTS_MSG) */
 struct efa_proto_txe_longcts_msg {
-	struct efa_proto_ope base;			/*     0   520 */
-	/* --- cacheline 8 boundary (512 bytes) was 8 bytes ago --- */
-	struct efa_proto_ope_sender sender;		/*   520    40 */
+	struct efa_proto_ope base;			/*     0   400 */
+	/* --- cacheline 6 boundary (384 bytes) was 16 bytes ago --- */
+	struct efa_proto_ope_sender sender;		/*   400    40 */
 
-	/* size: 560, cachelines: 9, members: 2 */
+	/* size: 440, cachelines: 7, members: 2 */
 };
 
 /** @brief txe of a long read message (EFA_PROTO_TXE_LONGREAD_MSG) */
 struct efa_proto_txe_longread_msg {
-	struct efa_proto_ope base;			/*     0   520 */
-	/* --- cacheline 8 boundary (512 bytes) was 8 bytes ago --- */
-	struct efa_proto_ope_sender sender;		/*   520    40 */
+	struct efa_proto_ope base;			/*     0   400 */
+	/* --- cacheline 6 boundary (384 bytes) was 16 bytes ago --- */
+	struct efa_proto_ope_sender sender;		/*   400    40 */
 
-	/* size: 560, cachelines: 9, members: 2 */
+	/* size: 440, cachelines: 7, members: 2 */
 };
 
 /** @brief txe of a runt read message (EFA_PROTO_TXE_RUNTREAD_MSG) */
 struct efa_proto_txe_runtread_msg {
-	struct efa_proto_ope base;			/*     0   520 */
-	/* --- cacheline 8 boundary (512 bytes) was 8 bytes ago --- */
-	struct efa_proto_ope_sender sender;		/*   520    40 */
+	struct efa_proto_ope base;			/*     0   400 */
+	/* --- cacheline 6 boundary (384 bytes) was 16 bytes ago --- */
+	struct efa_proto_ope_sender sender;		/*   400    40 */
 
-	/* size: 560, cachelines: 9, members: 2 */
+	/* size: 440, cachelines: 7, members: 2 */
 };
 
 /**
@@ -404,104 +386,104 @@ struct efa_proto_txe_runtread_msg {
  * for the peer's handshake (EFA_PROTO_TXE_RMA_BEFORE_HANDSHAKE)
  */
 struct efa_proto_txe_rma {
-	struct efa_proto_ope base;			/*     0   520 */
-	/* --- cacheline 8 boundary (512 bytes) was 8 bytes ago --- */
-	struct efa_proto_ope_rma rma;			/*   520   104 */
+	struct efa_proto_ope base;			/*     0   400 */
+	/* --- cacheline 6 boundary (384 bytes) was 16 bytes ago --- */
+	struct efa_proto_ope_rma rma;			/*   400   104 */
 
-	/* size: 624, cachelines: 10, members: 2 */
+	/* size: 504, cachelines: 8, members: 2 */
 };
 
 /** @brief txe of an emulated eager write (EFA_PROTO_TXE_EAGER_WRITE) */
 struct efa_proto_txe_eager_write {
-	struct efa_proto_ope base;			/*     0   520 */
-	/* --- cacheline 8 boundary (512 bytes) was 8 bytes ago --- */
-	struct efa_proto_ope_rma rma;			/*   520   104 */
+	struct efa_proto_ope base;			/*     0   400 */
+	/* --- cacheline 6 boundary (384 bytes) was 16 bytes ago --- */
+	struct efa_proto_ope_rma rma;			/*   400   104 */
 
-	/* size: 624, cachelines: 10, members: 2 */
+	/* size: 504, cachelines: 8, members: 2 */
 };
 
 /** @brief txe of an emulated long CTS write (EFA_PROTO_TXE_LONGCTS_WRITE) */
 struct efa_proto_txe_longcts_write {
-	struct efa_proto_ope base;			/*     0   520 */
-	/* --- cacheline 8 boundary (512 bytes) was 8 bytes ago --- */
-	struct efa_proto_ope_rma rma;			/*   520   104 */
-	/* --- cacheline 9 boundary (576 bytes) was 48 bytes ago --- */
-	struct efa_proto_ope_sender sender;		/*   624    40 */
+	struct efa_proto_ope base;			/*     0   400 */
+	/* --- cacheline 6 boundary (384 bytes) was 16 bytes ago --- */
+	struct efa_proto_ope_rma rma;			/*   400   104 */
+	/* --- cacheline 7 boundary (448 bytes) was 56 bytes ago --- */
+	struct efa_proto_ope_sender sender;		/*   504    40 */
 
-	/* size: 664, cachelines: 11, members: 3 */
+	/* size: 544, cachelines: 9, members: 3 */
 };
 
 /** @brief txe of an emulated long read write (EFA_PROTO_TXE_LONGREAD_WRITE) */
 struct efa_proto_txe_longread_write {
-	struct efa_proto_ope base;			/*     0   520 */
-	/* --- cacheline 8 boundary (512 bytes) was 8 bytes ago --- */
-	struct efa_proto_ope_rma rma;			/*   520   104 */
-	/* --- cacheline 9 boundary (576 bytes) was 48 bytes ago --- */
-	struct efa_proto_ope_sender sender;		/*   624    40 */
+	struct efa_proto_ope base;			/*     0   400 */
+	/* --- cacheline 6 boundary (384 bytes) was 16 bytes ago --- */
+	struct efa_proto_ope_rma rma;			/*   400   104 */
+	/* --- cacheline 7 boundary (448 bytes) was 56 bytes ago --- */
+	struct efa_proto_ope_sender sender;		/*   504    40 */
 
-	/* size: 664, cachelines: 11, members: 3 */
+	/* size: 544, cachelines: 9, members: 3 */
 };
 
 /** @brief txe of an emulated short read (EFA_PROTO_TXE_SHORT_RTR) */
 struct efa_proto_txe_short_rtr {
-	struct efa_proto_ope base;			/*     0   520 */
-	/* --- cacheline 8 boundary (512 bytes) was 8 bytes ago --- */
-	struct efa_proto_ope_rma rma;			/*   520   104 */
-	/* --- cacheline 9 boundary (576 bytes) was 48 bytes ago --- */
-	struct efa_proto_ope_receiver receiver;		/*   624    48 */
+	struct efa_proto_ope base;			/*     0   400 */
+	/* --- cacheline 6 boundary (384 bytes) was 16 bytes ago --- */
+	struct efa_proto_ope_rma rma;			/*   400   104 */
+	/* --- cacheline 7 boundary (448 bytes) was 56 bytes ago --- */
+	struct efa_proto_ope_receiver receiver;		/*   504    48 */
 
-	/* size: 672, cachelines: 11, members: 3 */
+	/* size: 552, cachelines: 9, members: 3 */
 };
 
 /** @brief txe of an emulated long CTS read (EFA_PROTO_TXE_LONGCTS_RTR) */
 struct efa_proto_txe_longcts_rtr {
-	struct efa_proto_ope base;			/*     0   520 */
-	/* --- cacheline 8 boundary (512 bytes) was 8 bytes ago --- */
-	struct efa_proto_ope_rma rma;			/*   520   104 */
-	/* --- cacheline 9 boundary (576 bytes) was 48 bytes ago --- */
-	struct efa_proto_ope_receiver receiver;		/*   624    48 */
+	struct efa_proto_ope base;			/*     0   400 */
+	/* --- cacheline 6 boundary (384 bytes) was 16 bytes ago --- */
+	struct efa_proto_ope_rma rma;			/*   400   104 */
+	/* --- cacheline 7 boundary (448 bytes) was 56 bytes ago --- */
+	struct efa_proto_ope_receiver receiver;		/*   504    48 */
 
-	/* size: 672, cachelines: 11, members: 3 */
+	/* size: 552, cachelines: 9, members: 3 */
 };
 
 /** @brief txe of an RDMA write (EFA_PROTO_TXE_DEVICE_WRITE) */
 struct efa_proto_txe_device_write {
-	struct efa_proto_ope base;			/*     0   520 */
-	/* --- cacheline 8 boundary (512 bytes) was 8 bytes ago --- */
-	struct efa_proto_ope_rma rma;			/*   520   104 */
-	/* --- cacheline 9 boundary (576 bytes) was 48 bytes ago --- */
-	struct efa_proto_ope_write write;		/*   624    24 */
+	struct efa_proto_ope base;			/*     0   400 */
+	/* --- cacheline 6 boundary (384 bytes) was 16 bytes ago --- */
+	struct efa_proto_ope_rma rma;			/*   400   104 */
+	/* --- cacheline 7 boundary (448 bytes) was 56 bytes ago --- */
+	struct efa_proto_ope_write write;		/*   504    24 */
 
-	/* size: 648, cachelines: 11, members: 3 */
+	/* size: 528, cachelines: 9, members: 3 */
 };
 
 /** @brief txe of an RDMA read or a local read (EFA_PROTO_TXE_DEVICE_READ) */
 struct efa_proto_txe_device_read {
-	struct efa_proto_ope base;			/*     0   520 */
-	/* --- cacheline 8 boundary (512 bytes) was 8 bytes ago --- */
-	struct efa_proto_ope_rma rma;			/*   520   104 */
-	/* --- cacheline 9 boundary (576 bytes) was 48 bytes ago --- */
-	struct efa_proto_ope_read read;			/*   624    32 */
-	/* --- cacheline 10 boundary (640 bytes) was 16 bytes ago --- */
+	struct efa_proto_ope base;			/*     0   400 */
+	/* --- cacheline 6 boundary (384 bytes) was 16 bytes ago --- */
+	struct efa_proto_ope_rma rma;			/*   400   104 */
+	/* --- cacheline 7 boundary (448 bytes) was 56 bytes ago --- */
+	struct efa_proto_ope_read read;			/*   504    32 */
+	/* --- cacheline 8 boundary (512 bytes) was 24 bytes ago --- */
 	/** the source packet entry of a local read */
-	struct efa_proto_pke *local_read_pkt_entry;	/*   656     8 */
+	struct efa_proto_pke *local_read_pkt_entry;	/*   536     8 */
 
-	/* size: 664, cachelines: 11, members: 4 */
+	/* size: 544, cachelines: 9, members: 4 */
 };
 
 /** @brief txe of an atomic operation (EFA_PROTO_TXE_ATOMIC) */
 struct efa_proto_txe_atomic {
-	struct efa_proto_ope base;			/*     0   520 */
-	/* --- cacheline 8 boundary (512 bytes) was 8 bytes ago --- */
-	struct efa_proto_ope_rma rma;			/*   520   104 */
-	/* --- cacheline 9 boundary (576 bytes) was 48 bytes ago --- */
-	struct efa_proto_atomic_hdr atomic_hdr;		/*   624     8 */
-	const struct efa_proto_atomic_proto *atomic_proto; /*   632     8 */
-	/* --- cacheline 10 boundary (640 bytes) --- */
+	struct efa_proto_ope base;			/*     0   400 */
+	/* --- cacheline 6 boundary (384 bytes) was 16 bytes ago --- */
+	struct efa_proto_ope_rma rma;			/*   400   104 */
+	/* --- cacheline 7 boundary (448 bytes) was 56 bytes ago --- */
+	struct efa_proto_atomic_hdr atomic_hdr;		/*   504     8 */
+	/* --- cacheline 8 boundary (512 bytes) --- */
+	const struct efa_proto_atomic_proto *atomic_proto; /*   512     8 */
 	/** only fetch and compare atomics use this */
-	struct efa_proto_atomic_ex atomic_ex;		/*   640   208 */
+	struct efa_proto_atomic_ex atomic_ex;		/*   520   208 */
 
-	/* size: 848, cachelines: 14, members: 5 */
+	/* size: 728, cachelines: 12, members: 5 */
 };
 
 #define EFA_PROTO_TXE_ASSERT_RMA_FIRST(type)					\
@@ -522,13 +504,23 @@ EFA_PROTO_TXE_ASSERT_RMA_FIRST(struct efa_proto_txe_atomic);
  * Only EFA_PROTO_RXE_MSG_READ uses the rma and read groups.
  */
 struct efa_proto_rxe_msg {
-	struct efa_proto_ope base;			/*     0   520 */
-	/* --- cacheline 8 boundary (512 bytes) was 8 bytes ago --- */
-	struct efa_proto_ope_rma rma;			/*   520   104 */
-	/* --- cacheline 9 boundary (576 bytes) was 48 bytes ago --- */
-	struct efa_proto_ope_read read;			/*   624    32 */
+	struct efa_proto_ope base;			/*     0   400 */
+	/* --- cacheline 6 boundary (384 bytes) was 16 bytes ago --- */
+	struct efa_proto_ope_receiver receiver;		/*   400    48 */
+	/* --- cacheline 7 boundary (448 bytes) --- */
+	/** unexpected packets held until the message is matched */
+	struct efa_proto_pke *unexp_pkt;		/*   448     8 */
+	/** used by peer SRX ops */
+	struct fi_peer_rx_entry *peer_rxe;		/*   456     8 */
+	/** the rxe_map that the rxe is ever inserted */
+	struct efa_proto_rxe_map *rxe_map;		/*   464     8 */
+	/** bytes the sender sent in the REQ packets of a runt read */
+	uint64_t bytes_runt;				/*   472     8 */
+	struct efa_proto_ope_rma rma;			/*   480   104 */
+	/* --- cacheline 9 boundary (576 bytes) was 8 bytes ago --- */
+	struct efa_proto_ope_read read;			/*   584    32 */
 
-	/* size: 656, cachelines: 11, members: 3 */
+	/* size: 616, cachelines: 10, members: 8 */
 };
 
 /**
@@ -538,57 +530,71 @@ struct efa_proto_rxe_msg {
  * Only EFA_PROTO_RXE_WRITE_READ uses the rma and read groups.
  */
 struct efa_proto_rxe_write {
-	struct efa_proto_ope base;			/*     0   520 */
-	/* --- cacheline 8 boundary (512 bytes) was 8 bytes ago --- */
-	struct efa_proto_ope_rma rma;			/*   520   104 */
-	/* --- cacheline 9 boundary (576 bytes) was 48 bytes ago --- */
-	struct efa_proto_ope_read read;			/*   624    32 */
+	struct efa_proto_ope base;			/*     0   400 */
+	/* --- cacheline 6 boundary (384 bytes) was 16 bytes ago --- */
+	struct efa_proto_ope_receiver receiver;		/*   400    48 */
+	/* --- cacheline 7 boundary (448 bytes) --- */
+	struct efa_proto_ope_rma rma;			/*   448   104 */
+	/* --- cacheline 8 boundary (512 bytes) was 40 bytes ago --- */
+	struct efa_proto_ope_read read;			/*   552    32 */
 
-	/* size: 656, cachelines: 11, members: 3 */
+	/* size: 584, cachelines: 10, members: 4 */
+};
+
+/**
+ * @brief rxe of an emulated read responder (EFA_PROTO_RXE_READ_RSP)
+ */
+struct efa_proto_rxe_read_rsp {
+	struct efa_proto_ope base;			/*     0   400 */
+	/* --- cacheline 6 boundary (384 bytes) was 16 bytes ago --- */
+	struct efa_proto_ope_sender sender;		/*   400    40 */
+
+	/* size: 440, cachelines: 7, members: 2 */
 };
 
 /**
  * @brief rxe of an atomic responder (EFA_PROTO_RXE_ATOMIC)
  */
 struct efa_proto_rxe_atomic {
-	struct efa_proto_ope base;			/*     0   520 */
-	/* --- cacheline 8 boundary (512 bytes) was 8 bytes ago --- */
-	struct efa_proto_atomic_hdr atomic_hdr;		/*   520     8 */
-	char *atomrsp_data;				/*   528     8 */
+	struct efa_proto_ope base;			/*     0   400 */
+	/* --- cacheline 6 boundary (384 bytes) was 16 bytes ago --- */
+	struct efa_proto_atomic_hdr atomic_hdr;		/*   400     8 */
+	char *atomrsp_data;				/*   408     8 */
 
-	/* size: 536, cachelines: 9, members: 3 */
+	/* size: 416, cachelines: 7, members: 3 */
 };
 
 /**
  * @brief An entry of the txe pool, which holds a txe of any type.
  */
 union efa_proto_txe_slot {
-	struct efa_proto_ope base;			/*     0   520 */
-	struct efa_proto_txe_eager_msg eager_msg;	/*     0   520 */
-	struct efa_proto_txe_zero_copy_msg zero_copy_msg; /*     0   520 */
-	struct efa_proto_txe_medium_msg medium_msg;	/*     0   560 */
-	struct efa_proto_txe_longcts_msg longcts_msg;	/*     0   560 */
-	struct efa_proto_txe_longread_msg longread_msg;	/*     0   560 */
-	struct efa_proto_txe_runtread_msg runtread_msg;	/*     0   560 */
-	struct efa_proto_txe_rma rma;			/*     0   624 */
-	struct efa_proto_txe_eager_write eager_write;	/*     0   624 */
-	struct efa_proto_txe_longcts_write longcts_write; /*     0   664 */
-	struct efa_proto_txe_longread_write longread_write; /*     0   664 */
-	struct efa_proto_txe_short_rtr short_rtr;	/*     0   672 */
-	struct efa_proto_txe_longcts_rtr longcts_rtr;	/*     0   672 */
-	struct efa_proto_txe_device_write device_write;	/*     0   648 */
-	struct efa_proto_txe_device_read device_read;	/*     0   664 */
-	struct efa_proto_txe_atomic atomic;		/*     0   848 */
+	struct efa_proto_ope base;			/*     0   400 */
+	struct efa_proto_txe_eager_msg eager_msg;	/*     0   400 */
+	struct efa_proto_txe_zero_copy_msg zero_copy_msg; /*     0   400 */
+	struct efa_proto_txe_medium_msg medium_msg;	/*     0   440 */
+	struct efa_proto_txe_longcts_msg longcts_msg;	/*     0   440 */
+	struct efa_proto_txe_longread_msg longread_msg;	/*     0   440 */
+	struct efa_proto_txe_runtread_msg runtread_msg;	/*     0   440 */
+	struct efa_proto_txe_rma rma;			/*     0   504 */
+	struct efa_proto_txe_eager_write eager_write;	/*     0   504 */
+	struct efa_proto_txe_longcts_write longcts_write; /*     0   544 */
+	struct efa_proto_txe_longread_write longread_write; /*     0   544 */
+	struct efa_proto_txe_short_rtr short_rtr;	/*     0   552 */
+	struct efa_proto_txe_longcts_rtr longcts_rtr;	/*     0   552 */
+	struct efa_proto_txe_device_write device_write;	/*     0   528 */
+	struct efa_proto_txe_device_read device_read;	/*     0   544 */
+	struct efa_proto_txe_atomic atomic;		/*     0   728 */
 };
 
 /**
  * @brief An entry of the rxe pool, which holds an rxe of any type.
  */
 union efa_proto_rxe_slot {
-	struct efa_proto_ope base;			/*     0   520 */
-	struct efa_proto_rxe_msg msg;			/*     0   656 */
-	struct efa_proto_rxe_write write;		/*     0   656 */
-	struct efa_proto_rxe_atomic atomic;		/*     0   536 */
+	struct efa_proto_ope base;			/*     0   400 */
+	struct efa_proto_rxe_msg msg;			/*     0   616 */
+	struct efa_proto_rxe_write write;		/*     0   584 */
+	struct efa_proto_rxe_read_rsp read_rsp;		/*     0   440 */
+	struct efa_proto_rxe_atomic atomic;		/*     0   416 */
 };
 
 static inline struct efa_proto_txe_atomic *efa_proto_txe_atomic(struct efa_proto_ope *txe)
@@ -655,6 +661,12 @@ static inline struct efa_proto_rxe_write *efa_proto_rxe_write(struct efa_proto_o
 static inline bool efa_proto_txe_is_msg(const struct efa_proto_ope *txe)
 {
 	return txe->type <= EFA_PROTO_TXE_RUNTREAD_MSG;
+}
+
+static inline struct efa_proto_rxe_read_rsp *efa_proto_rxe_read_rsp(struct efa_proto_ope *rxe)
+{
+	assert(rxe->type == EFA_PROTO_RXE_READ_RSP);
+	return container_of(rxe, struct efa_proto_rxe_read_rsp, base);
 }
 
 /**
@@ -759,8 +771,7 @@ static inline struct efa_proto_ope_sender *efa_proto_ope_sender(struct efa_proto
 	case EFA_PROTO_TXE_LONGREAD_WRITE:
 		return &container_of(ope, struct efa_proto_txe_longread_write, base)->sender;
 	default:
-		assert(ope->type == EFA_PROTO_RXE_READ_RSP);
-		return &ope->rxe_sender;
+		return &efa_proto_rxe_read_rsp(ope)->sender;
 	}
 }
 
@@ -772,9 +783,10 @@ static inline struct efa_proto_ope_receiver *efa_proto_ope_receiver(struct efa_p
 	switch (ope->type) {
 	case EFA_PROTO_RXE_MSG:
 	case EFA_PROTO_RXE_MSG_READ:
+		return &efa_proto_rxe_msg(ope)->receiver;
 	case EFA_PROTO_RXE_WRITE:
 	case EFA_PROTO_RXE_WRITE_READ:
-		return &ope->rxe_receiver;
+		return &efa_proto_rxe_write(ope)->receiver;
 	case EFA_PROTO_TXE_SHORT_RTR:
 		return &container_of(ope, struct efa_proto_txe_short_rtr, base)->receiver;
 	default:
