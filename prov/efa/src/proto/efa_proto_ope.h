@@ -71,14 +71,21 @@ enum efa_proto_ope_state {
 	EFA_PROTO_OPE_ERR, /*< ope is in error state */
 };
 
+/*
+ * The offset and size comments in the ope structs are pahole's for a release
+ * build. Update them with pahole when a struct changes.
+ */
+
 /**
  * @brief basic information of an atomic operation
  * used by all 3 types of atomic operations: fetch, compare and write
  */
 struct efa_proto_atomic_hdr {
 	/* atomic_op is different from tx_op */
-	uint32_t atomic_op;
-	uint32_t datatype;
+	uint32_t atomic_op;				/*     0     4 */
+	uint32_t datatype;				/*     4     4 */
+
+	/* size: 8, cachelines: 1, members: 2 */
 };
 
 /**
@@ -88,12 +95,19 @@ struct efa_proto_atomic_hdr {
  *     comp stands for compare
  */
 struct efa_proto_atomic_ex {
-	struct iovec resp_iov[EFA_PROTO_IOV_LIMIT];
-	int resp_iov_count;
-	struct iovec comp_iov[EFA_PROTO_IOV_LIMIT];
-	int comp_iov_count;
-	void *result_desc[EFA_PROTO_IOV_LIMIT];
-	void *compare_desc[EFA_PROTO_IOV_LIMIT];
+	struct iovec resp_iov[EFA_PROTO_IOV_LIMIT];	/*     0    64 */
+	/* --- cacheline 1 boundary (64 bytes) --- */
+	int resp_iov_count;				/*    64     4 */
+	/* XXX 4 bytes hole */
+	struct iovec comp_iov[EFA_PROTO_IOV_LIMIT];	/*    72    64 */
+	/* --- cacheline 2 boundary (128 bytes) was 8 bytes ago --- */
+	int comp_iov_count;				/*   136     4 */
+	/* XXX 4 bytes hole */
+	void *result_desc[EFA_PROTO_IOV_LIMIT];		/*   144    32 */
+	void *compare_desc[EFA_PROTO_IOV_LIMIT];	/*   176    32 */
+
+	/* size: 208, cachelines: 4, members: 6 */
+	/* sum members: 200, holes: 2, sum holes: 8 */
 };
 
 /**
@@ -110,7 +124,7 @@ enum efa_proto_cuda_copy_method {
  *
  */
 struct efa_proto_ope {
-	enum efa_proto_ope_type type;
+	enum efa_proto_ope_type type;			/*     0     4 */
 	/**
 	 * @brief generation of this pool slot
 	 *
@@ -120,32 +134,31 @@ struct efa_proto_ope {
 	 * it so a peer's id stops resolving once the slot moves on. That second
 	 * use is not debug only, so this must stay correct in release builds.
 	 */
-	uint8_t gen;
+	uint8_t gen;					/*     4     1 */
+	/* XXX 3 bytes hole */
 
-	struct efa_proto_ep *ep;
-	struct efa_proto_peer *peer;
-	struct efa_proto_proto *proto; /**< protocol selected for the operation; NULL when it uses none */
-	const struct efa_proto_atomic_proto *atomic_proto;
+	struct efa_proto_ep *ep;			/*     8     8 */
+	struct efa_proto_peer *peer;			/*    16     8 */
+	/** protocol selected for the operation; NULL when it uses none */
+	struct efa_proto_proto *proto;			/*    24     8 */
 
-	uint32_t tx_id;
-	uint32_t rx_id;
-	uint32_t op;
+	uint32_t tx_id;					/*    32     4 */
+	uint32_t rx_id;					/*    36     4 */
+	uint32_t op;					/*    40     4 */
 
-	struct efa_proto_atomic_hdr atomic_hdr;
-	struct efa_proto_atomic_ex atomic_ex;
+	uint32_t msg_id;				/*    44     4 */
 
-	uint32_t msg_id;
+	uint64_t tag;					/*    48     8 */
 
-	uint64_t tag;
+	int64_t window;					/*    56     8 */
 
-	int64_t window;
+	/* --- cacheline 1 boundary (64 bytes) --- */
+	uint64_t total_len;				/*    64     8 */
 
-	uint64_t total_len;
+	enum efa_proto_ope_state state;			/*    72     4 */
+	int queued_ctrl_type;				/*    76     4 */
 
-	enum efa_proto_ope_state state;
-	int queued_ctrl_type;
-
-	uint64_t fi_flags;
+	uint64_t fi_flags;				/*    80     8 */
 
 	/**
 	 * @brief used by EFA provider to check status of an operation entry
@@ -156,92 +169,100 @@ struct efa_proto_ope {
 	 * This flag is different from #cq_entry.flags, which is
 	 * applied to CQ entry's returned to user.
 	 */
-	uint32_t internal_flags;
+	uint32_t internal_flags;			/*    88     4 */
+	/* XXX 4 bytes hole */
 
-	size_t iov_count;
-	struct iovec iov[EFA_PROTO_IOV_LIMIT];
-	void *desc[EFA_PROTO_IOV_LIMIT];
+	size_t iov_count;				/*    96     8 */
+	struct iovec iov[EFA_PROTO_IOV_LIMIT];		/*   104    64 */
+	/* --- cacheline 2 boundary (128 bytes) was 40 bytes ago --- */
+	void *desc[EFA_PROTO_IOV_LIMIT];		/*   168    32 */
+	/* --- cacheline 3 boundary (192 bytes) was 8 bytes ago --- */
 	/**
 	 * Snapshots of each desc[i] efa_proto_mr generation counter,
 	 * captured at dispatch time (and re-captured whenever desc[] is
 	 * rewritten). Used by the data path to detect a closed MR.
 	 */
-	uint32_t desc_gen[EFA_PROTO_IOV_LIMIT];
-	struct fid_mr *mr[EFA_PROTO_IOV_LIMIT];
+	uint32_t desc_gen[EFA_PROTO_IOV_LIMIT];		/*   200    16 */
+	struct fid_mr *mr[EFA_PROTO_IOV_LIMIT];		/*   216    32 */
 
-	size_t rma_iov_count;
-	struct fi_rma_iov rma_iov[EFA_PROTO_IOV_LIMIT];
+	size_t rma_iov_count;				/*   248     8 */
+	/* --- cacheline 4 boundary (256 bytes) --- */
+	struct fi_rma_iov rma_iov[EFA_PROTO_IOV_LIMIT];	/*   256    96 */
 
-	struct fi_cq_tagged_entry cq_entry;
+	/* --- cacheline 5 boundary (320 bytes) was 32 bytes ago --- */
+	struct fi_cq_tagged_entry cq_entry;		/*   352    48 */
 
+	/* --- cacheline 6 boundary (384 bytes) was 16 bytes ago --- */
 	/* entry is linked with ope_longcts_send_list in efa_proto_ep */
-	struct dlist_entry entry;
+	struct dlist_entry entry;			/*   400    16 */
 
 	/* ep_entry is linked to base_ep.ope_list */
-	struct dlist_entry ep_entry;
+	struct dlist_entry ep_entry;			/*   416    16 */
 
 	/* ack_list_entry is linked to ope_posted_ack_list in efa_proto_ep */
-	struct dlist_entry ack_list_entry;
+	struct dlist_entry ack_list_entry;		/*   432    16 */
 
+	/* --- cacheline 7 boundary (448 bytes) --- */
 	/* queued_entry is linked with ope_queued_list in efa_proto_ep */
-	struct dlist_entry queued_entry;
+	struct dlist_entry queued_entry;		/*   448    16 */
 
 	/* Queued packets due to TX queue full or RNR backoff */
-	struct dlist_entry queued_pkts;
-
+	struct dlist_entry queued_pkts;			/*   464    16 */
 
 	/* linked with tx/rxe_list in rdm_peer */
-	struct dlist_entry peer_entry;
+	struct dlist_entry peer_entry;			/*   480    16 */
 
-	uint64_t bytes_runt;
-	uint64_t bytes_runt_in_flight;
+	uint64_t bytes_runt;				/*   496     8 */
+	uint64_t bytes_runt_in_flight;			/*   504     8 */
 
+	/* --- cacheline 8 boundary (512 bytes) --- */
 	/* the following variables are for RX operation only */
-	uint64_t bytes_received;
-	uint64_t bytes_received_via_mulreq;
-	uint64_t bytes_copied;
-	uint64_t bytes_queued_blocking_copy;
+	uint64_t bytes_received;			/*   512     8 */
+	uint64_t bytes_received_via_mulreq;		/*   520     8 */
+	uint64_t bytes_copied;				/*   528     8 */
+	uint64_t bytes_queued_blocking_copy;		/*   536     8 */
 
 #if ENABLE_DEBUG
 	/* linked with ope_recv_list in efa_proto_ep */
 	struct dlist_entry pending_recv_entry;
 #endif
 
-	size_t efa_outstanding_tx_ops;
+	size_t efa_outstanding_tx_ops;			/*   544     8 */
 
-	struct efa_proto_pke *unexp_pkt;
-	char *atomrsp_data;
-	enum efa_proto_cuda_copy_method cuda_copy_method;
+	struct efa_proto_pke *unexp_pkt;		/*   552     8 */
+	enum efa_proto_cuda_copy_method cuda_copy_method; /*   560     4 */
 	/* Pending error from posting the next CTS, or zero. */
-	int cts_post_err;
+	int cts_post_err;				/*   564     4 */
 	/* the rxe_map that the rxe is ever inserted */
-	struct efa_proto_rxe_map *rxe_map;
+	struct efa_proto_rxe_map *rxe_map;		/*   568     8 */
+	/* --- cacheline 9 boundary (576 bytes) --- */
 	/* end of RX related variables */
 	/* the following variables are for TX operation only */
-	uint64_t bytes_acked;
-	uint64_t bytes_sent;
+	uint64_t bytes_acked;				/*   576     8 */
+	uint64_t bytes_sent;				/*   584     8 */
 	/* end of TX only variables */
 
-	uint64_t bytes_read_completed;
-	uint64_t bytes_read_submitted;
-	uint64_t bytes_read_total_len;
-	uint64_t bytes_read_offset;
+	uint64_t bytes_read_completed;			/*   592     8 */
+	uint64_t bytes_read_submitted;			/*   600     8 */
+	uint64_t bytes_read_total_len;			/*   608     8 */
+	uint64_t bytes_read_offset;			/*   616     8 */
 
 	/* counters for rma writes */
-	uint64_t bytes_write_completed;
-	uint64_t bytes_write_submitted;
-	uint64_t bytes_write_total_len;
+	uint64_t bytes_write_completed;			/*   624     8 */
+	uint64_t bytes_write_submitted;			/*   632     8 */
+	/* --- cacheline 10 boundary (640 bytes) --- */
+	uint64_t bytes_write_total_len;			/*   640     8 */
 
 	/* used by peer SRX ops */
-	struct fi_peer_rx_entry *peer_rxe;
+	struct fi_peer_rx_entry *peer_rxe;		/*   648     8 */
 
 	/** the source packet entry of a local read operation */
-	struct efa_proto_pke *local_read_pkt_entry;
+	struct efa_proto_pke *local_read_pkt_entry;	/*   656     8 */
 
 	/**
 	 * @brief The REQ packet type selected for this ope.
 	 */
-	uint32_t req_pkt_type;
+	uint32_t req_pkt_type;				/*   664     4 */
 
 	/**
 	 * @brief Provider errno to attach when emitting an EFA_PROTO_PEER_ERROR_PKT
@@ -251,7 +272,10 @@ struct efa_proto_ope {
 	 * populate the wire header's prov_errno field. Has no meaning if no
 	 * PEER_ERROR_PKT is being emitted from this ope.
 	 */
-	int peer_error_prov_errno;
+	int peer_error_prov_errno;			/*   668     4 */
+
+	/* size: 672, cachelines: 11, members: 54 */
+	/* sum members: 665, holes: 2, sum holes: 7 */
 };
 
 /**
@@ -276,6 +300,60 @@ static inline bool efa_proto_ope_is_rxe(const struct efa_proto_ope *ope)
 static inline enum efa_proto_ope_side efa_proto_ope_side(const struct efa_proto_ope *ope)
 {
 	return efa_proto_ope_is_txe(ope) ? EFA_PROTO_TXE : EFA_PROTO_RXE;
+}
+
+/**
+ * @brief txe of an atomic operation (EFA_PROTO_TXE_ATOMIC)
+ */
+struct efa_proto_txe_atomic {
+	struct efa_proto_ope base;			/*     0   672 */
+	/* --- cacheline 10 boundary (640 bytes) was 32 bytes ago --- */
+	struct efa_proto_atomic_hdr atomic_hdr;		/*   672     8 */
+	const struct efa_proto_atomic_proto *atomic_proto; /*   680     8 */
+	/** only fetch and compare atomics use this */
+	struct efa_proto_atomic_ex atomic_ex;		/*   688   208 */
+
+	/* size: 896, cachelines: 14, members: 4 */
+};
+
+/**
+ * @brief rxe of an atomic responder (EFA_PROTO_RXE_ATOMIC)
+ */
+struct efa_proto_rxe_atomic {
+	struct efa_proto_ope base;			/*     0   672 */
+	/* --- cacheline 10 boundary (640 bytes) was 32 bytes ago --- */
+	struct efa_proto_atomic_hdr atomic_hdr;		/*   672     8 */
+	char *atomrsp_data;				/*   680     8 */
+
+	/* size: 688, cachelines: 11, members: 3 */
+};
+
+/**
+ * @brief An entry of the txe pool, which holds a txe of any type.
+ */
+union efa_proto_txe_slot {
+	struct efa_proto_ope base;			/*     0   672 */
+	struct efa_proto_txe_atomic atomic;		/*     0   896 */
+};
+
+/**
+ * @brief An entry of the rxe pool, which holds an rxe of any type.
+ */
+union efa_proto_rxe_slot {
+	struct efa_proto_ope base;			/*     0   672 */
+	struct efa_proto_rxe_atomic atomic;		/*     0   688 */
+};
+
+static inline struct efa_proto_txe_atomic *efa_proto_txe_atomic(struct efa_proto_ope *txe)
+{
+	assert(txe->type == EFA_PROTO_TXE_ATOMIC);
+	return container_of(txe, struct efa_proto_txe_atomic, base);
+}
+
+static inline struct efa_proto_rxe_atomic *efa_proto_rxe_atomic(struct efa_proto_ope *rxe)
+{
+	assert(rxe->type == EFA_PROTO_RXE_ATOMIC);
+	return container_of(rxe, struct efa_proto_rxe_atomic, base);
 }
 
 /* Every bit set is reserved as an ope id that is never legal, so a peer-owned
