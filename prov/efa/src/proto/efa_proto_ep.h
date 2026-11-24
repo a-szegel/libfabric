@@ -320,7 +320,7 @@ efa_proto_ep_live_txe_from_id(struct efa_proto_ep *ep, uint32_t txe_id)
 	}
 
 	txe = ofi_bufpool_get_ibuf(ep->base_ep.txe_pool, index);
-	assert(txe->type == EFA_PROTO_TXE);
+	assert(efa_proto_ope_is_txe(txe));
 
 	if (txe->gen != efa_proto_txe_id_gen(txe_id)) {
 		EFA_DBG(FI_LOG_EP_DATA,
@@ -388,7 +388,7 @@ efa_proto_ep_live_ope_from_id(struct efa_proto_ep *ep, uint32_t ope_id)
 	}
 
 	ope = ofi_bufpool_get_ibuf(ep->base_ep.rxe_pool, index);
-	assert(ope->type == EFA_PROTO_RXE);
+	assert(efa_proto_ope_is_rxe(ope));
 
 	return ope;
 }

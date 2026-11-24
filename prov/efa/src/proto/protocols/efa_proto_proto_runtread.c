@@ -142,6 +142,7 @@ static bool efa_proto_proto_runtread_set_bounds(struct efa_proto_proto *proto, e
 }
 
 EFA_PROTO_PROTO_DEF(runtread,
+	.txe_type = EFA_PROTO_TXE_RUNTREAD_MSG,
 	.wants_mr = true,
 	.min_param_name = "inter_min_read_message_size",
 	.set_bounds = &efa_proto_proto_runtread_set_bounds,
@@ -262,7 +263,7 @@ ssize_t efa_proto_proto_runtread_handle_rtm_send_completion(
 static void efa_proto_proto_runtread_set_runt_size(struct efa_proto_ep *ep,
 						 struct efa_proto_ope *txe)
 {
-	assert(txe->type == EFA_PROTO_TXE);
+	assert(efa_proto_ope_is_txe(txe));
 
 	if (txe->bytes_runt > 0)
 		return;

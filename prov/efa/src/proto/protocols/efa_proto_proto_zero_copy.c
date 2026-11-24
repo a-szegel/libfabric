@@ -16,6 +16,7 @@
  */
 
 EFA_PROTO_PROTO_DEF(zero_copy,
+	.txe_type = EFA_PROTO_TXE_ZERO_COPY_MSG,
 	.wants_mr = false,
 	.construct_tx_pkes = &efa_proto_proto_zero_copy_construct_tx_pkes,
 	.handle_tx_pkes_posted = &efa_proto_proto_handle_tx_pkes_posted_no_op,
@@ -27,7 +28,7 @@ void efa_proto_proto_zero_copy_reselect_queued_before_handshake(
 	assert(txe->peer->flags & EFA_PROTO_PEER_HANDSHAKE_RECEIVED);
 
 	if (efa_proto_peer_expects_zero_hdr_data_transfer(txe->peer))
-		txe->proto = &efa_proto_proto_zero_copy;
+		efa_proto_txe_set_proto(txe, &efa_proto_proto_zero_copy);
 }
 
 /* TX path callbacks */

@@ -74,7 +74,8 @@ efa_proto_rma_alloc_txe(struct efa_proto_ep *efa_proto_ep,
 	msg.iov_count = msg_rma->iov_count;
 	msg.data = msg_rma->data;
 	msg.desc = msg_rma->desc;
-	efa_proto_txe_construct(txe, efa_proto_ep, peer, &msg, op, fi_flags, internal_flags);
+	efa_proto_txe_construct(txe, efa_proto_ep, peer, &msg, op, EFA_PROTO_TXE_RMA,
+			      fi_flags, internal_flags);
 
 	assert(msg_rma->rma_iov_count > 0);
 	assert(msg_rma->rma_iov);

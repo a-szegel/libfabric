@@ -44,6 +44,7 @@ static bool efa_proto_proto_short_rtr_can_use(struct efa_proto_proto *proto,
 }
 
 EFA_PROTO_PROTO_DEF(short_rtr,
+	.txe_type = EFA_PROTO_TXE_SHORT_RTR,
 	.can_use_protocol = &efa_proto_proto_short_rtr_can_use,
 	.construct_tx_pkes = &efa_proto_proto_short_rtr_construct_tx_pkes,
 	.req_pkt_type = EFA_PROTO_SHORT_RTR_PKT,

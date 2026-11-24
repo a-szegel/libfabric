@@ -63,7 +63,8 @@ efa_unit_test_construct_eager_rtm_pke(struct efa_resource *resource,
 
 	txe = ofi_buf_alloc(ep->base_ep.txe_pool);
 	assert_non_null(txe);
-	efa_proto_txe_construct(txe, ep, peer, &msg, ofi_op_msg, 0, 0);
+	efa_proto_txe_construct(txe, ep, peer, &msg, ofi_op_msg,
+			      EFA_PROTO_TXE_LONGCTS_MSG, 0, 0);
 
 	efa_proto_proto_select_send_protocol(ep, peer, &msg, ofi_op_msg, 0, txe,
 					   &proto);
@@ -425,7 +426,8 @@ void test_efa_proto_pke_flag_tracking(void **state)
 	msg.desc = NULL;
 	txe = ofi_buf_alloc(efa_proto_ep->base_ep.txe_pool);
 	assert_non_null(txe);
-	efa_proto_txe_construct(txe, efa_proto_ep, peer, &msg, ofi_op_msg, 0, 0);
+	efa_proto_txe_construct(txe, efa_proto_ep, peer, &msg, ofi_op_msg,
+			      EFA_PROTO_TXE_LONGCTS_MSG, 0, 0);
 
 	/* Allocate a packet entry */
 	pkt_entry = efa_proto_pke_alloc(efa_proto_ep, efa_proto_ep->efa_tx_pkt_pool, EFA_PROTO_PKE_FROM_EFA_TX_POOL);
@@ -945,8 +947,8 @@ void test_efa_proto_pkt_is_rxe_remote_read(void **state)
 	struct efa_proto_pke *pkt_entry;
 	struct efa_proto_base_hdr *base_hdr;
 	struct efa_proto_rma_context_pkt *ctx_pkt;
-	struct efa_proto_ope rxe_ope = { .type = EFA_PROTO_RXE };
-	struct efa_proto_ope txe_ope = { .type = EFA_PROTO_TXE };
+	struct efa_proto_ope rxe_ope = { .type = EFA_PROTO_RXE_MSG };
+	struct efa_proto_ope txe_ope = { .type = EFA_PROTO_TXE_LONGCTS_MSG };
 
 	efa_unit_test_resource_construct(resource, FI_EP_RDM, EFA_FABRIC_NAME);
 	ep = container_of(resource->ep, struct efa_proto_ep,
@@ -1041,7 +1043,7 @@ void test_efa_proto_pke_init_peer_error_for_ope_ope_index(void **state)
 			  base_ep.util_ep.ep_fid);
 
 	/* rxe (LONGREAD direction): op_id = tx_id, always valid. */
-	rxe.type = EFA_PROTO_RXE;
+	rxe.type = EFA_PROTO_RXE_MSG;
 	rxe.ep = ep;
 	rxe.tx_id = 0x1234;
 	rxe.msg_id = 0x42;
@@ -1062,7 +1064,7 @@ void test_efa_proto_pke_init_peer_error_for_ope_ope_index(void **state)
 
 	/* txe (LONGCTS direction): the sender never learns the receiver's
 	 * rxe index, so the emit is msg_id-only (no op_id hint). */
-	txe.type = EFA_PROTO_TXE;
+	txe.type = EFA_PROTO_TXE_LONGCTS_MSG;
 	txe.ep = ep;
 	txe.req_pkt_type = EFA_PROTO_LONGCTS_MSGRTM_PKT;
 	txe.msg_id = 0x43;
@@ -1099,7 +1101,7 @@ void test_efa_proto_pke_init_peer_error_for_ope_unlearned_op_id(void **state)
 	ep = container_of(resource->ep, struct efa_proto_ep,
 			  base_ep.util_ep.ep_fid);
 
-	rxe.type = EFA_PROTO_RXE;
+	rxe.type = EFA_PROTO_RXE_MSG;
 	rxe.ep = ep;
 	rxe.tx_id = EFA_PROTO_OPE_ID_INVALID;
 	rxe.msg_id = 0x42;
@@ -1254,7 +1256,7 @@ void test_efa_proto_pke_init_peer_error_for_ope_medium_msg_id(void **state)
 	ep = container_of(resource->ep, struct efa_proto_ep,
 			  base_ep.util_ep.ep_fid);
 
-	txe.type = EFA_PROTO_TXE;
+	txe.type = EFA_PROTO_TXE_LONGCTS_MSG;
 	txe.ep = ep;
 	txe.req_pkt_type = EFA_PROTO_MEDIUM_MSGRTM_PKT;
 	txe.msg_id = 0x99;
@@ -1307,7 +1309,7 @@ void test_efa_proto_pke_init_peer_error_for_ope_runtread(void **state)
 	ep = container_of(resource->ep, struct efa_proto_ep,
 			  base_ep.util_ep.ep_fid);
 
-	txe.type = EFA_PROTO_TXE;
+	txe.type = EFA_PROTO_TXE_LONGCTS_MSG;
 	txe.ep = ep;
 	txe.req_pkt_type = EFA_PROTO_RUNTREAD_MSGRTM_PKT;
 	txe.msg_id = 0x99;
@@ -1350,7 +1352,7 @@ void test_efa_proto_pke_init_peer_error_for_ope_eager_skip(void **state)
 	ep = container_of(resource->ep, struct efa_proto_ep,
 			  base_ep.util_ep.ep_fid);
 
-	txe.type = EFA_PROTO_TXE;
+	txe.type = EFA_PROTO_TXE_LONGCTS_MSG;
 	txe.ep = ep;
 	txe.req_pkt_type = EFA_PROTO_EAGER_MSGRTM_PKT;
 	txe.msg_id = 0x99;

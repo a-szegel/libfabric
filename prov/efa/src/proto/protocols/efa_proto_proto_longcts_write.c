@@ -241,6 +241,7 @@ static bool efa_proto_proto_longcts_write_can_use(struct efa_proto_proto *proto,
 }
 
 EFA_PROTO_PROTO_DEF(longcts_write,
+	.txe_type = EFA_PROTO_TXE_LONGCTS_WRITE,
 	.wants_mr = false,
 	.can_use_protocol = &efa_proto_proto_longcts_write_can_use,
 	.construct_tx_pkes = &efa_proto_proto_longcts_write_construct_tx_pkes,

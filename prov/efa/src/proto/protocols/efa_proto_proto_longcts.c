@@ -151,6 +151,7 @@ static bool efa_proto_proto_longcts_set_bounds(struct efa_proto_proto *proto,
 }
 
 EFA_PROTO_PROTO_DEF(longcts,
+	.txe_type = EFA_PROTO_TXE_LONGCTS_MSG,
 	.wants_mr = true,
 	.set_bounds = &efa_proto_proto_longcts_set_bounds,
 	.can_use_protocol = &efa_proto_proto_longcts_can_use_for_send,

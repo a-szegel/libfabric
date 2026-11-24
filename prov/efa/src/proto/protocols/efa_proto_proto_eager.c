@@ -74,6 +74,7 @@ static bool efa_proto_proto_eager_can_use_for_send(struct efa_proto_proto *proto
 }
 
 EFA_PROTO_PROTO_DEF(eager,
+	.txe_type = EFA_PROTO_TXE_EAGER_MSG,
 	.wants_mr = false,
 	.max_param_name = "inter_max_eager_message_size",
 	.can_use_protocol = &efa_proto_proto_eager_can_use_for_send,

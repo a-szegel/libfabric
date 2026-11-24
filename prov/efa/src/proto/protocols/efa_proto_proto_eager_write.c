@@ -252,6 +252,7 @@ static bool efa_proto_proto_eager_write_can_use(struct efa_proto_proto *proto,
 }
 
 EFA_PROTO_PROTO_DEF(eager_write,
+	.txe_type = EFA_PROTO_TXE_EAGER_WRITE,
 	.wants_mr = false,
 	.max_param_name = "inter_max_eager_write_size",
 	.can_use_protocol = &efa_proto_proto_eager_write_can_use,

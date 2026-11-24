@@ -131,7 +131,7 @@ void efa_proto_pke_handle_tx_error(struct efa_proto_pke *pkt_entry, int prov_err
 		efa_proto_ope_get_ope_id(pkt_entry->ope),
 		efa_strerror(prov_errno), prov_errno);
 
-	switch (pkt_entry->ope->type) {
+	switch (efa_proto_ope_side(pkt_entry->ope)) {
 	case EFA_PROTO_TXE:
 		txe = pkt_entry->ope;
 		if (efa_proto_pkt_type_of(pkt_entry) == EFA_PROTO_HANDSHAKE_PKT) {
@@ -395,9 +395,9 @@ void efa_proto_pke_handle_rx_error(struct efa_proto_pke *pkt_entry, int prov_err
 	}
 
 	efa_proto_pke_assert_ope_valid(pkt_entry);
-	if (pkt_entry->ope->type == EFA_PROTO_TXE) {
+	if (efa_proto_ope_is_txe(pkt_entry->ope)) {
 		efa_proto_txe_handle_error(pkt_entry->ope, err, prov_errno);
-	} else if (pkt_entry->ope->type == EFA_PROTO_RXE) {
+	} else if (efa_proto_ope_is_rxe(pkt_entry->ope)) {
 		efa_proto_rxe_handle_error(pkt_entry->ope, err, prov_errno);
 	} else {
 		EFA_WARN(FI_LOG_CQ, "unknown RDM operation entry type encountered: %d\n",

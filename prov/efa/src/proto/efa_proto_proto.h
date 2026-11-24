@@ -51,6 +51,9 @@ struct efa_proto_proto {
 	 * being registered */
 	bool wants_mr;
 
+	/* enum efa_proto_ope_type of a txe using this protocol */
+	uint8_t txe_type;
+
 	/* Inclusive message size window for each HMEM interface. */
 	size_t min_size[OFI_HMEM_MAX];
 	size_t max_size[OFI_HMEM_MAX];
@@ -141,6 +144,16 @@ void efa_proto_proto_configure_force_send(const char *proto_name);
 static inline bool efa_proto_proto_msg_size_in_bounds(const struct efa_proto_proto *proto, enum fi_hmem_iface iface, size_t len)
 {
 	return len >= proto->min_size[iface] && len <= proto->max_size[iface];
+}
+
+/**
+ * @brief Set the protocol of a constructed txe, and the type it implies.
+ */
+static inline void efa_proto_txe_set_proto(struct efa_proto_ope *txe,
+					 struct efa_proto_proto *proto)
+{
+	txe->proto = proto;
+	txe->type = proto->txe_type;
 }
 
 /**
