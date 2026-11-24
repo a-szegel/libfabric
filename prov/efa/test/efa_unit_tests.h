@@ -845,8 +845,8 @@ int efa_unit_test_get_dlist_length(struct dlist_entry *head)
 
 /*
  * efa-proto tx and rx entries are tracked on the shared base_ep.ope_list,
- * differentiated by efa_proto_ope::type. These helpers count / fetch entries
- * of a given type (EFA_PROTO_TXE or EFA_PROTO_RXE) so tests can reason about
+ * differentiated by efa_proto_ope_side(). These helpers count / fetch entries
+ * of a given side (EFA_PROTO_TXE or EFA_PROTO_RXE) so tests can reason about
  * tx and rx entries independently.
  */
 static inline
