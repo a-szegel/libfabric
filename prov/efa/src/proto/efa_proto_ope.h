@@ -128,14 +128,10 @@ struct efa_proto_ope {
 	struct efa_proto_ep *ep;
 	struct efa_proto_peer *peer;
 	struct efa_proto_proto *proto; /**< protocol selected for the operation; NULL when it uses none */
-	const struct efa_proto_atomic_proto *atomic_proto;
 
 	uint32_t tx_id;
 	uint32_t rx_id;
 	uint32_t op;
-
-	struct efa_proto_atomic_hdr atomic_hdr;
-	struct efa_proto_atomic_ex atomic_ex;
 
 	uint32_t msg_id;
 
@@ -213,7 +209,6 @@ struct efa_proto_ope {
 	size_t efa_outstanding_tx_ops;
 
 	struct efa_proto_pke *unexp_pkt;
-	char *atomrsp_data;
 	enum efa_proto_cuda_copy_method cuda_copy_method;
 	/* Pending error from posting the next CTS, or zero. */
 	int cts_post_err;
@@ -282,6 +277,54 @@ static inline bool efa_proto_ope_is_rxe(const struct efa_proto_ope *ope)
 static inline enum efa_proto_ope_side efa_proto_ope_side(const struct efa_proto_ope *ope)
 {
 	return efa_proto_ope_is_txe(ope) ? EFA_PROTO_TXE : EFA_PROTO_RXE;
+}
+
+/**
+ * @brief txe of an atomic operation (EFA_PROTO_TXE_ATOMIC)
+ */
+struct efa_proto_txe_atomic {
+	struct efa_proto_ope base;
+	struct efa_proto_atomic_hdr atomic_hdr;
+	const struct efa_proto_atomic_proto *atomic_proto;
+	/** only fetch and compare atomics use this */
+	struct efa_proto_atomic_ex atomic_ex;
+};
+
+/**
+ * @brief rxe of an atomic responder (EFA_PROTO_RXE_ATOMIC)
+ */
+struct efa_proto_rxe_atomic {
+	struct efa_proto_ope base;
+	struct efa_proto_atomic_hdr atomic_hdr;
+	char *atomrsp_data;
+};
+
+/**
+ * @brief An entry of the txe pool, which holds a txe of any type.
+ */
+union efa_proto_txe_slot {
+	struct efa_proto_ope base;
+	struct efa_proto_txe_atomic atomic;
+};
+
+/**
+ * @brief An entry of the rxe pool, which holds an rxe of any type.
+ */
+union efa_proto_rxe_slot {
+	struct efa_proto_ope base;
+	struct efa_proto_rxe_atomic atomic;
+};
+
+static inline struct efa_proto_txe_atomic *efa_proto_txe_atomic(struct efa_proto_ope *txe)
+{
+	assert(txe->type == EFA_PROTO_TXE_ATOMIC);
+	return (struct efa_proto_txe_atomic *) txe;
+}
+
+static inline struct efa_proto_rxe_atomic *efa_proto_rxe_atomic(struct efa_proto_ope *rxe)
+{
+	assert(rxe->type == EFA_PROTO_RXE_ATOMIC);
+	return (struct efa_proto_rxe_atomic *) rxe;
 }
 
 /* Every bit set is reserved as an ope id that is never legal, so a peer-owned
