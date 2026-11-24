@@ -29,11 +29,13 @@ ssize_t efa_proto_proto_write_rtw_pke_init_common(struct efa_proto_pke *pkt_entr
 	size_t hdr_size;
 	size_t data_size;
 	int i;
+	struct efa_proto_ope_rma *rma;
 
-	for (i = 0; i < txe->rma_iov_count; ++i) {
-		rma_iov[i].addr = txe->rma_iov[i].addr;
-		rma_iov[i].len = txe->rma_iov[i].len;
-		rma_iov[i].key = txe->rma_iov[i].key;
+	rma = efa_proto_ope_rma(txe);
+	for (i = 0; i < rma->rma_iov_count; ++i) {
+		rma_iov[i].addr = rma->rma_iov[i].addr;
+		rma_iov[i].len = rma->rma_iov[i].len;
+		rma_iov[i].key = rma->rma_iov[i].key;
 	}
 
 	hdr_size = efa_proto_pke_get_req_hdr_size(pkt_entry);
