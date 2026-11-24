@@ -1225,7 +1225,7 @@ int efa_proto_pke_init_atomrsp(struct efa_proto_pke *pkt_entry, struct efa_proto
 	struct efa_proto_atomrsp_pkt *atomrsp_pkt;
 	struct efa_proto_atomrsp_hdr *atomrsp_hdr;
 
-	assert(rxe->atomrsp_data);
+	assert(efa_proto_rxe_atomic(rxe)->atomrsp_data);
 	pkt_entry->peer = rxe->peer;
 	efa_proto_pke_set_ope(pkt_entry, rxe);
 
@@ -1239,8 +1239,8 @@ int efa_proto_pke_init_atomrsp(struct efa_proto_pke *pkt_entry, struct efa_proto
 	atomrsp_hdr->flags |= EFA_PROTO_PKT_CONNID_HDR;
 	atomrsp_hdr->connid = efa_proto_ep_raw_addr(rxe->ep)->qkey;
 	assert(sizeof(struct efa_proto_atomrsp_hdr) + atomrsp_hdr->seg_length <= rxe->ep->mtu_size);
-	/* rxe->atomrsp_data was filled in efa_proto_pke_handle_req_recv() */
-	memcpy(atomrsp_pkt->data, rxe->atomrsp_data, atomrsp_hdr->seg_length);
+	/* atomrsp_data was filled in efa_proto_pke_handle_req_recv() */
+	memcpy(atomrsp_pkt->data, efa_proto_rxe_atomic(rxe)->atomrsp_data, atomrsp_hdr->seg_length);
 	pkt_entry->pkt_size = sizeof(struct efa_proto_atomrsp_hdr) + atomrsp_hdr->seg_length;
 	pkt_entry->handle_pke = &efa_proto_pke_handle_atomrsp_send_completion;
 	return 0;
@@ -1262,6 +1262,7 @@ void efa_proto_pke_handle_atomrsp_recv(struct efa_proto_pke *pkt_entry)
 {
 	struct efa_proto_atomrsp_pkt *atomrsp_pkt = NULL;
 	struct efa_proto_atomrsp_hdr *atomrsp_hdr = NULL;
+	struct efa_proto_atomic_ex *atomic_ex;
 	struct efa_proto_ope *txe = NULL;
 	ssize_t ret;
 
@@ -1294,12 +1295,24 @@ void efa_proto_pke_handle_atomrsp_recv(struct efa_proto_pke *pkt_entry)
 		return;
 	}
 
+	/* only a fetch or compare atomic waits for a response */
+	if (OFI_UNLIKELY(txe->type != EFA_PROTO_TXE_ATOMIC ||
+			 (txe->op != ofi_op_atomic_fetch &&
+			  txe->op != ofi_op_atomic_compare))) {
+		EFA_WARN(FI_LOG_CQ,
+			 "ATOMRSP names ope id %" PRIu32 ", which is not a fetch or compare atomic, dropping it\n",
+			 atomrsp_hdr->recv_id);
+		efa_proto_pke_release_rx(pkt_entry);
+		return;
+	}
+
+	atomic_ex = &efa_proto_txe_atomic(txe)->atomic_ex;
 	if (pkt_entry->pkt_size - sizeof(*atomrsp_hdr) != atomrsp_hdr->seg_length ||
-	    ofi_total_iov_len(txe->atomic_ex.resp_iov, txe->atomic_ex.resp_iov_count) != atomrsp_hdr->seg_length)
+	    ofi_total_iov_len(atomic_ex->resp_iov, atomic_ex->resp_iov_count) != atomrsp_hdr->seg_length)
 		ret = -FI_ETRUNC;
 	else
-		ret = efa_copy_to_hmem_iov(txe->atomic_ex.result_desc, txe->atomic_ex.resp_iov,
-	                           txe->atomic_ex.resp_iov_count, atomrsp_pkt->data,
+		ret = efa_copy_to_hmem_iov(atomic_ex->result_desc, atomic_ex->resp_iov,
+	                           atomic_ex->resp_iov_count, atomrsp_pkt->data,
 	                           atomrsp_hdr->seg_length);
 	if (OFI_UNLIKELY(ret < 0)) {
 		efa_proto_txe_handle_error(txe, -ret,ret == -FI_ETRUNC ? EFA_IO_COMP_STATUS_LOCAL_ERROR_BAD_LENGTH : FI_EFA_ERR_RXE_COPY);
