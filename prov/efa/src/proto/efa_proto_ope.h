@@ -216,22 +216,12 @@ struct efa_proto_ope {
 	/* linked with tx/rxe_list in rdm_peer */
 	struct dlist_entry peer_entry;
 
-	uint64_t bytes_runt;
-
 #if ENABLE_DEBUG
 	/* linked with ope_recv_list in efa_proto_ep */
 	struct dlist_entry pending_recv_entry;
 #endif
 
 	size_t efa_outstanding_tx_ops;
-
-	struct efa_proto_pke *unexp_pkt;
-	/* the rxe_map that the rxe is ever inserted */
-	struct efa_proto_rxe_map *rxe_map;
-	/* end of RX related variables */
-
-	/* used by peer SRX ops */
-	struct fi_peer_rx_entry *peer_rxe;
 
 	/**
 	 * @brief The REQ packet type selected for this ope.
@@ -435,6 +425,14 @@ EFA_PROTO_TXE_ASSERT_RMA_FIRST(struct efa_proto_txe_atomic);
 struct efa_proto_rxe_msg {
 	struct efa_proto_ope base;
 	struct efa_proto_ope_receiver receiver;
+	/** unexpected packets held until the message is matched */
+	struct efa_proto_pke *unexp_pkt;
+	/** used by peer SRX ops */
+	struct fi_peer_rx_entry *peer_rxe;
+	/** the rxe_map this rxe was inserted into */
+	struct efa_proto_rxe_map *rxe_map;
+	/** bytes the sender sent in the REQ packets of a runt read */
+	uint64_t bytes_runt;
 	struct efa_proto_ope_rma rma;
 	struct efa_proto_ope_read read;
 };
