@@ -62,8 +62,10 @@ static ssize_t efa_proto_rma_choose_write_protocol(struct efa_proto_ep *ep,
 static void efa_proto_rma_txe_set_rma_iov(struct efa_proto_ope *txe,
 					const struct fi_msg_rma *msg_rma)
 {
-	txe->rma_iov_count = msg_rma->rma_iov_count;
-	memcpy(txe->rma_iov, msg_rma->rma_iov,
+	struct efa_proto_ope_rma *rma = efa_proto_ope_rma(txe);
+
+	rma->rma_iov_count = msg_rma->rma_iov_count;
+	memcpy(rma->rma_iov, msg_rma->rma_iov,
 	       sizeof(struct fi_rma_iov) * msg_rma->rma_iov_count);
 }
 
@@ -347,7 +349,9 @@ out:
 			 * not write a CQ entry (NO_COMPLETION) nor bump the
 			 * counter (NO_COUNTER) for this op.
 			 */
-			txe->bytes_read_total_len = txe->bytes_read_submitted;
+			if (txe->type == EFA_PROTO_TXE_DEVICE_READ)
+				efa_proto_ope_read(txe)->bytes_read_total_len =
+					efa_proto_ope_read(txe)->bytes_read_submitted;
 			txe->internal_flags |= EFA_PROTO_TXE_NO_COMPLETION |
 					       EFA_PROTO_TXE_NO_COUNTER;
 		}
@@ -671,7 +675,9 @@ static inline ssize_t efa_proto_rma_generic_writemsg(struct efa_proto_ep *efa_pr
 			 * not write a CQ entry (NO_COMPLETION) nor bump the
 			 * counter (NO_COUNTER) for this op.
 			 */
-			txe->bytes_write_total_len = txe->bytes_write_submitted;
+			if (txe->type == EFA_PROTO_TXE_DEVICE_WRITE)
+				efa_proto_txe_write(txe)->bytes_write_total_len =
+					efa_proto_txe_write(txe)->bytes_write_submitted;
 			txe->internal_flags |= EFA_PROTO_TXE_NO_COMPLETION |
 					       EFA_PROTO_TXE_NO_COUNTER;
 		}

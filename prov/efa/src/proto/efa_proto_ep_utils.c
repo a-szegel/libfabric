@@ -292,7 +292,8 @@ struct efa_proto_ope *efa_proto_ep_alloc_rxe(struct efa_proto_ep *ep, struct efa
 	rxe->rxe_map = NULL;
 	if (rxe->type == EFA_PROTO_RXE_ATOMIC)
 		efa_proto_rxe_atomic(rxe)->atomrsp_data = NULL;
-	rxe->bytes_read_total_len = 0;
+	if (efa_proto_ope_has_rma(rxe))
+		efa_proto_ope_read(rxe)->bytes_read_total_len = 0;
 
 	switch (op) {
 	case ofi_op_tagged:

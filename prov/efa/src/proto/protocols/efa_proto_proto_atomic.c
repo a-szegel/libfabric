@@ -206,7 +206,7 @@ static ssize_t efa_proto_proto_atomic_construct_tx_pke(struct efa_proto_ope *txe
 		ep, efa_proto_pkt_type_get_req_hdr_size(
 			    txe->req_pkt_type,
 			    efa_proto_proto_req_header_flags(txe->peer, txe->fi_flags),
-			    txe->rma_iov_count));
+			    efa_proto_ope_rma(txe)->rma_iov_count));
 	if (OFI_UNLIKELY(req_data_size > max_payload)) {
 		EFA_WARN(FI_LOG_EP_DATA,
 			 "atomic op %u: request data size %zu exceeds the %zu bytes one pkt type %u can carry\n",

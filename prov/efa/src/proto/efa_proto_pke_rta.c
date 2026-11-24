@@ -45,16 +45,16 @@ ssize_t efa_proto_pke_init_rta_common(struct efa_proto_pke *pkt_entry,
 
 	rta_hdr = (struct efa_proto_rta_hdr *)pkt_entry->wiredata;
 	rta_hdr->msg_id = txe->msg_id;
-	rta_hdr->rma_iov_count = txe->rma_iov_count;
+	rta_hdr->rma_iov_count = efa_proto_ope_rma(txe)->rma_iov_count;
 	rta_hdr->atomic_datatype = efa_proto_txe_atomic(txe)->atomic_hdr.datatype;
 	rta_hdr->atomic_op = efa_proto_txe_atomic(txe)->atomic_hdr.atomic_op;
 	efa_proto_pke_init_req_hdr_common(pkt_entry, pkt_type, txe);
 	rta_hdr->flags |= EFA_PROTO_REQ_ATOMIC;
 	rma_iov = rta_hdr->rma_iov;
-	for (i=0; i < txe->rma_iov_count; ++i) {
-		rma_iov[i].addr = txe->rma_iov[i].addr;
-		rma_iov[i].len = txe->rma_iov[i].len;
-		rma_iov[i].key = txe->rma_iov[i].key;
+	for (i=0; i < efa_proto_ope_rma(txe)->rma_iov_count; ++i) {
+		rma_iov[i].addr = efa_proto_ope_rma(txe)->rma_iov[i].addr;
+		rma_iov[i].len = efa_proto_ope_rma(txe)->rma_iov[i].len;
+		rma_iov[i].key = efa_proto_ope_rma(txe)->rma_iov[i].key;
 	}
 
 	hdr_size = efa_proto_pke_get_req_hdr_size(pkt_entry);
