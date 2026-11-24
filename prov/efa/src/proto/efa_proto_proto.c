@@ -249,8 +249,8 @@ void efa_proto_proto_handle_eor_recv(struct efa_proto_pke *pkt_entry)
 
 	efa_proto_txe_release_read_msg_slot(txe);
 
-	txe->bytes_acked += txe->total_len - txe->bytes_runt;
-	if (txe->bytes_acked == txe->total_len) {
+	efa_proto_ope_sender(txe)->bytes_acked += txe->total_len - efa_proto_ope_sender(txe)->bytes_runt;
+	if (efa_proto_ope_sender(txe)->bytes_acked == txe->total_len) {
 		efa_proto_txe_report_completion(txe);
 		txe->internal_flags |= EFA_PROTO_TXE_REMOTE_ACK_RECEIVED;
 		if (efa_proto_txe_with_remote_ack_ready_for_release(txe))

@@ -290,6 +290,9 @@ int efa_test_queue_ope_with_flag(struct fid_ep *ep_fid, struct fid_av *av_fid,
 		efa_proto_ep_queue_rnr_pkt(ep, pkt_entry);
 		break;
 	case EFA_TEST_QUEUED_FLAG_CTRL:
+		/* a txe that sends a CTS is the receiver of an emulated read */
+		qop->txe->type = EFA_PROTO_TXE_LONGCTS_RTR;
+		efa_proto_txe_init_receiver(qop->txe);
 		qop->queued_ctrl_type = EFA_PROTO_CTS_PKT;
 		qop->txe->queued_ctrl_type = qop->queued_ctrl_type;
 		qop->txe->internal_flags |= EFA_PROTO_OPE_QUEUED_CTRL;
@@ -599,8 +602,8 @@ int efa_test_fail_cts_replenishment(struct fid_ep *ep_fid, struct fid_av *av,
 		goto unlock;
 	}
 
-	rxe->bytes_received = seg_size;
-	rxe->bytes_copied = seg_size;
+	efa_proto_ope_receiver(rxe)->bytes_received = seg_size;
+	efa_proto_ope_receiver(rxe)->bytes_copied = seg_size;
 	ep->max_data_payload_size = seg_size;
 	efa_env.tx_min_credits = 1;
 	ret = efa_proto_ope_post_send_or_queue(rxe, EFA_PROTO_CTS_PKT);

@@ -225,7 +225,7 @@ ssize_t efa_proto_pke_init_cts(struct efa_proto_pke *pkt_entry,
 		cts_hdr->recv_id = ope->rx_id;
 	}
 
-	bytes_left = ope->total_len - ope->bytes_received;
+	bytes_left = ope->total_len - efa_proto_ope_receiver(ope)->bytes_received;
 	cts_hdr->recv_length = MIN(bytes_left, efa_env.tx_min_credits * ope->ep->max_data_payload_size);
 	assert(cts_hdr->recv_length > 0);
 	pkt_entry->pkt_size = sizeof(struct efa_proto_cts_hdr);
@@ -248,7 +248,7 @@ void efa_proto_pke_handle_cts_sent(struct efa_proto_pke *pkt_entry)
 	struct efa_proto_ope *ope;
 
 	ope = pkt_entry->ope;
-	ope->window = efa_proto_pke_get_cts_hdr(pkt_entry)->recv_length;
+	efa_proto_ope_receiver(ope)->window = efa_proto_pke_get_cts_hdr(pkt_entry)->recv_length;
 }
 
 /**
@@ -371,11 +371,11 @@ void efa_proto_pke_proc_ctsdata(struct efa_proto_pke *pkt_entry,
 
 	assert(pkt_type == EFA_PROTO_CTSDATA_PKT || pkt_type == EFA_PROTO_READRSP_PKT);
 #endif
-	ope->bytes_received += seg_size;
-	assert(ope->bytes_received <= ope->total_len);
-	all_received = (ope->bytes_received == ope->total_len);
+	efa_proto_ope_receiver(ope)->bytes_received += seg_size;
+	assert(efa_proto_ope_receiver(ope)->bytes_received <= ope->total_len);
+	all_received = (efa_proto_ope_receiver(ope)->bytes_received == ope->total_len);
 
-	ope->window -= seg_size;
+	efa_proto_ope_receiver(ope)->window -= seg_size;
 #if ENABLE_DEBUG
 	/* ope can be released by #efa_proto_pke_copy_payload_to_ope
 	 * so the call to dlist_remove must happen before
@@ -396,7 +396,7 @@ void efa_proto_pke_proc_ctsdata(struct efa_proto_pke *pkt_entry,
 	if (all_received)
 		return;
 
-	if (!ope->window) {
+	if (!efa_proto_ope_receiver(ope)->window) {
 		err = efa_proto_ope_post_send_or_queue(ope, EFA_PROTO_CTS_PKT);
 		if (err) {
 			EFA_WARN(FI_LOG_CQ,
@@ -444,10 +444,10 @@ void efa_proto_pke_handle_readrsp_sent(struct efa_proto_pke *pkt_entry)
 
 	rxe = pkt_entry->ope;
 	data_len = efa_proto_pke_get_readrsp_hdr(pkt_entry)->seg_length;
-	rxe->bytes_sent += data_len;
-	rxe->window -= data_len;
-	assert(rxe->window >= 0);
-	if (rxe->bytes_sent < rxe->total_len) {
+	efa_proto_ope_sender(rxe)->bytes_sent += data_len;
+	efa_proto_ope_sender(rxe)->window -= data_len;
+	assert(efa_proto_ope_sender(rxe)->window >= 0);
+	if (efa_proto_ope_sender(rxe)->bytes_sent < rxe->total_len) {
 		if (efa_is_cache_available(efa_proto_ep_proto_domain(pkt_entry->ep)))
 			efa_proto_ope_try_fill_desc(rxe, 0, FI_SEND);
 
@@ -466,8 +466,8 @@ ssize_t efa_proto_pke_handle_readrsp_send_completion(struct efa_proto_pke *pkt_e
 
 	rxe = pkt_entry->ope;
 	assert(rxe->cq_entry.flags & FI_READ);
-	rxe->bytes_acked += readrsp_hdr->seg_length;
-	if (rxe->total_len == rxe->bytes_acked)
+	efa_proto_ope_sender(rxe)->bytes_acked += readrsp_hdr->seg_length;
+	if (rxe->total_len == efa_proto_ope_sender(rxe)->bytes_acked)
 		efa_proto_ope_handle_send_completed(rxe);
 
 	efa_proto_pke_release_tx(pkt_entry);
@@ -566,7 +566,7 @@ bool efa_proto_pke_drain_failed_cts_read(struct efa_proto_ope *txe)
 		return false;
 
 	rxe = data_pkt->ope;
-	if (!efa_proto_ope_is_rxe(rxe) || !rxe->cts_post_err)
+	if (!efa_proto_ope_is_rxe(rxe) || !efa_proto_rxe_cts_post_err(rxe))
 		return false;
 
 	efa_proto_pke_assert_ope_valid(data_pkt);
@@ -652,7 +652,7 @@ void efa_proto_pke_handle_rma_read_completion(struct efa_proto_pke *context_pkt_
 		assert(x_entry_type == EFA_PROTO_RXE);
 		rxe = context_pkt_entry->ope;
 
-		if (rxe->cts_post_err) {
+		if (efa_proto_rxe_cts_post_err(rxe)) {
 			efa_proto_rxe_finish_cts_post_error(rxe);
 			return;
 		}
@@ -690,11 +690,11 @@ void efa_proto_pke_handle_rma_read_completion(struct efa_proto_pke *context_pkt_
 			}
 
 			rxe->internal_flags |= EFA_PROTO_RXE_ACK_IN_FLIGHT;
-			rxe->bytes_received += read->bytes_read_completed;
-			rxe->bytes_copied += read->bytes_read_completed;
-			if (rxe->bytes_copied == rxe->total_len) {
+			efa_proto_ope_receiver(rxe)->bytes_received += read->bytes_read_completed;
+			efa_proto_ope_receiver(rxe)->bytes_copied += read->bytes_read_completed;
+			if (efa_proto_ope_receiver(rxe)->bytes_copied == rxe->total_len) {
 				efa_proto_ope_handle_recv_completed(rxe);
-			} else if(rxe->bytes_copied + rxe->bytes_queued_blocking_copy == rxe->total_len) {
+			} else if(efa_proto_ope_receiver(rxe)->bytes_copied + efa_proto_ope_receiver(rxe)->bytes_queued_blocking_copy == rxe->total_len) {
 				efa_proto_ep_flush_queued_blocking_copy_to_hmem(context_pkt_entry->ep);
 			}
 		}
@@ -786,7 +786,7 @@ ssize_t efa_proto_pke_handle_eor_send_completion(struct efa_proto_pke *pkt_entry
 	rxe = pkt_entry->ope;
 	assert(rxe && rxe->rx_id == efa_proto_pke_get_eor_hdr(pkt_entry)->recv_id);
 
-	if (rxe->bytes_copied == rxe->total_len) {
+	if (efa_proto_ope_receiver(rxe)->bytes_copied == rxe->total_len) {
 		efa_proto_rxe_release(rxe);
 	} else {
 		rxe->internal_flags &= ~EFA_PROTO_RXE_ACK_IN_FLIGHT;
@@ -958,7 +958,7 @@ ssize_t efa_proto_pke_handle_peer_error_send_completion(struct efa_proto_pke *pk
 static void efa_proto_pke_peer_error_handle_rxe(struct efa_proto_ope *rxe,
 						      int prov_errno)
 {
-	if (rxe->cts_post_err)
+	if (efa_proto_rxe_cts_post_err(rxe))
 		return;
 
 	if (rxe->internal_flags & EFA_PROTO_OPE_RECV_COMPLETED) {
