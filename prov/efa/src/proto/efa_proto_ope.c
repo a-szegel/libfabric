@@ -387,8 +387,8 @@ void efa_proto_rxe_release_internal(struct efa_proto_ope *rxe)
 	if (rxe->state == EFA_PROTO_OPE_SEND)
 		dlist_remove(&rxe->entry);
 
-	if (rxe->rxe_map)
-		efa_proto_rxe_map_remove(rxe->rxe_map, rxe->msg_id, rxe);
+	if (efa_proto_rxe_is_msg(rxe) && efa_proto_rxe_msg(rxe)->rxe_map)
+		efa_proto_rxe_map_remove(efa_proto_rxe_msg(rxe)->rxe_map, rxe->msg_id, rxe);
 
 	if (rxe->type == EFA_PROTO_RXE_ATOMIC &&
 	    efa_proto_rxe_atomic(rxe)->atomrsp_data) {
@@ -439,9 +439,9 @@ void efa_proto_rxe_release_internal(struct efa_proto_ope *rxe)
 void efa_proto_rxe_release(struct efa_proto_ope *rxe)
 {
 	/* release the resource created by util srx */
-	if (rxe->peer_rxe) {
-		efa_proto_ep_get_peer_srx(rxe->ep)->owner_ops->free_entry(rxe->peer_rxe);
-		rxe->peer_rxe = NULL;
+	if (efa_proto_rxe_is_msg(rxe) && efa_proto_rxe_msg(rxe)->peer_rxe) {
+		efa_proto_ep_get_peer_srx(rxe->ep)->owner_ops->free_entry(efa_proto_rxe_msg(rxe)->peer_rxe);
+		efa_proto_rxe_msg(rxe)->peer_rxe = NULL;
 	}
 
 	/* release efa specific resources in rxe */
@@ -618,7 +618,7 @@ size_t efa_proto_ope_mulreq_total_data_size(struct efa_proto_ope *ope, int pkt_t
 	}
 
 	assert(efa_proto_pkt_type_is_runt(pkt_type));
-	return ope->bytes_runt;
+	return efa_proto_rxe_msg(ope)->bytes_runt;
 }
 
 static void efa_proto_rxe_report_error(struct efa_proto_ope *rxe, int err,
@@ -692,9 +692,9 @@ void efa_proto_rxe_handle_error(struct efa_proto_ope *rxe, int err, int prov_err
 		rxe->internal_flags &= ~EFA_PROTO_OPE_QUEUED_FLAGS;
 	}
 
-	if (rxe->unexp_pkt) {
-		efa_proto_pke_release_rx_list(rxe->unexp_pkt);
-		rxe->unexp_pkt = NULL;
+	if (efa_proto_rxe_is_msg(rxe) && efa_proto_rxe_msg(rxe)->unexp_pkt) {
+		efa_proto_pke_release_rx_list(efa_proto_rxe_msg(rxe)->unexp_pkt);
+		efa_proto_rxe_msg(rxe)->unexp_pkt = NULL;
 	}
 
 	if (!efa_proto_rxe_cts_post_err(rxe))
@@ -1806,7 +1806,8 @@ int efa_proto_ope_prepare_to_post_read(struct efa_proto_ope *ope)
 	if (efa_proto_ope_is_txe(ope))
 		read->bytes_read_offset = 0;
 	else
-		read->bytes_read_offset = ope->bytes_runt;
+		read->bytes_read_offset = efa_proto_rxe_is_msg(ope) ?
+					  efa_proto_rxe_msg(ope)->bytes_runt : 0;
 
 	read->bytes_read_total_len = MIN(total_iov_len, total_rma_iov_len) - read->bytes_read_offset;
 	read->bytes_read_submitted = 0;
