@@ -289,7 +289,8 @@ struct efa_proto_ope *efa_proto_ep_alloc_rxe(struct efa_proto_ep *ep, struct efa
 	rxe->peer_rxe = NULL;
 	rxe->unexp_pkt = NULL;
 	rxe->rxe_map = NULL;
-	rxe->atomrsp_data = NULL;
+	if (rxe->type == EFA_PROTO_RXE_ATOMIC)
+		efa_proto_rxe_atomic(rxe)->atomrsp_data = NULL;
 	rxe->bytes_read_total_len = 0;
 
 	switch (op) {
