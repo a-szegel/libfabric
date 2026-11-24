@@ -874,7 +874,8 @@ int efa_test_proto_bounds_select(struct fid_ep *ep, struct fid_av *av, struct fi
 
 	if (write) {
 		/* As efa_proto_rma_post_write() has the txe when it picks an emulated write protocol */
-		efa_proto_txe_construct(txe, ctx.ep, ctx.peer, &msg, ofi_op_write, flags, 0);
+		efa_proto_txe_construct(txe, ctx.ep, ctx.peer, &msg, ofi_op_write,
+				      EFA_PROTO_TXE_RMA_BEFORE_HANDSHAKE, flags, 0);
 		txe->rma_iov_count = 1;
 		txe->rma_iov[0].len = len;
 		efa_proto_proto_select_emulated_write_protocol(ctx.ep, ctx.peer, txe, false, &proto);
@@ -1703,7 +1704,8 @@ int efa_test_longcts_read_nack_req_completes_txe_last(
 		efa_test_proto_teardown_buf(&ctx);
 		return -FI_ENOMEM;
 	}
-	efa_proto_txe_construct(txe, ctx.ep, ctx.peer, &msg, ofi_op_msg, 0, 0);
+	efa_proto_txe_construct(txe, ctx.ep, ctx.peer, &msg, ofi_op_msg,
+			      EFA_PROTO_TXE_LONGCTS_MSG, 0, 0);
 	txe->fi_flags |= FI_COMPLETION;
 	txe->internal_flags |= EFA_PROTO_OPE_READ_NACK;
 	txe->req_pkt_type = EFA_PROTO_LONGCTS_MSGRTM_PKT;

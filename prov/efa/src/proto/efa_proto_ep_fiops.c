@@ -936,7 +936,7 @@ static void efa_proto_ep_destroy_buffer_pools(struct efa_proto_ep *efa_proto_ep)
 	dlist_foreach_safe(&efa_proto_ep->base_ep.ope_list, entry, tmp) {
 		struct efa_proto_ope *ope = container_of(entry, struct efa_proto_ope,
 						       ep_entry);
-		if (ope->type == EFA_PROTO_RXE) {
+		if (efa_proto_ope_is_rxe(ope)) {
 			EFA_INFO(FI_LOG_EP_CTRL,
 				"Closing ep with unreleased rxe\n");
 			efa_proto_rxe_release(ope);
@@ -1044,7 +1044,7 @@ bool efa_proto_ep_close_should_wait_send(struct efa_proto_ep *efa_proto_ep)
 	dlist_foreach(&efa_proto_ep->ope_queued_list, entry) {
 		ope = container_of(entry, struct efa_proto_ope, queued_entry);
 		/* RECEIPT/EOR are only sent by rxe */
-		if (ope->type != EFA_PROTO_RXE)
+		if (!efa_proto_ope_is_rxe(ope))
 			continue;
 		if ((ope->internal_flags & EFA_PROTO_OPE_QUEUED_RNR) &&
 		    dlist_empty(&ope->queued_pkts))
@@ -1090,7 +1090,7 @@ static inline void progress_queues_closing_ep(struct efa_proto_ep *ep)
 			break;
 		default:
 			/* Release all other queued OPEs */
-			if (ope->type == EFA_PROTO_TXE)
+			if (efa_proto_ope_is_txe(ope))
 				efa_proto_txe_release(ope);
 			else
 				efa_proto_rxe_release(ope);
@@ -1251,7 +1251,7 @@ static int efa_proto_ep_close(struct fid *fid)
 		*/
 		dlist_foreach_safe (&efa_proto_ep->base_ep.ope_list, entry, tmp) {
 			rxe = container_of(entry, struct efa_proto_ope, ep_entry);
-			if (rxe->type != EFA_PROTO_RXE)
+			if (!efa_proto_ope_is_rxe(rxe))
 				continue;
 			EFA_INFO(FI_LOG_EP_CTRL, "Closing ep with unreleased rxe\n");
 			if (rxe->state != EFA_PROTO_RXE_UNEXP)

@@ -13,9 +13,9 @@
 struct efa_proto_atomic_proto;
 
 /**
- * @brief EFA proto operation entry (ope) type
+ * @brief Whether an ope is the TX or the RX side of a transfer
  */
-enum efa_proto_ope_type {
+enum efa_proto_ope_side {
 	EFA_PROTO_TXE = 1, /**< this ope is for an TX operation */
 	EFA_PROTO_RXE,     /**< this ope is for an RX operation */
 };
@@ -25,7 +25,38 @@ enum efa_proto_ope_type {
  * (emitter_ope_type), so they are wire format and may never change.
  */
 static_assert(EFA_PROTO_TXE == 1 && EFA_PROTO_RXE == 2,
-	      "efa_proto_ope_type values are serialized in efa_proto_peer_error_hdr");
+	      "efa_proto_ope_side values are serialized in efa_proto_peer_error_hdr");
+
+/**
+ * @brief An ope's type: whether it is a txe or an rxe, and which fields it uses
+ *
+ * A txe's type names its protocol. Protocols whose rxes use the same fields
+ * share an rxe type. Every txe type comes before every rxe type.
+ */
+enum efa_proto_ope_type {
+	EFA_PROTO_TXE_EAGER_MSG = 1,	/**< eager message */
+	EFA_PROTO_TXE_ZERO_COPY_MSG,	/**< zero copy message */
+	EFA_PROTO_TXE_MEDIUM_MSG,		/**< medium message */
+	EFA_PROTO_TXE_LONGCTS_MSG,	/**< long CTS message */
+	EFA_PROTO_TXE_LONGREAD_MSG,	/**< long read message */
+	EFA_PROTO_TXE_RUNTREAD_MSG,	/**< runt read message */
+	EFA_PROTO_TXE_RMA_BEFORE_HANDSHAKE, /**< RMA whose protocol is not chosen yet */
+	EFA_PROTO_TXE_EAGER_WRITE,	/**< emulated eager write */
+	EFA_PROTO_TXE_LONGCTS_WRITE,	/**< emulated long CTS write */
+	EFA_PROTO_TXE_LONGREAD_WRITE,	/**< emulated long read write */
+	EFA_PROTO_TXE_SHORT_RTR,		/**< emulated short read */
+	EFA_PROTO_TXE_LONGCTS_RTR,	/**< emulated long CTS read */
+	EFA_PROTO_TXE_DEVICE_WRITE,	/**< RDMA write */
+	EFA_PROTO_TXE_DEVICE_READ,	/**< RDMA read, local read */
+	EFA_PROTO_TXE_HANDSHAKE,		/**< HANDSHAKE packet */
+	EFA_PROTO_TXE_ATOMIC,		/**< write, fetch and compare atomic */
+	EFA_PROTO_RXE_MSG,		/**< eager, medium, long CTS */
+	EFA_PROTO_RXE_MSG_READ,		/**< long read, runt read */
+	EFA_PROTO_RXE_WRITE,		/**< eager write, long CTS write */
+	EFA_PROTO_RXE_WRITE_READ,		/**< long read write */
+	EFA_PROTO_RXE_READ_RSP,		/**< short RTR, long CTS RTR responder */
+	EFA_PROTO_RXE_ATOMIC,		/**< atomic responder */
+};
 
 /**
  * @brief EFA proto operation entry (ope)'s state
@@ -223,6 +254,30 @@ struct efa_proto_ope {
 	int peer_error_prov_errno;
 };
 
+/**
+ * @brief Whether an ope is a txe
+ */
+static inline bool efa_proto_ope_is_txe(const struct efa_proto_ope *ope)
+{
+	return ope->type <= EFA_PROTO_TXE_ATOMIC;
+}
+
+/**
+ * @brief Whether an ope is an rxe
+ */
+static inline bool efa_proto_ope_is_rxe(const struct efa_proto_ope *ope)
+{
+	return ope->type >= EFA_PROTO_RXE_MSG;
+}
+
+/**
+ * @brief Which side of a transfer an ope is on
+ */
+static inline enum efa_proto_ope_side efa_proto_ope_side(const struct efa_proto_ope *ope)
+{
+	return efa_proto_ope_is_txe(ope) ? EFA_PROTO_TXE : EFA_PROTO_RXE;
+}
+
 /* Every bit set is reserved as an ope id that is never legal, so a peer-owned
  * id that has not been learned yet cannot be mistaken for a pool index. */
 #define EFA_PROTO_OPE_ID_INVALID		UINT32_MAX
@@ -311,17 +366,35 @@ static inline uint32_t efa_proto_ope_get_ope_id(struct efa_proto_ope *ope)
 	size_t index = ofi_buf_index(ope);
 
 	/* each index must fit the id field that will carry it */
-	if (ope->type == EFA_PROTO_RXE) {
+	if (efa_proto_ope_is_rxe(ope)) {
 		assert(index <= EFA_PROTO_OPE_ID_MASK);
 		return (uint32_t) index;	/* the clear tag marks it rxe */
 	}
 
-	assert(ope->type == EFA_PROTO_TXE);
 	assert(index <= EFA_PROTO_TXE_ID_INDEX_MASK);
 	return EFA_PROTO_OPE_ID_TAG |
 	       ((uint32_t) ope->gen << EFA_PROTO_TXE_ID_GEN_SHIFT) |
 	       (uint32_t) index;
 }
+/**
+ * @brief The type of an rxe allocated for an op, before its protocol
+ * narrows it.
+ */
+static inline uint8_t efa_proto_rxe_type_of_op(uint32_t op)
+{
+	switch (op) {
+	case ofi_op_msg:
+	case ofi_op_tagged:
+		return EFA_PROTO_RXE_MSG_READ;
+	case ofi_op_write:
+		return EFA_PROTO_RXE_WRITE_READ;
+	case ofi_op_read_rsp:
+		return EFA_PROTO_RXE_READ_RSP;
+	default:
+		return EFA_PROTO_RXE_ATOMIC;
+	}
+}
+
 /**
  * @brief Initialize the txe fields that every TX path needs.
  *
@@ -334,14 +407,14 @@ void efa_proto_txe_construct_common(struct efa_proto_ope *txe,
 				  struct efa_proto_ep *ep,
 				  struct efa_proto_peer *peer,
 				  const struct fi_msg *msg,
-				  uint32_t op, uint64_t fi_flags,
+				  uint32_t op, uint8_t type, uint64_t fi_flags,
 				  uint32_t internal_flags);
 
 void efa_proto_txe_construct(struct efa_proto_ope *txe,
 			   struct efa_proto_ep *ep,
 		      	   struct efa_proto_peer *peer,
 			   const struct fi_msg *msg,
-			   uint32_t op, uint64_t fi_flags,
+			   uint32_t op, uint8_t type, uint64_t fi_flags,
 			   uint32_t internal_flags);
 
 void efa_proto_txe_release(struct efa_proto_ope *txe);

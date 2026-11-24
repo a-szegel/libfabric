@@ -91,8 +91,15 @@ void efa_proto_pke_rtm_update_rxe(struct efa_proto_pke *pkt_entry,
 				struct efa_proto_ope *rxe)
 {
 	struct efa_proto_base_hdr *base_hdr;
+	int pkt_type;
 
 	base_hdr = efa_proto_pke_get_base_hdr(pkt_entry);
+	pkt_type = base_hdr->type;
+	rxe->type = (efa_proto_pkt_type_is_runtread(pkt_type) ||
+			 pkt_type == EFA_PROTO_LONGREAD_MSGRTM_PKT ||
+			 pkt_type == EFA_PROTO_LONGREAD_TAGRTM_PKT) ?
+				EFA_PROTO_RXE_MSG_READ :
+				EFA_PROTO_RXE_MSG;
 	if (base_hdr->flags & EFA_PROTO_REQ_OPT_CQ_DATA_HDR) {
 		rxe->cq_entry.flags |= FI_REMOTE_CQ_DATA;
 		rxe->cq_entry.data = efa_proto_pke_get_req_cq_data(pkt_entry);

@@ -23,11 +23,11 @@ void efa_proto_txe_construct_common(struct efa_proto_ope *txe,
 				  struct efa_proto_ep *ep,
 				  struct efa_proto_peer *peer,
 				  const struct fi_msg *msg,
-				  uint32_t op, uint64_t fi_flags,
+				  uint32_t op, uint8_t type, uint64_t fi_flags,
 				  uint32_t internal_flags)
 {
 	txe->ep = ep;
-	txe->type = EFA_PROTO_TXE;
+	txe->type = type;
 	txe->op = op;
 	txe->tx_id = efa_proto_ope_get_ope_id(txe);
 	/* the receiver's id is only learned from its first CTS */
@@ -104,10 +104,10 @@ void efa_proto_txe_construct(struct efa_proto_ope *txe,
 			   struct efa_proto_ep *ep,
 			   struct efa_proto_peer *peer,
 			   const struct fi_msg *msg,
-			   uint32_t op, uint64_t fi_flags,
+			   uint32_t op, uint8_t type, uint64_t fi_flags,
 			   uint32_t internal_flags)
 {
-	efa_proto_txe_construct_common(txe, ep, peer, msg, op, fi_flags,
+	efa_proto_txe_construct_common(txe, ep, peer, msg, op, type, fi_flags,
 				     internal_flags);
 
 	txe->req_pkt_type = 0;
@@ -245,7 +245,7 @@ efa_proto_txe_switch_protocol(struct efa_proto_ope *txe,
 	struct fi_msg msg = {0};
 	size_t i;
 
-	assert(txe->type == EFA_PROTO_TXE);
+	assert(efa_proto_ope_is_txe(txe));
 	assert(efa_proto_ope_drained(txe));
 	assert(dlist_empty(&txe->queued_pkts));
 
@@ -266,7 +266,8 @@ efa_proto_txe_switch_protocol(struct efa_proto_ope *txe,
 	msg.context = old.cq_entry.op_context;
 	msg.data = old.cq_entry.data;
 	efa_proto_txe_construct_common(new_txe, ep, old.peer, &msg, old.op,
-				     old.fi_flags, old.internal_flags);
+				     proto->txe_type, old.fi_flags,
+				     old.internal_flags);
 
 	new_txe->fi_flags = old.fi_flags;
 	new_txe->tag = old.tag;
@@ -440,7 +441,7 @@ void efa_proto_rxe_release(struct efa_proto_ope *rxe)
 }
 
 void efa_proto_rxe_release_control_error_if_drained(struct efa_proto_ope *rxe, int pkt_type){
-	assert(rxe->type == EFA_PROTO_RXE);
+	assert(efa_proto_ope_is_rxe(rxe));
 
 	if (rxe->state != EFA_PROTO_OPE_ERR)
 		return;
@@ -646,7 +647,7 @@ void efa_proto_rxe_handle_error(struct efa_proto_ope *rxe, int err, int prov_err
 	struct efa_proto_pke *pkt_entry;
 	enum efa_proto_ope_state prev_state;
 
-	assert(rxe->type == EFA_PROTO_RXE);
+	assert(efa_proto_ope_is_rxe(rxe));
 
 	switch (rxe->state) {
 	case EFA_PROTO_RXE_INIT:
@@ -795,7 +796,7 @@ void efa_proto_rxe_handle_cts_post_error(struct efa_proto_ope *rxe, int err) {
 bool efa_proto_rxe_mark_peer_aborted_if_needed(struct efa_proto_ope *rxe, int prov_errno)
 {
 	assert(rxe);
-	assert(rxe->type == EFA_PROTO_RXE);
+	assert(efa_proto_ope_is_rxe(rxe));
 
 	/* Emulated RMA/atomic ops are not supported on the PEER_ERROR path */
 	if (!efa_proto_ope_is_peer_abort_capable(rxe)) {
@@ -1464,7 +1465,7 @@ void efa_proto_txe_report_completion(struct efa_proto_ope *txe)
 	struct util_cq *tx_cq = txe->ep->base_ep.util_ep.tx_cq;
 	int ret;
 
-	assert(txe->type == EFA_PROTO_TXE);
+	assert(efa_proto_ope_is_txe(txe));
 	if (efa_proto_txe_should_update_cq(txe)) {
 		EFA_DBG(FI_LOG_CQ,
 		       "Writing send completion for txe to peer: %" PRIu64
@@ -1554,7 +1555,7 @@ void efa_proto_ope_handle_send_completed(struct efa_proto_ope *ope)
 		 * The entry is allocated for emulated read, so no need to write tx completion.
 		 * EFA does not support FI_RMA_EVENT, so no need to write rx completion.
 		 */
-		assert(ope->type == EFA_PROTO_RXE);
+		assert(efa_proto_ope_is_rxe(ope));
 		rxe = ope;
 		efa_proto_rxe_release(rxe);
 		return;
@@ -1571,7 +1572,7 @@ void efa_proto_ope_handle_send_completed(struct efa_proto_ope *ope)
 		efa_proto_txe_report_completion(ope);
 	}
 
-	assert(ope->type == EFA_PROTO_TXE);
+	assert(efa_proto_ope_is_txe(ope));
 	efa_proto_txe_release(ope);
 }
 
@@ -1637,7 +1638,7 @@ void efa_proto_ope_handle_recv_completed(struct efa_proto_ope *ope)
 		 * on the requester side, so we need to find the corresponding txe and
 		 * complete it.
 		 */
-		assert(ope->type == EFA_PROTO_TXE);
+		assert(efa_proto_ope_is_txe(ope));
 		txe = ope; /* Intentionally assigned for easier understanding */
 
 		assert(txe->state == EFA_PROTO_TXE_REQ);
@@ -1647,7 +1648,7 @@ void efa_proto_ope_handle_recv_completed(struct efa_proto_ope *ope)
 			efa_cntr_report_tx_completion(&txe->ep->base_ep.util_ep, txe->cq_entry.flags);
 		}
 	} else {
-		assert(ope->type == EFA_PROTO_RXE);
+		assert(efa_proto_ope_is_rxe(ope));
 		rxe = ope; /* Intentionally assigned for easier understanding */
 
 		assert(rxe->op == ofi_op_msg || rxe->op == ofi_op_tagged);
@@ -1676,7 +1677,7 @@ void efa_proto_ope_handle_recv_completed(struct efa_proto_ope *ope)
 	 * the send completion of the ctrl packet.
 	 */
 	if (ope->internal_flags & EFA_PROTO_TXE_DELIVERY_COMPLETE_REQUESTED) {
-		assert(ope->type == EFA_PROTO_RXE);
+		assert(efa_proto_ope_is_rxe(ope));
 		rxe = ope; /* Intentionally assigned for easier understanding */
 		/*
 		 * Set ACK_IN_FLIGHT before posting RECEIPT. This must
@@ -1736,10 +1737,10 @@ void efa_proto_ope_handle_recv_completed(struct efa_proto_ope *ope)
 	 *   see #efa_proto_pke_handle_cts_send_completion
 	 */
 	if (ope->efa_outstanding_tx_ops == 0) {
-		if (ope->type == EFA_PROTO_TXE) {
+		if (efa_proto_ope_is_txe(ope)) {
 			efa_proto_txe_release(ope);
 		} else {
-			assert(ope->type == EFA_PROTO_RXE);
+			assert(efa_proto_ope_is_rxe(ope));
 			efa_proto_rxe_release(ope);
 		}
 	}
@@ -1752,11 +1753,11 @@ void efa_proto_ope_handle_recv_completed(struct efa_proto_ope *ope)
  *
  * First, it can be because user directly initiated a read requst
  * (by calling fi_readxxx() API). In this case the ope argument
- * will be a txe (ope->type == EFA_PROTO_TXE)
+ * will be a txe (efa_proto_ope_is_txe(ope))
  *
  * Second, it can be part of a read-base message protocol, such as
  * the longread message protocol. In this case, the ope argument
- * will be a rxe (ope->type == EFA_PROTO_RXE)
+ * will be a rxe (efa_proto_ope_is_rxe(ope))
  *
  * @param[in,out]		ep		endpoint
  * @param[in,out]		ope	information of the operation the needs to post a read
@@ -1768,7 +1769,7 @@ int efa_proto_ope_prepare_to_post_read(struct efa_proto_ope *ope)
 	int err;
 	size_t total_iov_len, total_rma_iov_len;
 
-	if (ope->type == EFA_PROTO_RXE) {
+	if (efa_proto_ope_is_rxe(ope)) {
 		/* Often times, application will provide a receiving buffer that is larger
 		 * then the incoming message size. For read based message transfer, the
 		 * receiving buffer need to be registered. Thus truncating rxe->iov to
@@ -1787,7 +1788,10 @@ int efa_proto_ope_prepare_to_post_read(struct efa_proto_ope *ope)
 	total_iov_len = ofi_total_iov_len(ope->iov, ope->iov_count);
 	total_rma_iov_len = ofi_total_rma_iov_len(ope->rma_iov, ope->rma_iov_count);
 
-	if (ope->type == EFA_PROTO_TXE)
+	if (efa_proto_ope_is_txe(ope))
+		ope->type = EFA_PROTO_TXE_DEVICE_READ;
+
+	if (efa_proto_ope_is_txe(ope))
 		ope->bytes_read_offset = 0;
 	else
 		ope->bytes_read_offset = ope->bytes_runt;
@@ -1824,7 +1828,7 @@ ssize_t efa_proto_txe_prepare_local_read_pkt_entry(struct efa_proto_ope *txe)
 	struct efa_proto_pke *pkt_entry;
 	struct efa_proto_pke *pkt_entry_copy;
 
-	assert(txe->type == EFA_PROTO_TXE);
+	assert(efa_proto_ope_is_txe(txe));
 	assert(txe->rma_iov_count > 0 && txe->rma_iov_count <= efa_proto_ep_domain(txe->ep)->info->tx_attr->rma_iov_limit);
 
 	pkt_entry = txe->local_read_pkt_entry;
@@ -1864,8 +1868,8 @@ ssize_t efa_proto_txe_prepare_local_read_pkt_entry(struct efa_proto_ope *txe)
  * @brief prepare an ope such that it is ready to post write request(s)
  *
  * An ope will post write request(s) after a user directly initiated a
- * write request (by calling fi_writexxx() API).  The ope->type will be
- * EFA_PROTO_TXE
+ * write request (by calling fi_writexxx() API).  The ope will be a
+ * txe
  *
  * @param[in,out]	ep		endpoint
  * @param[in,out]	ope	information the operation needs to post a write
@@ -1874,7 +1878,8 @@ void efa_proto_ope_prepare_to_post_write(struct efa_proto_ope *ope)
 {
 	size_t local_iov_len;
 
-	assert(ope->type == EFA_PROTO_TXE);
+	assert(efa_proto_ope_is_txe(ope));
+	ope->type = EFA_PROTO_TXE_DEVICE_WRITE;
 
 	local_iov_len = ofi_total_iov_len(ope->iov, ope->iov_count);
 #ifndef NDEBUG
@@ -1949,7 +1954,7 @@ int efa_proto_ope_post_read(struct efa_proto_ope *ope)
 
 	assert(ope->bytes_read_submitted < ope->bytes_read_total_len);
 
-	if (ope->type == EFA_PROTO_TXE &&
+	if (efa_proto_ope_is_txe(ope) &&
 	    ope->op == ofi_op_read_req &&
 	    ope->peer == NULL) {
 		err = efa_proto_txe_prepare_local_read_pkt_entry(ope);
@@ -2307,6 +2312,7 @@ int efa_proto_rxe_post_local_read_or_queue(struct efa_proto_ope *rxe,
 		return -FI_ENOBUFS;
 	}
 
+	txe->type = EFA_PROTO_TXE_DEVICE_READ;
 	txe->local_read_pkt_entry = pkt_entry;
 	txe->internal_flags |= EFA_PROTO_OPE_INTERNAL;
 	/* Clear FI_MORE inherited from tx_op_flags so the local read rings the doorbell */
@@ -2441,7 +2447,7 @@ static ssize_t efa_proto_ope_post_ctrl(struct efa_proto_ope *ope, int pkt_type)
 		return efa_proto_ope_post_nonreq_ctrl(ope, pkt_type);
 
 	if (ope->proto) {
-		assert(ope->type == EFA_PROTO_TXE);
+		assert(efa_proto_ope_is_txe(ope));
 		/* The proto post functions read txe->req_pkt_type, not pkt_type. */
 		assert(pkt_type == ope->req_pkt_type);
 		/* construct_tx_pkes() only asserts there is room, and unlike
@@ -2490,7 +2496,7 @@ ssize_t efa_proto_ope_post_send_or_queue(struct efa_proto_ope *ope, int pkt_type
 }
 
 bool efa_proto_ope_is_internal_atomic_response(const struct efa_proto_ope *ope, int pkt_type){
-	if (ope->type != EFA_PROTO_RXE)
+	if (!efa_proto_ope_is_rxe(ope))
 		return false;
 
 	if (!(ope->internal_flags & EFA_PROTO_OPE_INTERNAL))
@@ -2569,7 +2575,7 @@ int efa_proto_ope_process_queued_ope(struct efa_proto_ope *ope)
 	 */
 	assert((flag & (flag - 1)) == 0);
 
-	if (flag == EFA_PROTO_OPE_QUEUED_READ && ope->type == EFA_PROTO_TXE &&
+	if (flag == EFA_PROTO_OPE_QUEUED_READ && efa_proto_ope_is_txe(ope) &&
 	    efa_proto_pke_drain_failed_cts_read(ope))
 		return 0;
 
@@ -2623,7 +2629,7 @@ int efa_proto_ope_process_queued_ope(struct efa_proto_ope *ope)
 		if (ret == -FI_EAGAIN)
 			return ret;
 
-		assert(ope->type == EFA_PROTO_TXE || ope->type == EFA_PROTO_RXE);
+		assert(efa_proto_ope_is_txe(ope) || efa_proto_ope_is_rxe(ope));
 
 		/* Terminal retry failures must leave no queued work; error handlers may
 		 * return early for operations already in the error state.
@@ -2636,7 +2642,7 @@ int efa_proto_ope_process_queued_ope(struct efa_proto_ope *ope)
 
 		if (queued_response_pkt_type == EFA_PROTO_PEER_ERROR_PKT &&
 		    (ope->internal_flags & EFA_PROTO_OPE_PEER_ABORT_PENDING)) {
-			if (ope->type == EFA_PROTO_TXE)
+			if (efa_proto_ope_is_txe(ope))
 				efa_proto_txe_progress_peer_abort_if_drained(ope);
 			else
 				efa_proto_rxe_release_peer_abort_if_drained(ope);
@@ -2644,10 +2650,10 @@ int efa_proto_ope_process_queued_ope(struct efa_proto_ope *ope)
 		}
 
 		/* Release terminal atomic responses after queue bookkeeping. */
-		release_atomic_txe = (ope->type == EFA_PROTO_TXE && ope->atomic_proto);
+		release_atomic_txe = (efa_proto_ope_is_txe(ope) && ope->atomic_proto);
 		release_atomic_response =
 			efa_proto_ope_is_internal_atomic_response(ope, queued_response_pkt_type);
-		if (ope->type == EFA_PROTO_TXE)
+		if (efa_proto_ope_is_txe(ope))
 			peer_abort_owns_txe = efa_proto_txe_handle_error_impl(
 				ope, -ret, prov_errno, flag != EFA_PROTO_OPE_QUEUED_BEFORE_HANDSHAKE);
 		else
@@ -2667,12 +2673,12 @@ int efa_proto_ope_process_queued_ope(struct efa_proto_ope *ope)
 	if (release_atomic_txe) {
 		assert(ope->efa_outstanding_tx_ops == 0);
 		efa_proto_txe_release(ope);
-	} else if (ope->type == EFA_PROTO_TXE) {
+	} else if (efa_proto_ope_is_txe(ope)) {
 		efa_proto_txe_release_error_if_drained(ope);
 	} else if (release_atomic_response) {
 		assert(ope->efa_outstanding_tx_ops == 0);
 		efa_proto_rxe_release(ope);
-	} else if (ope->type == EFA_PROTO_RXE) {
+	} else if (efa_proto_ope_is_rxe(ope)) {
 		efa_proto_rxe_release_control_error_if_drained(ope, queued_response_pkt_type);
 	}
 

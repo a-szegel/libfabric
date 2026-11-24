@@ -138,6 +138,7 @@ err:
 
 struct efa_proto_proto efa_proto_proto_longcts_rtr = {
 	.name = "longcts_rtr",
+	.txe_type = EFA_PROTO_TXE_LONGCTS_RTR,
 	.release_txe_on_error = true,
 	.can_use_protocol = &efa_proto_proto_longcts_rtr_can_use,
 	.construct_tx_pkes = &efa_proto_proto_longcts_rtr_construct_tx_pkes,
