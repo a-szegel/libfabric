@@ -851,7 +851,7 @@ int efa_unit_test_get_dlist_length(struct dlist_entry *head)
  */
 static inline
 int efa_unit_test_get_ope_list_length(struct efa_proto_ep *ep,
-				      enum efa_proto_ope_type type)
+				      enum efa_proto_ope_side side)
 {
 	int i = 0;
 	struct dlist_entry *item;
@@ -859,7 +859,7 @@ int efa_unit_test_get_ope_list_length(struct efa_proto_ep *ep,
 
 	dlist_foreach(&ep->base_ep.ope_list, item) {
 		ope = container_of(item, struct efa_proto_ope, ep_entry);
-		if (ope->type == type)
+		if (efa_proto_ope_side(ope) == side)
 			i++;
 	}
 
@@ -868,14 +868,14 @@ int efa_unit_test_get_ope_list_length(struct efa_proto_ep *ep,
 
 static inline
 struct efa_proto_ope *efa_unit_test_get_first_ope(struct efa_proto_ep *ep,
-						enum efa_proto_ope_type type)
+						enum efa_proto_ope_side side)
 {
 	struct dlist_entry *item;
 	struct efa_proto_ope *ope;
 
 	dlist_foreach(&ep->base_ep.ope_list, item) {
 		ope = container_of(item, struct efa_proto_ope, ep_entry);
-		if (ope->type == type)
+		if (efa_proto_ope_side(ope) == side)
 			return ope;
 	}
 

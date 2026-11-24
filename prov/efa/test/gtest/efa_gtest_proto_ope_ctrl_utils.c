@@ -123,8 +123,8 @@ static int efa_test_ctrl_build_ope(int which, struct efa_test_ctrl_result *out)
 		ope = ofi_buf_alloc(ep->base_ep.txe_pool);
 		if (!ope)
 			return -FI_ENOMEM;
-		efa_proto_txe_construct(ope, ep, g_ctrl.peer, &msg, ofi_op_msg, 0,
-				      0);
+		efa_proto_txe_construct(ope, ep, g_ctrl.peer, &msg, ofi_op_msg,
+				      EFA_PROTO_TXE_LONGCTS_MSG, 0, 0);
 	} else {
 		ope = efa_proto_ep_alloc_rxe(ep, g_ctrl.peer,
 					   efa_test_ctrl_op_for(which));
@@ -426,7 +426,7 @@ void efa_test_ctrl_cleanup(void)
 		ope->atomrsp_data = NULL;
 	}
 
-	if (ope->type == EFA_PROTO_TXE)
+	if (efa_proto_ope_is_txe(ope))
 		efa_proto_txe_release(ope);
 	else
 		efa_proto_rxe_release(ope);
@@ -616,7 +616,7 @@ int efa_test_ctrl_setup_longcts_write_continuation(
 	msg.msg_iov = &iov;
 	msg.iov_count = 1;
 	efa_proto_txe_construct(txe, g_ctrl.ep, g_ctrl.peer, &msg, ofi_op_write,
-			      0, 0);
+			      EFA_PROTO_TXE_RMA_BEFORE_HANDSHAKE, 0, 0);
 	g_ctrl.ope = txe;
 
 	efa_test_ctrl_set_source(txe, len);

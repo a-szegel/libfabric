@@ -557,6 +557,21 @@ int efa_test_rtm_pkt_type(enum efa_test_rtm_variant variant)
 	return -1;
 }
 
+/* the type a test txe of this op is constructed with */
+static uint8_t efa_test_txe_type_of_op(uint32_t op)
+{
+	switch (op) {
+	case ofi_op_msg:
+	case ofi_op_tagged:
+		return EFA_PROTO_TXE_LONGCTS_MSG;
+	case ofi_op_write:
+	case ofi_op_read_req:
+		return EFA_PROTO_TXE_RMA_BEFORE_HANDSHAKE;
+	default:
+		return EFA_PROTO_TXE_ATOMIC;
+	}
+}
+
 // Construct a txe populated with sentinels
 static struct efa_proto_ope *efa_test_rtm_alloc_txe(struct efa_proto_ep *ep,
 						  struct fid_av *av,
@@ -583,7 +598,8 @@ static struct efa_proto_ope *efa_test_rtm_alloc_txe(struct efa_proto_ep *ep,
 	txe = ofi_buf_alloc(ep->base_ep.txe_pool);
 	if (!txe)
 		return NULL;
-	efa_proto_txe_construct(txe, ep, peer, &msg, op, 0, 0);
+	efa_proto_txe_construct(txe, ep, peer, &msg, op,
+			      efa_test_txe_type_of_op(op), 0, 0);
 
 	txe->msg_id = EFA_TEST_RTM_MSG_ID;
 	txe->tx_id = EFA_TEST_RTM_SEND_ID;
@@ -1243,7 +1259,8 @@ void efa_test_copy_two_iovs(struct fid_ep *ep, struct fid_av *av,
 		out->ret = -FI_ENOMEM;
 		return;
 	}
-	efa_proto_txe_construct(txe, efa_proto_ep, peer, &msg, ofi_op_msg, 0, 0);
+	efa_proto_txe_construct(txe, efa_proto_ep, peer, &msg, ofi_op_msg,
+			      EFA_PROTO_TXE_LONGCTS_MSG, 0, 0);
 	txe->desc[0] = (iovs == EFA_TEST_COPY_IOVS_HOST_THEN_CUDA) ? NULL : &mr0;
 	txe->desc[1] = (iovs == EFA_TEST_COPY_IOVS_ONE_GDRCOPY_MR) ? &mr0 : &mr1;
 

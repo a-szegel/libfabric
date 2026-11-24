@@ -180,6 +180,7 @@ static bool efa_proto_proto_longread_write_set_bounds(struct efa_proto_proto *pr
 }
 
 EFA_PROTO_PROTO_DEF(longread_write,
+	.txe_type = EFA_PROTO_TXE_LONGREAD_WRITE,
 	.wants_mr = true,
 	.min_param_name = "inter_min_read_write_size",
 	.set_bounds = &efa_proto_proto_longread_write_set_bounds,
