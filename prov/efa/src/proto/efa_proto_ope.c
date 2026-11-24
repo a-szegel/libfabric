@@ -34,7 +34,6 @@ void efa_proto_txe_construct_common(struct efa_proto_ope *txe,
 	txe->rx_id = EFA_PROTO_OPE_ID_INVALID;
 	txe->state = EFA_PROTO_TXE_REQ;
 	txe->peer = peer;
-	txe->atomic_proto = NULL;
 	/* peer would be NULL for local read operation */
 	if (txe->peer) {
 		dlist_insert_tail(&txe->peer_entry, &txe->peer->txe_list);
@@ -204,7 +203,7 @@ void efa_proto_txe_release(struct efa_proto_ope *txe)
 	gen = txe->gen + 1;
 #ifdef ENABLE_EFA_POISONING
 	efa_proto_poison_mem_region(txe,
-			      sizeof(struct efa_proto_ope));
+			      sizeof(union efa_proto_txe_slot));
 #endif
 	txe->gen = gen;
 	ofi_buf_free(txe);
@@ -383,9 +382,10 @@ void efa_proto_rxe_release_internal(struct efa_proto_ope *rxe)
 	if (rxe->rxe_map)
 		efa_proto_rxe_map_remove(rxe->rxe_map, rxe->msg_id, rxe);
 
-	if (rxe->atomrsp_data) {
-		ofi_buf_free(rxe->atomrsp_data);
-		rxe->atomrsp_data = NULL;
+	if (rxe->type == EFA_PROTO_RXE_ATOMIC &&
+	    efa_proto_rxe_atomic(rxe)->atomrsp_data) {
+		ofi_buf_free(efa_proto_rxe_atomic(rxe)->atomrsp_data);
+		efa_proto_rxe_atomic(rxe)->atomrsp_data = NULL;
 	}
 
 	/*
@@ -422,7 +422,7 @@ void efa_proto_rxe_release_internal(struct efa_proto_ope *rxe)
 	gen = rxe->gen + 1;
 #ifdef ENABLE_EFA_POISONING
 	efa_proto_poison_mem_region(rxe,
-			      sizeof(struct efa_proto_ope));
+			      sizeof(union efa_proto_rxe_slot));
 #endif
 	rxe->gen = gen;
 	ofi_buf_free(rxe);
@@ -2656,7 +2656,7 @@ int efa_proto_ope_process_queued_ope(struct efa_proto_ope *ope)
 		}
 
 		/* Release terminal atomic responses after queue bookkeeping. */
-		release_atomic_txe = (efa_proto_ope_is_txe(ope) && ope->atomic_proto);
+		release_atomic_txe = (ope->type == EFA_PROTO_TXE_ATOMIC);
 		release_atomic_response =
 			efa_proto_ope_is_internal_atomic_response(ope, queued_response_pkt_type);
 		if (efa_proto_ope_is_txe(ope))
