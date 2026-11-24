@@ -275,21 +275,18 @@ struct efa_proto_ope *efa_proto_ep_alloc_rxe(struct efa_proto_ep *ep, struct efa
 		rxe->peer = NULL;
 	}
 
-	rxe->bytes_received = 0;
-	rxe->bytes_received_via_mulreq = 0;
-	rxe->bytes_copied = 0;
-	rxe->bytes_queued_blocking_copy = 0;
-	rxe->bytes_acked = 0;
-	rxe->bytes_sent = 0;
+	if (efa_proto_ope_has_receiver(rxe))
+		memset(efa_proto_ope_receiver(rxe), 0,
+		       sizeof(struct efa_proto_ope_receiver));
+	if (efa_proto_ope_has_sender(rxe))
+		memset(efa_proto_ope_sender(rxe), 0,
+		       sizeof(struct efa_proto_ope_sender));
 	rxe->bytes_runt = 0;
-	rxe->cuda_copy_method = EFA_PROTO_CUDA_COPY_UNSPEC;
-	rxe->cts_post_err = 0;
-	rxe->efa_outstanding_tx_ops = 0;
-	rxe->window = 0;
-	rxe->op = op;
 	rxe->peer_rxe = NULL;
 	rxe->unexp_pkt = NULL;
 	rxe->rxe_map = NULL;
+	rxe->efa_outstanding_tx_ops = 0;
+	rxe->op = op;
 	if (rxe->type == EFA_PROTO_RXE_ATOMIC)
 		efa_proto_rxe_atomic(rxe)->atomrsp_data = NULL;
 	if (efa_proto_ope_has_rma(rxe))
@@ -1275,7 +1272,7 @@ void efa_proto_ep_progress_peers_and_queues(struct efa_proto_ep *ep)
 		if (!(peer->flags & EFA_PROTO_PEER_HANDSHAKE_RECEIVED))
 			continue;
 
-		if (ope->window > 0) {
+		if (efa_proto_ope_sender(ope)->window > 0) {
 			if (efa_proto_mr_gen_check_ope(ope)) {
 				/* The protocol sends the next batch.
 				 *
@@ -1295,7 +1292,7 @@ void efa_proto_ep_progress_peers_and_queues(struct efa_proto_ep *ep)
 				EFA_WARN(FI_LOG_EP_DATA,
 					 "Posting CTSDATA failed: ope type %d, op %u, ope id %u, bytes_sent %" PRIu64 " of %" PRIu64 ": %s\n",
 					 ope->type, ope->op, efa_proto_ope_get_ope_id(ope),
-					 ope->bytes_sent,
+					 efa_proto_ope_sender(ope)->bytes_sent,
 					 ope->total_len, fi_strerror(-ret));
 				if (efa_proto_ope_is_txe(ope)) {
 					int prov_errno = ret == -FI_ECANCELED ?
