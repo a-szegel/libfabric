@@ -929,7 +929,7 @@ void test_efa_proto_rxe_map(void **state)
 	assert_non_null(rxe);
 
 	/* rxe has not been inserted to any rxe_map yet */
-	assert_null(rxe->rxe_map);
+	assert_null(efa_proto_rxe_msg(rxe)->rxe_map);
 
 	efa_proto_ep = container_of(resource->ep, struct efa_proto_ep,
 				  base_ep.util_ep.ep_fid);
@@ -940,8 +940,8 @@ void test_efa_proto_rxe_map(void **state)
 	peer = efa_proto_ep_get_peer_explicit(efa_proto_ep, 0);
 
 	efa_proto_rxe_map_insert(&peer->rxe_map, rxe->msg_id, rxe);
-	assert_true(rxe->rxe_map == &peer->rxe_map);
-	assert_true(rxe == efa_proto_rxe_map_lookup(rxe->rxe_map, rxe->msg_id));
+	assert_true(efa_proto_rxe_msg(rxe)->rxe_map == &peer->rxe_map);
+	assert_true(rxe == efa_proto_rxe_map_lookup(efa_proto_rxe_msg(rxe)->rxe_map, rxe->msg_id));
 
 	efa_proto_rxe_release(rxe);
 
@@ -2438,7 +2438,7 @@ void test_efa_proto_rxe_peer_abort_writes_error_completion_at_drain(void **state
 	rxe = efa_proto_ep_alloc_rxe(efa_proto_ep, peer, ofi_op_msg);
 	assert_non_null(rxe);
 	rxe->state = EFA_PROTO_RXE_MATCHED;
-	rxe->peer_rxe = peer_rxe;
+	efa_proto_rxe_msg(rxe)->peer_rxe = peer_rxe;
 	rxe->cq_entry.op_context = peer_rxe->context;
 	rxe->cq_entry.flags = FI_RECV | FI_MSG;
 	efa_proto_ope_receiver(rxe)->bytes_received = 0;
@@ -2453,11 +2453,11 @@ void test_efa_proto_rxe_peer_abort_writes_error_completion_at_drain(void **state
 	efa_proto_rxe_mark_peer_aborted_if_needed(rxe,
 		EFA_IO_COMP_STATUS_REMOTE_ERROR_BAD_ADDRESS);
 	assert_true(rxe->internal_flags & EFA_PROTO_OPE_PEER_ABORT_PENDING);
-	assert_non_null(rxe->peer_rxe);
+	assert_non_null(efa_proto_rxe_msg(rxe)->peer_rxe);
 
 	/* Not yet drained: the helper is a no-op. */
 	efa_proto_rxe_release_peer_abort_if_drained(rxe);
-	assert_non_null(rxe->peer_rxe);
+	assert_non_null(efa_proto_rxe_msg(rxe)->peer_rxe);
 	ofi_genlock_unlock(srx_ctx->lock);
 	assert_int_equal(fi_cq_read(resource->cq, NULL, 1), -FI_EAGAIN);
 
@@ -2635,7 +2635,7 @@ void test_efa_proto_rxe_mark_peer_aborted_multi_recv_writes_err(
 	rxe2 = efa_proto_ep_alloc_rxe(efa_proto_ep, peer, ofi_op_msg);
 	assert_non_null(rxe2);
 	rxe2->state = EFA_PROTO_RXE_MATCHED;
-	rxe2->peer_rxe = peer_rxe2;
+	efa_proto_rxe_msg(rxe2)->peer_rxe = peer_rxe2;
 	rxe2->cq_entry.op_context = peer_rxe2->context;
 	rxe2->cq_entry.flags = FI_RECV | FI_MSG;
 	/* A medium-style matched rxe has no outstanding device WR, so the
@@ -2822,7 +2822,7 @@ static struct efa_proto_ope *build_matched_rxe(struct efa_resource *resource)
 	rxe = efa_proto_ep_alloc_rxe(ep, peer, ofi_op_msg);
 	assert_non_null(rxe);
 	rxe->state = EFA_PROTO_RXE_MATCHED;
-	rxe->peer_rxe = peer_rxe;
+	efa_proto_rxe_msg(rxe)->peer_rxe = peer_rxe;
 	rxe->cq_entry.flags = FI_RECV | FI_MSG;
 	rxe->cq_entry.op_context = (void *) 0xa1;
 	ofi_genlock_unlock(srx_ctx->lock);
@@ -2911,7 +2911,7 @@ void test_efa_proto_pke_handle_tx_error_longread_bad_length_writes_cq_err(void *
 	srx_ctx = efa_proto_ep_get_peer_srx_ctx(ep);
 
 	rxe = build_matched_rxe(resource);
-	peer_rxe_held = rxe->peer_rxe;
+	peer_rxe_held = efa_proto_rxe_msg(rxe)->peer_rxe;
 
 	ofi_genlock_lock(srx_ctx->lock);
 	run_longread_read_error(resource, rxe,
@@ -2924,7 +2924,7 @@ void test_efa_proto_pke_handle_tx_error_longread_bad_length_writes_cq_err(void *
 
 	/* Cleanup. */
 	efa_proto_ep_get_peer_srx(ep)->owner_ops->free_entry(peer_rxe_held);
-	rxe->peer_rxe = NULL;
+	efa_proto_rxe_msg(rxe)->peer_rxe = NULL;
 	ofi_genlock_unlock(srx_ctx->lock);
 	efa_proto_rxe_release(rxe);
 }
@@ -2994,7 +2994,7 @@ void test_efa_proto_pke_handle_tx_error_longread_tagged_peer_aborts(void **state
 	rxe = efa_proto_ep_alloc_rxe(ep, peer, ofi_op_tagged);
 	assert_non_null(rxe);
 	rxe->state = EFA_PROTO_RXE_MATCHED;
-	rxe->peer_rxe = peer_rxe;
+	efa_proto_rxe_msg(rxe)->peer_rxe = peer_rxe;
 	rxe->cq_entry.flags = FI_RECV | FI_TAGGED;
 	rxe->cq_entry.op_context = (void *) 0xa1;
 	rxe->tag = tag_value;
@@ -3077,7 +3077,7 @@ void test_efa_proto_rxe_emit_peer_error_emits_pkt(void **state)
 	rxe = efa_proto_ep_alloc_rxe(ep, peer, ofi_op_msg);
 	assert_non_null(rxe);
 	rxe->state = EFA_PROTO_RXE_MATCHED;
-	rxe->peer_rxe = peer_rxe;
+	efa_proto_rxe_msg(rxe)->peer_rxe = peer_rxe;
 	rxe->tx_id = 0xdead;  /* sender's send op id, propagated from RTM */
 
 	outstanding_before = ep->efa_outstanding_tx_ops;
@@ -3088,7 +3088,7 @@ void test_efa_proto_rxe_emit_peer_error_emits_pkt(void **state)
 	/* The peer_rxe is NOT re-queued: it stays owned by the rxe and
 	 * is returned to the SRX only at drain. So msg_queue is empty. */
 	assert_true(slist_empty(&srx_ctx->msg_queue));
-	assert_non_null(rxe->peer_rxe);
+	assert_non_null(efa_proto_rxe_msg(rxe)->peer_rxe);
 
 	/* rxe is still alive with the in-flight flag set; no user CQ
 	 * entry yet (deferred to drain). */
@@ -3114,7 +3114,7 @@ void test_efa_proto_rxe_emit_peer_error_emits_pkt(void **state)
  *             test_..._multi_recv_writes_err_for_failed_msg).
  *          2. Free the matched peer_rxe via the SRX free_entry op
  *             so multi_recv_ref decrements (fi_msg(3) bookkeeping)
- *             and clear rxe->peer_rxe to avoid a double-free.
+ *             and clear efa_proto_rxe_msg(rxe)->peer_rxe to avoid a double-free.
  *          3. Stash prov_errno on the rxe and set
  *             EFA_PROTO_OPE_PEER_ABORT_PENDING.
  *          4. Post a PEER_ERROR_PKT (efa_outstanding_tx_ops++).
@@ -3208,7 +3208,7 @@ void test_efa_proto_rxe_emit_peer_error_multi_recv_emits_pkt(
 	rxe = efa_proto_ep_alloc_rxe(ep, peer, ofi_op_msg);
 	assert_non_null(rxe);
 	rxe->state = EFA_PROTO_RXE_MATCHED;
-	rxe->peer_rxe = peer_rxe;
+	efa_proto_rxe_msg(rxe)->peer_rxe = peer_rxe;
 	rxe->cq_entry.op_context = peer_rxe->context;
 	rxe->cq_entry.flags = FI_RECV | FI_MSG;
 	rxe->tx_id = 0xdead;  /* sender's send op id, propagated from RTM */
@@ -3223,7 +3223,7 @@ void test_efa_proto_rxe_emit_peer_error_multi_recv_emits_pkt(
 
 	/* Deferred: no state change, peer_rxe still attached,
 	 * multi_recv_ref unchanged, no CQ entry yet. */
-	assert_non_null(rxe->peer_rxe);
+	assert_non_null(efa_proto_rxe_msg(rxe)->peer_rxe);
 	assert_int_equal(owner_entry->multi_recv_ref, 1);
 
 	/* Emit-PEER_ERROR_PKT: in-flight flag set, prov_errno stashed,
@@ -3328,7 +3328,7 @@ void test_efa_proto_rxe_emit_peer_error_skips_on_peer_ep_closed(void **state)
 	rxe = efa_proto_ep_alloc_rxe(ep, peer, ofi_op_msg);
 	assert_non_null(rxe);
 	rxe->state = EFA_PROTO_RXE_MATCHED;
-	rxe->peer_rxe = peer_rxe;
+	efa_proto_rxe_msg(rxe)->peer_rxe = peer_rxe;
 	rxe->tx_id = 0xdead;
 
 	outstanding_before = ep->efa_outstanding_tx_ops;
@@ -3417,7 +3417,7 @@ void test_efa_proto_rxe_emit_peer_error_with_homogeneous_peers(void **state)
 	rxe = efa_proto_ep_alloc_rxe(ep, peer, ofi_op_msg);
 	assert_non_null(rxe);
 	rxe->state = EFA_PROTO_RXE_MATCHED;
-	rxe->peer_rxe = peer_rxe;
+	efa_proto_rxe_msg(rxe)->peer_rxe = peer_rxe;
 	rxe->tx_id = 0xdead;
 
 	outstanding_before = ep->efa_outstanding_tx_ops;
@@ -3498,7 +3498,7 @@ void test_efa_proto_rxe_emit_peer_error_skips_when_no_handshake(void **state)
 	rxe = efa_proto_ep_alloc_rxe(ep, peer, ofi_op_msg);
 	assert_non_null(rxe);
 	rxe->state = EFA_PROTO_RXE_MATCHED;
-	rxe->peer_rxe = peer_rxe;
+	efa_proto_rxe_msg(rxe)->peer_rxe = peer_rxe;
 	rxe->tx_id = 0xdead;
 
 	outstanding_before = ep->efa_outstanding_tx_ops;
@@ -3749,7 +3749,7 @@ void test_efa_proto_rxe_emit_peer_error_reentry_safe(void **state)
 	rxe = efa_proto_ep_alloc_rxe(ep, peer, ofi_op_msg);
 	assert_non_null(rxe);
 	rxe->state = EFA_PROTO_RXE_MATCHED;
-	rxe->peer_rxe = peer_rxe;
+	efa_proto_rxe_msg(rxe)->peer_rxe = peer_rxe;
 	rxe->tx_id = 0xdead;
 
 	/* First failure. */
@@ -4113,7 +4113,7 @@ void test_efa_proto_pke_handle_peer_error_recv_longcts_reaps_rxe(void **state)
 	rxe = efa_proto_ep_alloc_rxe(ep, peer, ofi_op_msg);
 	assert_non_null(rxe);
 	rxe->state = EFA_PROTO_RXE_MATCHED;
-	rxe->peer_rxe = peer_rxe;
+	efa_proto_rxe_msg(rxe)->peer_rxe = peer_rxe;
 
 	/* Build the inbound PEER_ERROR_PKT pointing at our rxe via recv_id. */
 	pkt_entry = efa_proto_pke_alloc(ep, ep->efa_rx_pkt_pool,
@@ -4210,7 +4210,7 @@ void test_efa_proto_pke_handle_peer_error_recv_longcts_tagged(void **state)
 	rxe = efa_proto_ep_alloc_rxe(ep, peer, ofi_op_tagged);
 	assert_non_null(rxe);
 	rxe->state = EFA_PROTO_RXE_MATCHED;
-	rxe->peer_rxe = peer_rxe;
+	efa_proto_rxe_msg(rxe)->peer_rxe = peer_rxe;
 	rxe->cq_entry.flags = FI_RECV | FI_TAGGED;
 	rxe->tag = tag_value;
 
@@ -4317,19 +4317,19 @@ void test_efa_proto_pke_handle_peer_error_recv_eager_unexpected_tears_down(
 	rxe = efa_proto_ep_alloc_rxe(ep, peer, ofi_op_msg);
 	assert_non_null(rxe);
 	rxe->state = EFA_PROTO_RXE_UNEXP;
-	rxe->peer_rxe = peer_rxe;
+	efa_proto_rxe_msg(rxe)->peer_rxe = peer_rxe;
 	rxe->msg_id = msg_id;
 
 	unexp_pkt = efa_proto_pke_alloc(ep, ep->rx_unexp_pkt_pool,
 				      EFA_PROTO_PKE_FROM_UNEXP_POOL);
 	assert_non_null(unexp_pkt);
-	rxe->unexp_pkt = unexp_pkt;
+	efa_proto_rxe_msg(rxe)->unexp_pkt = unexp_pkt;
 
 	/*
 	 * Unlike medium, no efa_proto_rxe_map_insert(): eager rxes are only
 	 * reachable through peer->rxe_list, which is what this test pins.
 	 */
-	assert_null(rxe->rxe_map);
+	assert_null(efa_proto_rxe_msg(rxe)->rxe_map);
 
 	rxe_list_len_before = efa_unit_test_get_dlist_length(&ep->base_ep.ope_list);
 
@@ -5139,7 +5139,7 @@ void test_efa_proto_pke_handle_rma_read_completion_drains_recovered_rxe(
 	rxe = efa_proto_ep_alloc_rxe(ep, peer, ofi_op_msg);
 	assert_non_null(rxe);
 	rxe->state = EFA_PROTO_RXE_MATCHED;
-	rxe->peer_rxe = peer_rxe;
+	efa_proto_rxe_msg(rxe)->peer_rxe = peer_rxe;
 	efa_proto_ope_read(rxe)->bytes_read_total_len = 32;	/* two 16-byte READ WRs */
 
 	ep->efa_outstanding_tx_ops += 2;
@@ -5270,7 +5270,7 @@ void test_efa_proto_pke_handle_peer_error_recv_longcts_cts_outstanding(
 	 */
 	dlist_insert_tail(&rxe->entry,
 			  &ep->ope_longcts_send_list);
-	rxe->peer_rxe = peer_rxe;
+	efa_proto_rxe_msg(rxe)->peer_rxe = peer_rxe;
 
 	/* Simulate a CTS in flight on this rxe (window refill). */
 	cts_pkt = efa_proto_pke_alloc(ep, ep->efa_tx_pkt_pool,
@@ -5425,7 +5425,7 @@ static void run_medium_inbound_peer_abort(struct efa_resource *resource,
 	rxe = efa_proto_ep_alloc_rxe(ep, peer, op);
 	assert_non_null(rxe);
 	rxe->state = EFA_PROTO_RXE_MATCHED;
-	rxe->peer_rxe = peer_rxe;
+	efa_proto_rxe_msg(rxe)->peer_rxe = peer_rxe;
 	rxe->msg_id = msg_id;
 	rxe->tag = tag;
 	rxe->cq_entry.flags = (op == ofi_op_tagged) ? (FI_RECV | FI_TAGGED)
@@ -5635,13 +5635,13 @@ void test_efa_proto_pke_handle_peer_error_recv_medium_unexpected_tears_down(
 	rxe = efa_proto_ep_alloc_rxe(ep, peer, ofi_op_msg);
 	assert_non_null(rxe);
 	rxe->state = EFA_PROTO_RXE_UNEXP;
-	rxe->peer_rxe = peer_rxe;
+	efa_proto_rxe_msg(rxe)->peer_rxe = peer_rxe;
 	rxe->msg_id = msg_id;
 
 	unexp_pkt = efa_proto_pke_alloc(ep, ep->rx_unexp_pkt_pool,
 				      EFA_PROTO_PKE_FROM_UNEXP_POOL);
 	assert_non_null(unexp_pkt);
-	rxe->unexp_pkt = unexp_pkt;
+	efa_proto_rxe_msg(rxe)->unexp_pkt = unexp_pkt;
 
 	efa_proto_rxe_map_insert(&peer->rxe_map, msg_id, rxe);
 

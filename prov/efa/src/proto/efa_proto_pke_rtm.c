@@ -208,7 +208,7 @@ efa_proto_pke_proc_msgrtm_with_callback(
 	} else if (rxe->state == EFA_PROTO_RXE_UNEXP) {
 		pkt_entry->handle_pke = handle_unexp_pke_match;
 		peer_srx = util_get_peer_srx(ep->peer_srx_ep);
-		return peer_srx->owner_ops->queue_msg(rxe->peer_rxe);
+		return peer_srx->owner_ops->queue_msg(efa_proto_rxe_msg(rxe)->peer_rxe);
 	}
 
 	return 0;
@@ -277,7 +277,7 @@ efa_proto_pke_proc_tagrtm_with_callback(
 	} else if (rxe->state == EFA_PROTO_RXE_UNEXP) {
 		pkt_entry->handle_pke = handle_unexp_pke_match;
 		peer_srx = util_get_peer_srx(ep->peer_srx_ep);
-		return peer_srx->owner_ops->queue_tag(rxe->peer_rxe);
+		return peer_srx->owner_ops->queue_tag(efa_proto_rxe_msg(rxe)->peer_rxe);
 	}
 
 	return 0;
@@ -363,9 +363,9 @@ efa_proto_pke_handle_existing_mulreq_rxe(struct efa_proto_pke *pkt_entry)
 		efa_proto_pke_set_ope(pkt_entry, rxe);
 		proto->handle_unexp_pke_match(pkt_entry);
 	} else {
-		assert(rxe->unexp_pkt);
+		assert(efa_proto_rxe_msg(rxe)->unexp_pkt);
 		unexp_pkt_entry = efa_proto_pke_get_unexp(&pkt_entry);
-		efa_proto_pke_append(rxe->unexp_pkt, unexp_pkt_entry);
+		efa_proto_pke_append(efa_proto_rxe_msg(rxe)->unexp_pkt, unexp_pkt_entry);
 		efa_proto_pke_set_ope(unexp_pkt_entry, rxe);
 	}
 

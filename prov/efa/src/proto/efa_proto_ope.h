@@ -209,29 +209,12 @@ struct efa_proto_ope {
 	/* linked with tx/rxe_list in rdm_peer */
 	struct dlist_entry peer_entry;
 
-	uint64_t bytes_runt;
-
-	/* the following variables are for RX operation only */
-	/** send progress of an emulated read responder rxe */
-	struct efa_proto_ope_sender rxe_sender;
-	/** receive progress of a message or emulated write rxe */
-	struct efa_proto_ope_receiver rxe_receiver;
-
 #if ENABLE_DEBUG
 	/* linked with ope_recv_list in efa_proto_ep */
 	struct dlist_entry pending_recv_entry;
 #endif
 
 	size_t efa_outstanding_tx_ops;
-
-	struct efa_proto_pke *unexp_pkt;
-	/* the rxe_map that the rxe is ever inserted */
-	struct efa_proto_rxe_map *rxe_map;
-	/* end of RX related variables */
-
-	/* used by peer SRX ops */
-	struct fi_peer_rx_entry *peer_rxe;
-
 
 	/**
 	 * @brief The REQ packet type selected for this ope.
@@ -431,6 +414,15 @@ EFA_PROTO_TXE_ASSERT_RMA_FIRST(struct efa_proto_txe_atomic);
  */
 struct efa_proto_rxe_msg {
 	struct efa_proto_ope base;
+	struct efa_proto_ope_receiver receiver;
+	/** unexpected packets held until the message is matched */
+	struct efa_proto_pke *unexp_pkt;
+	/** used by peer SRX ops */
+	struct fi_peer_rx_entry *peer_rxe;
+	/** the rxe_map that the rxe is ever inserted */
+	struct efa_proto_rxe_map *rxe_map;
+	/** bytes the sender sent in the REQ packets of a runt read */
+	uint64_t bytes_runt;
 	struct efa_proto_ope_rma rma;
 	struct efa_proto_ope_read read;
 };
@@ -443,8 +435,17 @@ struct efa_proto_rxe_msg {
  */
 struct efa_proto_rxe_write {
 	struct efa_proto_ope base;
+	struct efa_proto_ope_receiver receiver;
 	struct efa_proto_ope_rma rma;
 	struct efa_proto_ope_read read;
+};
+
+/**
+ * @brief rxe of an emulated read responder (EFA_PROTO_RXE_READ_RSP)
+ */
+struct efa_proto_rxe_read_rsp {
+	struct efa_proto_ope base;
+	struct efa_proto_ope_sender sender;
 };
 
 /**
@@ -485,6 +486,7 @@ union efa_proto_rxe_slot {
 	struct efa_proto_ope base;
 	struct efa_proto_rxe_msg msg;
 	struct efa_proto_rxe_write write;
+	struct efa_proto_rxe_read_rsp read_rsp;
 	struct efa_proto_rxe_atomic atomic;
 };
 
@@ -552,6 +554,12 @@ static inline struct efa_proto_rxe_write *efa_proto_rxe_write(struct efa_proto_o
 static inline bool efa_proto_txe_is_msg(const struct efa_proto_ope *txe)
 {
 	return txe->type <= EFA_PROTO_TXE_RUNTREAD_MSG;
+}
+
+static inline struct efa_proto_rxe_read_rsp *efa_proto_rxe_read_rsp(struct efa_proto_ope *rxe)
+{
+	assert(rxe->type == EFA_PROTO_RXE_READ_RSP);
+	return container_of(rxe, struct efa_proto_rxe_read_rsp, base);
 }
 
 /**
@@ -656,8 +664,7 @@ static inline struct efa_proto_ope_sender *efa_proto_ope_sender(struct efa_proto
 	case EFA_PROTO_TXE_LONGREAD_WRITE:
 		return &container_of(ope, struct efa_proto_txe_longread_write, base)->sender;
 	default:
-		assert(ope->type == EFA_PROTO_RXE_READ_RSP);
-		return &ope->rxe_sender;
+		return &efa_proto_rxe_read_rsp(ope)->sender;
 	}
 }
 
@@ -669,9 +676,10 @@ static inline struct efa_proto_ope_receiver *efa_proto_ope_receiver(struct efa_p
 	switch (ope->type) {
 	case EFA_PROTO_RXE_MSG:
 	case EFA_PROTO_RXE_MSG_READ:
+		return &efa_proto_rxe_msg(ope)->receiver;
 	case EFA_PROTO_RXE_WRITE:
 	case EFA_PROTO_RXE_WRITE_READ:
-		return &ope->rxe_receiver;
+		return &efa_proto_rxe_write(ope)->receiver;
 	case EFA_PROTO_TXE_SHORT_RTR:
 		return &container_of(ope, struct efa_proto_txe_short_rtr, base)->receiver;
 	default:

@@ -1427,10 +1427,10 @@ int efa_test_av_remove_releases_unexp_pkt(
 	rxe = container_of(ep->base_ep.ope_list.prev, struct efa_proto_ope,
 			   ep_entry);
 	out->was_unexpected =
-		rxe->state == EFA_PROTO_RXE_UNEXP && rxe->unexp_pkt &&
-		(copy_unexp ? rxe->unexp_pkt->alloc_type ==
+		rxe->state == EFA_PROTO_RXE_UNEXP && efa_proto_rxe_msg(rxe)->unexp_pkt &&
+		(copy_unexp ? efa_proto_rxe_msg(rxe)->unexp_pkt->alloc_type ==
 				      EFA_PROTO_PKE_FROM_UNEXP_POOL
-			    : rxe->unexp_pkt == pke);
+			    : efa_proto_rxe_msg(rxe)->unexp_pkt == pke);
 
 	out->unexp_pool_outstanding_queued =
 		efa_test_ep_unexp_pool_outstanding(ep_fid);
