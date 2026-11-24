@@ -41,8 +41,8 @@ efa_proto_proto_runtread_handle_matched_rtm(struct efa_proto_pke *pkt_entry)
 	ssize_t ret;
 
 	efa_proto_pke_prepare_matched_rtm(pkt_entry);
-	rxe->bytes_runt = rtm_hdr->runt_length;
-	if (rxe->total_len > rxe->bytes_runt &&
+	efa_proto_rxe_msg(rxe)->bytes_runt = rtm_hdr->runt_length;
+	if (rxe->total_len > efa_proto_rxe_msg(rxe)->bytes_runt &&
 	    efa_proto_ope_read(rxe)->bytes_read_total_len == 0) {
 		rxe->tx_id = rtm_hdr->send_id;
 		efa_proto_ope_rma(rxe)->rma_iov_count = rtm_hdr->read_iov_count;
@@ -57,7 +57,7 @@ efa_proto_proto_runtread_handle_matched_rtm(struct efa_proto_pke *pkt_entry)
 		if (ret) {
 			EFA_WARN(FI_LOG_CQ,
 				 "runt read: posting RDMA read failed, msg_id %u, total_len %" PRIu64 ", bytes_runt %" PRIu64 ": %s\n",
-				 rxe->msg_id, rxe->total_len, rxe->bytes_runt,
+				 rxe->msg_id, rxe->total_len, efa_proto_rxe_msg(rxe)->bytes_runt,
 				 fi_strerror((int) -ret));
 			efa_proto_pke_release_rx_list(pkt_entry);
 			return ret;

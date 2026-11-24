@@ -284,10 +284,12 @@ struct efa_proto_ope *efa_proto_ep_alloc_rxe(struct efa_proto_ep *ep,
 	if (efa_proto_ope_has_sender(rxe))
 		memset(efa_proto_ope_sender(rxe), 0,
 		       sizeof(struct efa_proto_ope_sender));
-	rxe->bytes_runt = 0;
-	rxe->peer_rxe = NULL;
-	rxe->unexp_pkt = NULL;
-	rxe->rxe_map = NULL;
+	if (efa_proto_rxe_is_msg(rxe)) {
+		efa_proto_rxe_msg(rxe)->bytes_runt = 0;
+		efa_proto_rxe_msg(rxe)->peer_rxe = NULL;
+		efa_proto_rxe_msg(rxe)->unexp_pkt = NULL;
+		efa_proto_rxe_msg(rxe)->rxe_map = NULL;
+	}
 	rxe->efa_outstanding_tx_ops = 0;
 	rxe->op = op;
 	if (efa_proto_ope_has_rma(rxe))
