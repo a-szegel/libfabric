@@ -293,7 +293,8 @@ struct efa_proto_ope *efa_proto_ep_alloc_rxe(struct efa_proto_ep *ep,
 	rxe->peer_rxe = NULL;
 	rxe->unexp_pkt = NULL;
 	rxe->rxe_map = NULL;
-	rxe->bytes_read_total_len = 0;
+	if (efa_proto_ope_has_rma(rxe))
+		efa_proto_ope_read(rxe)->bytes_read_total_len = 0;
 
 	switch (op) {
 	case ofi_op_tagged:

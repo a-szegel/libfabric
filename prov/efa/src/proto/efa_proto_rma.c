@@ -77,6 +77,8 @@ static void efa_proto_rma_txe_init(struct efa_proto_ep *ep,
 				 uint32_t op, uint64_t fi_flags,
 				 struct efa_proto_ope *txe)
 {
+	struct efa_proto_ope_rma *rma;
+
 	assert(msg_rma->rma_iov_count > 0);
 	assert(msg_rma->rma_iov);
 
@@ -86,10 +88,12 @@ static void efa_proto_rma_txe_init(struct efa_proto_ep *ep,
 	txe->fi_flags = efa_proto_msg_get_tx_flags(ep, fi_flags);
 	txe->proto = NULL;
 	txe->req_pkt_type = 0;
-	/* the type until the protocol is chosen */
+	/* the type until the protocol is chosen; every RMA txe type has the
+	 * remote iovs that choosing reads */
 	txe->type = EFA_PROTO_TXE_RMA_BEFORE_HANDSHAKE;
-	txe->rma_iov_count = msg_rma->rma_iov_count;
-	memcpy(txe->rma_iov, msg_rma->rma_iov,
+	rma = efa_proto_ope_rma(txe);
+	rma->rma_iov_count = msg_rma->rma_iov_count;
+	memcpy(rma->rma_iov, msg_rma->rma_iov,
 	       sizeof(struct fi_rma_iov) * msg_rma->rma_iov_count);
 }
 
@@ -108,7 +112,7 @@ static void efa_proto_rma_txe_fill(struct efa_proto_ope *txe,
 	efa_proto_txe_construct_common(txe, ep, peer, msg, op, txe->type,
 				     fi_flags, internal_flags);
 	/* efa_proto_txe_construct_common() clears the remote iov count */
-	txe->rma_iov_count = msg_rma->rma_iov_count;
+	efa_proto_ope_rma(txe)->rma_iov_count = msg_rma->rma_iov_count;
 }
 
 struct efa_proto_ope *
@@ -136,8 +140,8 @@ efa_proto_rma_alloc_txe(struct efa_proto_ep *efa_proto_ep,
 
 	assert(msg_rma->rma_iov_count > 0);
 	assert(msg_rma->rma_iov);
-	txe->rma_iov_count = msg_rma->rma_iov_count;
-	memcpy(txe->rma_iov, msg_rma->rma_iov,
+	efa_proto_ope_rma(txe)->rma_iov_count = msg_rma->rma_iov_count;
+	memcpy(efa_proto_ope_rma(txe)->rma_iov, msg_rma->rma_iov,
 	       sizeof(struct fi_rma_iov) * msg_rma->rma_iov_count);
 
 	return txe;
@@ -235,6 +239,8 @@ ssize_t efa_proto_rma_choose_read_protocol(struct efa_proto_ep *ep,
 		 * so we do not check it here
 		 */
 		txe->type = EFA_PROTO_TXE_DEVICE_READ;
+		/* only a local read has a source packet */
+		efa_proto_txe_device_read(txe)->local_read_pkt_entry = NULL;
 		return 0;
 	} else if (efa_mr_is_neuron(txe->desc[0])) {
 		EFA_WARN(FI_LOG_EP_CTRL, "rdma read is required to post read for AWS trainium memory\n");
@@ -360,7 +366,9 @@ out:
 			 * not write a CQ entry (NO_COMPLETION) nor bump the
 			 * counter (NO_COUNTER) for this op.
 			 */
-			txe->bytes_read_total_len = txe->bytes_read_submitted;
+			if (txe->type == EFA_PROTO_TXE_DEVICE_READ)
+				efa_proto_ope_read(txe)->bytes_read_total_len =
+					efa_proto_ope_read(txe)->bytes_read_submitted;
 			txe->internal_flags |= EFA_PROTO_TXE_NO_COMPLETION |
 					       EFA_PROTO_TXE_NO_COUNTER;
 		}
@@ -690,7 +698,9 @@ static inline ssize_t efa_proto_rma_generic_writemsg(struct efa_proto_ep *efa_pr
 			 * not write a CQ entry (NO_COMPLETION) nor bump the
 			 * counter (NO_COUNTER) for this op.
 			 */
-			txe->bytes_write_total_len = txe->bytes_write_submitted;
+			if (txe->type == EFA_PROTO_TXE_DEVICE_WRITE)
+				efa_proto_txe_write(txe)->bytes_write_total_len =
+					efa_proto_txe_write(txe)->bytes_write_submitted;
 			txe->internal_flags |= EFA_PROTO_TXE_NO_COMPLETION |
 					       EFA_PROTO_TXE_NO_COUNTER;
 		}
