@@ -5,6 +5,7 @@
 #include "proto/efa_proto_pke_utils.h"
 #include "proto/efa_proto_pke_cmd.h"
 #include "proto/efa_proto_pke_nonreq.h"
+#include "proto/efa_proto_proto.h"
 #include "proto/protocols/efa_proto_proto_eager.h"
 #include "proto/protocols/efa_proto_proto_longcts.h"
 #include "proto/protocols/efa_proto_proto_longcts_rtr.h"
@@ -1640,4 +1641,72 @@ void test_efa_proto_pke_copy_payload_neuron_rdma_read_error(void **state)
 	struct efa_resource *resource = *state;
 
 	test_efa_proto_pke_copy_payload_neuron_uses_rdma_read_impl(resource, -FI_ENOMR);
+}
+
+/* An rx packet with a zeroed header of the given type and size. */
+static struct efa_proto_pke *efa_unit_test_alloc_rx_hdr_pke(struct efa_proto_ep *ep,
+							  int type, size_t size)
+{
+	struct efa_proto_pke *pke;
+	struct efa_proto_base_hdr *base_hdr;
+
+	pke = efa_proto_pke_alloc(ep, ep->efa_rx_pkt_pool,
+				EFA_PROTO_PKE_FROM_EFA_RX_POOL);
+	assert_non_null(pke);
+	ep->efa_rx_pkts_posted = efa_base_ep_get_rx_pool_size(&ep->base_ep);
+	memset(pke->wiredata, 0, size);
+	base_hdr = efa_proto_pke_get_base_hdr(pke);
+	base_hdr->type = type;
+	base_hdr->version = EFA_PROTO_PROTOCOL_VERSION;
+	pke->pkt_size = size;
+	return pke;
+}
+
+/* An eager message txe, which has neither send nor receive progress. */
+static struct efa_proto_ope *efa_unit_test_alloc_eager_txe(struct efa_resource *resource)
+{
+	struct efa_proto_ope *txe;
+
+	txe = efa_unit_test_alloc_txe(resource, ofi_op_msg);
+	assert_non_null(txe);
+	efa_proto_txe_set_proto(txe, &efa_proto_proto_eager);
+	return txe;
+}
+
+/* The packet must be released without touching the txe it names. */
+static void efa_unit_test_assert_dropped(struct efa_proto_ep *ep,
+					 struct efa_proto_ope *txe,
+					 int to_post_before)
+{
+	assert_int_equal(ep->efa_rx_pkts_to_post, to_post_before + 1);
+	assert_ptr_equal(efa_proto_ep_live_txe_from_id(ep, txe->tx_id), txe);
+	assert_int_equal(txe->type, EFA_PROTO_TXE_EAGER_MSG);
+	assert_int_equal(txe->state, EFA_PROTO_TXE_REQ);
+	assert_true(dlist_empty(&ep->ope_longcts_send_list));
+}
+
+/**
+ * @brief Verify an ATOMRSP that names a txe that is not an atomic is dropped.
+ */
+void test_efa_proto_pke_drop_atomrsp_for_non_atomic_txe(void **state)
+{
+	struct efa_resource *resource = *state;
+	struct efa_proto_ep *ep;
+	struct efa_proto_ope *txe;
+	struct efa_proto_pke *pke;
+	int before;
+
+	efa_unit_test_resource_construct(resource, FI_EP_RDM, EFA_FABRIC_NAME);
+	ep = container_of(resource->ep, struct efa_proto_ep,
+			  base_ep.util_ep.ep_fid);
+	txe = efa_unit_test_alloc_eager_txe(resource);
+
+	pke = efa_unit_test_alloc_rx_hdr_pke(ep, EFA_PROTO_ATOMRSP_PKT,
+					     sizeof(struct efa_proto_atomrsp_hdr));
+	((struct efa_proto_atomrsp_hdr *) pke->wiredata)->recv_id = txe->tx_id;
+	before = ep->efa_rx_pkts_to_post;
+	efa_proto_pke_handle_atomrsp_recv(pke);
+	efa_unit_test_assert_dropped(ep, txe, before);
+
+	efa_proto_txe_release(txe);
 }

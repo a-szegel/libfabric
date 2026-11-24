@@ -246,10 +246,12 @@ void efa_proto_pke_handle_tx_error(struct efa_proto_pke *pkt_entry, int prov_err
 			}
 		} else {
 			/*
-			 * The handler reports whether peer-abort cleanup owns
-			 * the TXE lifetime after this call.
+			 * Read the type first: efa_proto_txe_handle_error()
+			 * can release a peer-aborting txe. The handler reports
+			 * whether peer-abort cleanup owns the TXE lifetime.
 			 */
-			bool release_atomic_txe = (txe->atomic_proto != NULL);
+			bool release_atomic_txe =
+				(txe->type == EFA_PROTO_TXE_ATOMIC);
 			bool peer_abort_owns_txe = efa_proto_txe_handle_error(txe, err, prov_errno);
 
 			efa_proto_pke_release_tx(pkt_entry);
