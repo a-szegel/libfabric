@@ -1788,8 +1788,7 @@ int efa_proto_ope_prepare_to_post_read(struct efa_proto_ope *ope)
 	total_iov_len = ofi_total_iov_len(ope->iov, ope->iov_count);
 	total_rma_iov_len = ofi_total_rma_iov_len(ope->rma_iov, ope->rma_iov_count);
 
-	if (efa_proto_ope_is_txe(ope))
-		ope->type = EFA_PROTO_TXE_DEVICE_READ;
+	assert(efa_proto_ope_is_rxe(ope) || ope->type == EFA_PROTO_TXE_DEVICE_READ);
 
 	if (efa_proto_ope_is_txe(ope))
 		ope->bytes_read_offset = 0;
@@ -1878,8 +1877,7 @@ void efa_proto_ope_prepare_to_post_write(struct efa_proto_ope *ope)
 {
 	size_t local_iov_len;
 
-	assert(efa_proto_ope_is_txe(ope));
-	ope->type = EFA_PROTO_TXE_DEVICE_WRITE;
+	assert(ope->type == EFA_PROTO_TXE_DEVICE_WRITE);
 
 	local_iov_len = ofi_total_iov_len(ope->iov, ope->iov_count);
 #ifndef NDEBUG
@@ -2305,14 +2303,13 @@ int efa_proto_rxe_post_local_read_or_queue(struct efa_proto_ope *rxe,
 	msg_rma.rma_iov = &rma_iov;
 	msg_rma.rma_iov_count = 1;
 
-	txe = efa_proto_rma_alloc_txe(rxe->ep, NULL, &msg_rma, ofi_op_read_req,
-				    0 /* flags */, 0 /* internal_flags */);
-	if (!txe) {
+	err = efa_proto_rma_alloc_txe(rxe->ep, NULL, &msg_rma, ofi_op_read_req,
+				    0 /* flags */, 0 /* internal_flags */, &txe);
+	if (err) {
 		efa_proto_pke_release_rx(pkt_entry);
 		return -FI_ENOBUFS;
 	}
 
-	txe->type = EFA_PROTO_TXE_DEVICE_READ;
 	txe->local_read_pkt_entry = pkt_entry;
 	txe->internal_flags |= EFA_PROTO_OPE_INTERNAL;
 	/* Clear FI_MORE inherited from tx_op_flags so the local read rings the doorbell */

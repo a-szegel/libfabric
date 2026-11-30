@@ -16,13 +16,13 @@ int efa_proto_rma_verified_copy_iov(struct efa_proto_ep *ep, struct efa_rma_iov 
 
 extern struct fi_ops_rma efa_proto_rma_ops;
 
-struct efa_proto_ope *
-efa_proto_rma_alloc_txe(struct efa_proto_ep *efa_proto_ep,
-		      struct efa_proto_peer *peer,
-		      const struct fi_msg_rma *msg_rma,
-		      uint32_t op,
-		      uint64_t fi_flags,
-		      uint32_t internal_flags);
+ssize_t efa_proto_rma_alloc_txe(struct efa_proto_ep *efa_proto_ep,
+			      struct efa_proto_peer *peer,
+			      const struct fi_msg_rma *msg_rma,
+			      uint32_t op,
+			      uint64_t fi_flags,
+			      uint32_t internal_flags,
+			      struct efa_proto_ope **txe_out);
 
 ssize_t efa_proto_rma_post_write(struct efa_proto_ep *ep, struct efa_proto_ope *txe);
 

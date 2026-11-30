@@ -40,7 +40,7 @@ enum efa_proto_ope_type {
 	EFA_PROTO_TXE_LONGCTS_MSG,	/**< long CTS message */
 	EFA_PROTO_TXE_LONGREAD_MSG,	/**< long read message */
 	EFA_PROTO_TXE_RUNTREAD_MSG,	/**< runt read message */
-	EFA_PROTO_TXE_RMA_BEFORE_HANDSHAKE, /**< RMA whose protocol is not chosen yet */
+	EFA_PROTO_TXE_RMA_BEFORE_HANDSHAKE, /**< RMA waiting for the peer's handshake */
 	EFA_PROTO_TXE_EAGER_WRITE,	/**< emulated eager write */
 	EFA_PROTO_TXE_LONGCTS_WRITE,	/**< emulated long CTS write */
 	EFA_PROTO_TXE_LONGREAD_WRITE,	/**< emulated long read write */
