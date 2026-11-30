@@ -616,7 +616,7 @@ int efa_test_ctrl_setup_longcts_write_continuation(
 	msg.msg_iov = &iov;
 	msg.iov_count = 1;
 	efa_proto_txe_construct(txe, g_ctrl.ep, g_ctrl.peer, &msg, ofi_op_write,
-			      EFA_PROTO_TXE_RMA, 0, 0);
+			      EFA_PROTO_TXE_RMA_BEFORE_HANDSHAKE, 0, 0);
 	g_ctrl.ope = txe;
 
 	efa_test_ctrl_set_source(txe, len);

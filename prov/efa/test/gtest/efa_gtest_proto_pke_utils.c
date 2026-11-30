@@ -566,7 +566,7 @@ static uint8_t efa_test_txe_type_of_op(uint32_t op)
 		return EFA_PROTO_TXE_LONGCTS_MSG;
 	case ofi_op_write:
 	case ofi_op_read_req:
-		return EFA_PROTO_TXE_RMA;
+		return EFA_PROTO_TXE_RMA_BEFORE_HANDSHAKE;
 	default:
 		return EFA_PROTO_TXE_ATOMIC;
 	}
