@@ -40,7 +40,7 @@ enum efa_proto_ope_type {
 	EFA_PROTO_TXE_LONGCTS_MSG,	/**< long CTS message */
 	EFA_PROTO_TXE_LONGREAD_MSG,	/**< long read message */
 	EFA_PROTO_TXE_RUNTREAD_MSG,	/**< runt read message */
-	EFA_PROTO_TXE_RMA,		/**< RMA whose protocol is not chosen yet, handshake */
+	EFA_PROTO_TXE_RMA,		/**< RMA whose protocol is not chosen yet */
 	EFA_PROTO_TXE_EAGER_WRITE,	/**< emulated eager write */
 	EFA_PROTO_TXE_LONGCTS_WRITE,	/**< emulated long CTS write */
 	EFA_PROTO_TXE_LONGREAD_WRITE,	/**< emulated long read write */
@@ -48,6 +48,7 @@ enum efa_proto_ope_type {
 	EFA_PROTO_TXE_LONGCTS_RTR,	/**< emulated long CTS read */
 	EFA_PROTO_TXE_DEVICE_WRITE,	/**< RDMA write */
 	EFA_PROTO_TXE_DEVICE_READ,	/**< RDMA read, local read */
+	EFA_PROTO_TXE_HANDSHAKE,		/**< HANDSHAKE packet */
 	EFA_PROTO_TXE_ATOMIC,		/**< write, fetch and compare atomic */
 	EFA_PROTO_RXE_MSG,		/**< eager, medium, long CTS */
 	EFA_PROTO_RXE_MSG_READ,		/**< long read, runt read */

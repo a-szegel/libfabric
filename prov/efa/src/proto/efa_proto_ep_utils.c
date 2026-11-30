@@ -667,8 +667,11 @@ static ssize_t efa_proto_ep_handshake_common(struct efa_proto_ep *ep, struct efa
 		return -FI_EAGAIN;
 	}
 
+	/* A handshake is triggered with a zero byte eager write. */
 	efa_proto_txe_construct(txe, ep, peer, &msg, ofi_op_write,
-			      EFA_PROTO_TXE_RMA, 0,
+			      trigger_mode ? EFA_PROTO_TXE_EAGER_WRITE :
+					     EFA_PROTO_TXE_HANDSHAKE,
+			      0,
 			      EFA_PROTO_OPE_INTERNAL | EFA_PROTO_TXE_NO_COMPLETION | EFA_PROTO_TXE_NO_COUNTER);
 
 	/* efa_proto_txe_construct() joins ep->base_ep.util_ep.tx_op_flags with the
