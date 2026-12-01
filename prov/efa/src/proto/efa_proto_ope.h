@@ -6,6 +6,7 @@
 
 #include <assert.h>
 
+#include "efa_cacheline.h"
 #include "efa_proto_pke.h"
 
 #define EFA_PROTO_IOV_LIMIT		(4)
@@ -127,6 +128,7 @@ struct efa_proto_ope_receiver {
 	uint64_t bytes_received_via_mulreq;
 	uint64_t bytes_copied;
 	uint64_t bytes_queued_blocking_copy;
+	/* the only 4 byte member, so the group ends in 4 bytes of padding */
 	enum efa_proto_cuda_copy_method cuda_copy_method;
 };
 
@@ -135,7 +137,10 @@ struct efa_proto_ope_receiver {
  *
  */
 struct efa_proto_ope {
-	enum efa_proto_ope_type type;
+	/* Line 0: fields every operation reads or writes. */
+
+	/** @brief enum efa_proto_ope_type */
+	uint8_t type;
 	/**
 	 * @brief generation of this pool slot
 	 *
@@ -146,25 +151,16 @@ struct efa_proto_ope {
 	 * use is not debug only, so this must stay correct in release builds.
 	 */
 	uint8_t gen;
-
-	struct efa_proto_ep *ep;
-	struct efa_proto_peer *peer;
-	struct efa_proto_proto *proto; /**< protocol selected for the operation; NULL when it uses none */
-
-	uint32_t tx_id;
-	uint32_t rx_id;
-	uint32_t op;
-
-	uint32_t msg_id;
-
-	uint64_t tag;
-
-	uint64_t total_len;
-
-	enum efa_proto_ope_state state;
-	int queued_ctrl_type;
-
-	uint64_t fi_flags;
+	/** @brief enum efa_proto_ope_state */
+	uint8_t state;
+	/** @brief the ofi_op_* operation */
+	uint8_t op;
+	/** @brief The REQ packet type selected for this ope. */
+	uint8_t req_pkt_type;
+	uint8_t iov_count;
+	/** @brief control packet type queued to be posted */
+	uint8_t queued_ctrl_type;
+	/* 1 byte free */
 
 	/**
 	 * @brief used by EFA provider to check status of an operation entry
@@ -176,9 +172,20 @@ struct efa_proto_ope {
 	 * applied to CQ entry's returned to user.
 	 */
 	uint32_t internal_flags;
+	uint32_t tx_id;
+	uint32_t rx_id;
+	uint32_t msg_id;
 
-	size_t iov_count;
+	struct efa_proto_ep *ep;
+	struct efa_proto_peer *peer;
+	struct efa_proto_proto *proto; /**< protocol selected for the operation; NULL when it uses none */
+	uint64_t fi_flags;
+	uint64_t total_len;
+
+	/* Line 1: the local buffers a send or a receive reads. */
 	struct iovec iov[EFA_PROTO_IOV_LIMIT];
+
+	/* Line 2: what posting a packet reads besides the buffers. */
 	void *desc[EFA_PROTO_IOV_LIMIT];
 	/**
 	 * Snapshots of each desc[i] efa_proto_mr generation counter,
@@ -186,41 +193,9 @@ struct efa_proto_ope {
 	 * rewritten). Used by the data path to detect a closed MR.
 	 */
 	uint32_t desc_gen[EFA_PROTO_IOV_LIMIT];
-	struct fid_mr *mr[EFA_PROTO_IOV_LIMIT];
-
-	struct fi_cq_tagged_entry cq_entry;
-
-	/* entry is linked with ope_longcts_send_list in efa_proto_ep */
-	struct dlist_entry entry;
-
-	/* ep_entry is linked to base_ep.ope_list */
-	struct dlist_entry ep_entry;
-
-	/* ack_list_entry is linked to ope_posted_ack_list in efa_proto_ep */
-	struct dlist_entry ack_list_entry;
-
-	/* queued_entry is linked with ope_queued_list in efa_proto_ep */
-	struct dlist_entry queued_entry;
-
-	/* Queued packets due to TX queue full or RNR backoff */
-	struct dlist_entry queued_pkts;
-
-
-	/* linked with tx/rxe_list in rdm_peer */
-	struct dlist_entry peer_entry;
-
-#if ENABLE_DEBUG
-	/* linked with ope_recv_list in efa_proto_ep */
-	struct dlist_entry pending_recv_entry;
-#endif
-
-	size_t efa_outstanding_tx_ops;
-
-	/**
-	 * @brief The REQ packet type selected for this ope.
-	 */
-	uint32_t req_pkt_type;
-
+	/** @brief tag of a tagged message, sent in its RTM header */
+	uint64_t tag;
+	uint32_t efa_outstanding_tx_ops;
 	/**
 	 * @brief Provider errno to attach when emitting an EFA_PROTO_PEER_ERROR_PKT
 	 *
@@ -230,7 +205,84 @@ struct efa_proto_ope {
 	 * PEER_ERROR_PKT is being emitted from this ope.
 	 */
 	int peer_error_prov_errno;
+
+	/* Line 3: what completing an operation reads. */
+	struct fi_cq_tagged_entry cq_entry;
+	/* ep_entry is linked to base_ep.ope_list */
+	struct dlist_entry ep_entry;
+
+	/* Line 4: what releasing an ope reads. */
+	/* linked with tx/rxe_list in rdm_peer */
+	struct dlist_entry peer_entry;
+	/* Queued packets due to TX queue full or RNR backoff */
+	struct dlist_entry queued_pkts;
+	struct fid_mr *mr[EFA_PROTO_IOV_LIMIT];
+
+	/* Line 5: the lists an ope is on only while it is queued, acked or
+	 * sending long CTS data. */
+
+	/* queued_entry is linked with ope_queued_list in efa_proto_ep */
+	struct dlist_entry queued_entry;
+
+	/* An ope that sends long CTS data never sends a RECEIPT or an EOR, so
+	 * it is never on both lists. */
+	union {
+		/* linked with ope_longcts_send_list in efa_proto_ep */
+		struct dlist_entry entry;
+		/* linked to ope_posted_ack_list in efa_proto_ep */
+		struct dlist_entry ack_list_entry;
+	};
+
+#if ENABLE_DEBUG
+	/* linked with ope_recv_list in efa_proto_ep */
+	struct dlist_entry pending_recv_entry;
+#endif
 };
+
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, type, 0);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, gen, 0);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, state, 0);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, op, 0);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, req_pkt_type, 0);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, internal_flags, 0);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, tx_id, 0);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, rx_id, 0);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, msg_id, 0);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, ep, 0);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, peer, 0);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, proto, 0);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, fi_flags, 0);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, total_len, 0);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, iov_count, 0);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, queued_ctrl_type, 0);
+EFA_ASSERT_FIELD_STARTS_CACHELINE(struct efa_proto_ope, iov);
+EFA_ASSERT_FIELD_MAX_CACHELINES(struct efa_proto_ope, iov, 1);
+EFA_ASSERT_FIELD_STARTS_CACHELINE(struct efa_proto_ope, desc);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, desc_gen, 2);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, tag, 2);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, efa_outstanding_tx_ops, 2);
+EFA_ASSERT_FIELD_STARTS_CACHELINE(struct efa_proto_ope, cq_entry);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, ep_entry, 3);
+EFA_ASSERT_FIELD_STARTS_CACHELINE(struct efa_proto_ope, peer_entry);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, queued_pkts, 4);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, mr, 4);
+EFA_ASSERT_FIELD_STARTS_CACHELINE(struct efa_proto_ope, queued_entry);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, entry, 5);
+#if !ENABLE_DEBUG
+static_assert(sizeof(struct efa_proto_ope) == 352,
+	      "struct efa_proto_ope must stay 352 bytes (5.5 cache lines)");
+#endif
+
+static_assert(ofi_op_max <= UINT8_MAX + 1,
+	      "every ofi_op_* value must fit in efa_proto_ope::op");
+static_assert(EFA_PROTO_EXTRA_REQ_PKT_END <= UINT8_MAX + 1,
+	      "every packet type must fit in efa_proto_ope::req_pkt_type and queued_ctrl_type");
+static_assert(EFA_PROTO_IOV_LIMIT <= UINT8_MAX,
+	      "every iov count must fit in efa_proto_ope::iov_count");
+static_assert(EFA_PROTO_OPE_ERR <= UINT8_MAX,
+	      "every ope state must fit in efa_proto_ope::state");
+static_assert(EFA_PROTO_RXE_ATOMIC <= UINT8_MAX,
+	      "every ope type must fit in efa_proto_ope::type");
 
 /**
  * @brief Whether an ope is a txe
@@ -414,7 +466,7 @@ EFA_PROTO_TXE_ASSERT_RMA_FIRST(struct efa_proto_txe_atomic);
  */
 struct efa_proto_rxe_msg {
 	struct efa_proto_ope base;
-	struct efa_proto_ope_receiver receiver;
+	/* what matching reads, in the line with the header's last fields */
 	/** unexpected packets held until the message is matched */
 	struct efa_proto_pke *unexp_pkt;
 	/** used by peer SRX ops */
@@ -423,6 +475,8 @@ struct efa_proto_rxe_msg {
 	struct efa_proto_rxe_map *rxe_map;
 	/** bytes the sender sent in the REQ packets of a runt read */
 	uint64_t bytes_runt;
+	/* what receiving the data reads, in a line of its own */
+	struct efa_proto_ope_receiver receiver;
 	struct efa_proto_ope_rma rma;
 	struct efa_proto_ope_read read;
 };
@@ -456,6 +510,50 @@ struct efa_proto_rxe_atomic {
 	struct efa_proto_atomic_hdr atomic_hdr;
 	char *atomrsp_data;
 };
+
+/*
+ * Cache line budgets. Every message txe fits in 6 cache lines. The remote
+ * iovs alone take 104 bytes, so RMA txes get 8 and atomic txes 11.
+ */
+#if !ENABLE_DEBUG
+EFA_ASSERT_MAX_CACHELINES(struct efa_proto_txe_eager_msg, 6);
+EFA_ASSERT_MAX_CACHELINES(struct efa_proto_txe_zero_copy_msg, 6);
+EFA_ASSERT_MAX_CACHELINES(struct efa_proto_txe_medium_msg, 6);
+EFA_ASSERT_MAX_CACHELINES(struct efa_proto_txe_longcts_msg, 6);
+EFA_ASSERT_MAX_CACHELINES(struct efa_proto_txe_longread_msg, 6);
+EFA_ASSERT_MAX_CACHELINES(struct efa_proto_txe_runtread_msg, 6);
+EFA_ASSERT_MAX_CACHELINES(struct efa_proto_txe_rma, 8);
+EFA_ASSERT_MAX_CACHELINES(struct efa_proto_txe_eager_write, 8);
+EFA_ASSERT_MAX_CACHELINES(struct efa_proto_txe_longcts_write, 8);
+EFA_ASSERT_MAX_CACHELINES(struct efa_proto_txe_longread_write, 8);
+EFA_ASSERT_MAX_CACHELINES(struct efa_proto_txe_short_rtr, 8);
+EFA_ASSERT_MAX_CACHELINES(struct efa_proto_txe_longcts_rtr, 8);
+EFA_ASSERT_MAX_CACHELINES(struct efa_proto_txe_device_write, 8);
+EFA_ASSERT_MAX_CACHELINES(struct efa_proto_txe_device_read, 8);
+EFA_ASSERT_MAX_CACHELINES(struct efa_proto_txe_atomic, 11);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_rxe_msg, unexp_pkt, 5);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_rxe_msg, peer_rxe, 5);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_rxe_msg, rxe_map, 5);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_rxe_msg, bytes_runt, 5);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_rxe_msg, receiver, 6);
+EFA_ASSERT_FIELD_MAX_CACHELINES(struct efa_proto_rxe_write, receiver, 2);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_rxe_read_rsp, sender, 5);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_txe_medium_msg, sender, 5);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_txe_longcts_msg, sender, 5);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_txe_longread_msg, sender, 5);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_txe_runtread_msg, sender, 5);
+/* the rma group comes first, so each RMA txe's progress follows it */
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_txe_device_write, write, 7);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_txe_device_read, read, 7);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_txe_device_read,
+			      local_read_pkt_entry, 7);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_txe_longcts_write, sender, 7);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_txe_longread_write, sender, 7);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_txe_short_rtr, receiver, 7);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_txe_longcts_rtr, receiver, 7);
+EFA_ASSERT_MAX_CACHELINES(struct efa_proto_rxe_read_rsp, 6);
+EFA_ASSERT_MAX_CACHELINES(struct efa_proto_rxe_atomic, 6);
+#endif
 
 /**
  * @brief An entry of the txe pool, which holds a txe of any type.
