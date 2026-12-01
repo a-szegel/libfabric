@@ -30,18 +30,18 @@ void efa_proto_proto_release_selection_mrs(struct efa_proto_ope *txe)
 	int i, err;
 
 	for (i = 0; i < txe->iov_count; ++i) {
-		if (!txe->mr[i])
+		if (!(txe->mr_owned & (1 << i)))
 			continue;
 
-		err = fi_close((struct fid *) txe->mr[i]);
+		err = fi_close(&efa_proto_ope_owned_mr(txe, i)->fid);
 		if (OFI_UNLIKELY(err))
 			EFA_WARN(FI_LOG_EP_DATA,
 				 "mr dereg failed during protocol selection. err=%d\n",
 				 err);
 
-		txe->mr[i] = NULL;
 		txe->desc[i] = NULL;
 	}
+	txe->mr_owned = 0;
 }
 
 // TODO double-check for ROCr
@@ -267,7 +267,7 @@ void efa_proto_proto_txe_init_buffers(struct efa_proto_ep *ep,
 	txe->ep = ep;
 	txe->iov_count = msg->iov_count;
 	memcpy(txe->iov, msg->msg_iov, sizeof(struct iovec) * msg->iov_count);
-	memset(txe->mr, 0, sizeof(*txe->mr) * msg->iov_count);
+	txe->mr_owned = 0;
 
 	efa_proto_mr_gen_init_ope_desc(txe);
 	if (msg->desc) {
@@ -464,7 +464,7 @@ void efa_proto_proto_txe_fill(struct efa_proto_ope *txe, struct efa_proto_ep *ep
 			    uint32_t internal_flags, struct efa_proto_proto *proto)
 {
 	/*
-	 * txe->mr, txe->desc and the MR generation snapshot were already
+	 * txe->mr_owned, txe->desc and the MR generation snapshot were already
 	 * populated by efa_proto_proto_select_send_protocol(), which needs them
 	 * to decide whether a protocol can be used, so use the construct
 	 * helper that leaves them alone.
