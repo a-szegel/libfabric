@@ -1778,13 +1778,16 @@ int efa_proto_ope_prepare_to_post_read(struct efa_proto_ope *ope)
 	size_t total_iov_len, total_rma_iov_len;
 
 	if (efa_proto_ope_is_rxe(ope)) {
+		size_t iov_count = ope->iov_count;
+
 		/* Often times, application will provide a receiving buffer that is larger
 		 * then the incoming message size. For read based message transfer, the
 		 * receiving buffer need to be registered. Thus truncating rxe->iov to
 		 * extact message size to save memory registration pages.
 		 */
-		err = ofi_truncate_iov(ope->iov, &ope->iov_count,
+		err = ofi_truncate_iov(ope->iov, &iov_count,
 				       ope->total_len + ope->ep->msg_prefix_size);
+		ope->iov_count = iov_count;
 		if (err) {
 			EFA_WARN(FI_LOG_CQ,
 				 "ofi_truncated_iov failed. new_size: %ld\n",
