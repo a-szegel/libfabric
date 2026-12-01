@@ -6576,9 +6576,8 @@ void test_efa_proto_txe_handle_error_emulated_canceled_not_peer_aborted(void **s
 		assert_int_equal(err_entry.prov_errno, FI_EFA_ERR_PKT_POST);
 
 		/* efa_unit_test_txe_simulate_source_mr_canceled() faked
-		 * iov_count/desc[0] to drive the gen check; txe->mr[] was
-		 * never populated, so clear the count before release (which
-		 * would otherwise fi_close() uninitialized mr slots). */
+		 * iov_count/desc[0] to drive the gen check, and the provider
+		 * registered no MR for them, so clear them before release. */
 		txe->iov_count = 0;
 		txe->desc[0] = NULL;
 		efa_proto_txe_release(txe);
