@@ -15,6 +15,7 @@
 #include "proto/efa_proto_pke_rtm.h"
 #include "proto/efa_proto_pkt_type.h"
 #include "proto/efa_proto_proto.h"
+#include "proto/efa_proto_rma.h"
 #include "proto/protocols/efa_proto_proto_eager.h"
 #include "proto/protocols/efa_proto_proto_eager_write.h"
 #include "proto/protocols/efa_proto_proto_longcts.h"
@@ -829,8 +830,10 @@ int efa_test_proto_bounds_select(struct fid_ep *ep, struct fid_av *av, struct fi
 	bool write = test_case >= EFA_TEST_PROTO_BOUNDS_WRITE_GAP;
 	struct efa_test_proto_ctx ctx = {0};
 	struct efa_proto_proto *proto = NULL;
+	struct efa_proto_rma_op rma_op;
 	uint64_t flags = 0;
 	struct efa_proto_ope *txe;
+	int req_pkt_type;
 	struct fi_msg msg;
 	struct iovec iov;
 	void *desc;
@@ -876,7 +879,9 @@ int efa_test_proto_bounds_select(struct fid_ep *ep, struct fid_av *av, struct fi
 		efa_proto_txe_construct(txe, ctx.ep, ctx.peer, &msg, ofi_op_write, flags, 0);
 		txe->rma_iov_count = 1;
 		txe->rma_iov[0].len = len;
-		efa_proto_proto_select_emulated_write_protocol(ctx.ep, ctx.peer, txe, false, &proto);
+		efa_proto_rma_op_of_txe(&rma_op, txe);
+		proto = efa_proto_proto_select_emulated_write_protocol(
+			&rma_op, false, &req_pkt_type);
 		out->ret = proto ? 0 : -FI_EOPNOTSUPP;
 	} else {
 		out->ret = efa_proto_proto_select_send_protocol(ctx.ep, ctx.peer, &msg, ofi_op_msg, flags, txe, &proto);

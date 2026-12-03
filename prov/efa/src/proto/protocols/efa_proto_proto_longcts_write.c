@@ -221,14 +221,14 @@ err:
  * protocol, so it is rejected here.
  */
 static bool efa_proto_proto_longcts_write_can_use(struct efa_proto_proto *proto,
-						struct efa_proto_ope *txe,
+						const struct efa_proto_rma_op *rma_op,
 						int req_pkt_type,
 						uint16_t header_flags, int iface,
 						bool use_p2p)
 {
 	size_t max_data_offset;
 
-	if (!efa_proto_proto_msg_size_in_bounds(proto, iface, txe->total_len))
+	if (!efa_proto_proto_msg_size_in_bounds(proto, iface, rma_op->total_len))
 		return false;
 
 	/* TODO: remove interface-specific run-time checks for protocol usage */
@@ -236,14 +236,14 @@ static bool efa_proto_proto_longcts_write_can_use(struct efa_proto_proto *proto,
 		return false;
 
 	max_data_offset = efa_proto_pkt_type_get_req_hdr_size(
-		req_pkt_type, header_flags, txe->rma_iov_count);
-	return txe->total_len > txe->ep->mtu_size - max_data_offset;
+		req_pkt_type, header_flags, rma_op->rma_iov_count);
+	return rma_op->total_len > rma_op->ep->mtu_size - max_data_offset;
 }
 
 EFA_PROTO_PROTO_DEF(longcts_write,
 	.wants_mr = false,
 	.release_txe_on_error = true,
-	.can_use_protocol = &efa_proto_proto_longcts_write_can_use,
+	.can_use_rma = &efa_proto_proto_longcts_write_can_use,
 	.construct_tx_pkes = &efa_proto_proto_longcts_write_construct_tx_pkes,
 	.post_continuation = &efa_proto_proto_post_ctsdata,
 	.req_pkt_type = EFA_PROTO_LONGCTS_RTW_PKT,

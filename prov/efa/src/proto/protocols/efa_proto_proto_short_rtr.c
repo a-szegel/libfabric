@@ -31,21 +31,21 @@
  * usable when the requested data fits in one READRSP packet after its header.
  */
 static bool efa_proto_proto_short_rtr_can_use(struct efa_proto_proto *proto,
-					    struct efa_proto_ope *txe,
+					    const struct efa_proto_rma_op *rma_op,
 					    int req_pkt_type,
 					    uint16_t header_flags, int iface,
 					    bool use_p2p)
 {
-	if (!efa_proto_proto_msg_size_in_bounds(proto, iface, txe->total_len))
+	if (!efa_proto_proto_msg_size_in_bounds(proto, iface, rma_op->total_len))
 		return false;
 
-	return txe->total_len <
-	       txe->ep->mtu_size - sizeof(struct efa_proto_readrsp_hdr);
+	return rma_op->total_len <
+	       rma_op->ep->mtu_size - sizeof(struct efa_proto_readrsp_hdr);
 }
 
 EFA_PROTO_PROTO_DEF(short_rtr,
 	.release_txe_on_error = true,
-	.can_use_protocol = &efa_proto_proto_short_rtr_can_use,
+	.can_use_rma = &efa_proto_proto_short_rtr_can_use,
 	.construct_tx_pkes = &efa_proto_proto_short_rtr_construct_tx_pkes,
 	.req_pkt_type = EFA_PROTO_SHORT_RTR_PKT,
 	.req_pkt_type_dc = EFA_PROTO_SHORT_RTR_PKT,

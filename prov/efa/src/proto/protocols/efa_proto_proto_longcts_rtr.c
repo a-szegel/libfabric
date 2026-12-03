@@ -34,16 +34,16 @@
  * packet, so it always applies once short read has been ruled out.
  */
 static bool efa_proto_proto_longcts_rtr_can_use(struct efa_proto_proto *proto,
-					      struct efa_proto_ope *txe,
+					      const struct efa_proto_rma_op *rma_op,
 					      int req_pkt_type,
 					      uint16_t header_flags, int iface,
 					      bool use_p2p)
 {
-	if (!efa_proto_proto_msg_size_in_bounds(proto, iface, txe->total_len))
+	if (!efa_proto_proto_msg_size_in_bounds(proto, iface, rma_op->total_len))
 		return false;
 
-	assert(txe->total_len >=
-	       txe->ep->mtu_size - sizeof(struct efa_proto_readrsp_hdr));
+	assert(rma_op->total_len >=
+	       rma_op->ep->mtu_size - sizeof(struct efa_proto_readrsp_hdr));
 	return true;
 }
 
@@ -139,7 +139,7 @@ err:
 struct efa_proto_proto efa_proto_proto_longcts_rtr = {
 	.name = "longcts_rtr",
 	.release_txe_on_error = true,
-	.can_use_protocol = &efa_proto_proto_longcts_rtr_can_use,
+	.can_use_rma = &efa_proto_proto_longcts_rtr_can_use,
 	.construct_tx_pkes = &efa_proto_proto_longcts_rtr_construct_tx_pkes,
 	.post_continuation = &efa_proto_proto_post_ctsdata,
 	.req_pkt_type = EFA_PROTO_LONGCTS_RTR_PKT,

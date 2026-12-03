@@ -41,6 +41,25 @@
  * restrictive (long CTS) so the most efficient protocol is always
  * selected.
  */
+/**
+ * @brief What choosing an RMA protocol reads
+ *
+ * An RMA operation's protocol is chosen from this description, so it can be
+ * chosen before the operation has a txe.
+ */
+struct efa_proto_rma_op {
+	struct efa_proto_ep *ep;
+	struct efa_proto_peer *peer;
+	uint32_t op;
+	/** the operation's flags joined with the endpoint's tx_op_flags */
+	uint64_t fi_flags;
+	/** the descriptor of the first local buffer, or NULL */
+	void *desc;
+	size_t iov_count;
+	size_t rma_iov_count;
+	uint64_t total_len;
+};
+
 struct efa_proto_proto {
 	/* Human readable protocol name, e.g. "eager". Used for tracing the
 	 * outcome of protocol selection and in unit test assertions.
@@ -80,6 +99,12 @@ struct efa_proto_proto {
 				 struct efa_proto_ope *txe,
 				 int req_pkt_type, uint16_t header_flags,
 				 int iface, bool use_p2p);
+
+	/* The same for an emulated RMA protocol, from the operation alone. */
+	bool (*can_use_rma)(struct efa_proto_proto *proto,
+			    const struct efa_proto_rma_op *rma_op,
+			    int req_pkt_type, uint16_t header_flags,
+			    int iface, bool use_p2p);
 
 	/* This function will allocate the pkes that need to be sent for a given
 	 * TX operation. At the end of this function, ep->send_pkt_entry_vec
@@ -187,38 +212,30 @@ int efa_proto_proto_select_send_protocol(struct efa_proto_ep *ep,
 /**
  * @brief Select the emulated write protocol for a one-sided write.
  *
- * Runs on an already-constructed txe (the write path builds it before the
- * handshake and the native RDMA write decision). Picks the first registered
- * write protocol that can carry the operation.
+ * Picks the first registered write protocol that can carry the operation.
  *
- * @param[in]  ep    Endpoint
- * @param[in]  peer  Peer to write to
- * @param[in]  txe   Constructed TX entry for the write
- * @param[out] proto Selected protocol, or NULL if none matched
+ * @param[in]  rma_op		The write
+ * @param[in]  use_p2p		Whether local p2p is available
+ * @param[out] req_pkt_type	REQ packet type of the selected protocol
+ * @return the selected protocol, or NULL if none matched
  */
-void efa_proto_proto_select_emulated_write_protocol(struct efa_proto_ep *ep,
-						  struct efa_proto_peer *peer,
-						  struct efa_proto_ope *txe,
-						  bool use_p2p,
-						  struct efa_proto_proto **proto);
+struct efa_proto_proto *
+efa_proto_proto_select_emulated_write_protocol(const struct efa_proto_rma_op *rma_op,
+					     bool use_p2p, int *req_pkt_type);
 
 /**
  * @brief Select the emulated read protocol for a one-sided read.
  *
- * Runs on an already-constructed txe (the read path builds it before the
- * handshake and the native RDMA read decision). Picks the first registered
- * read protocol that can carry the operation. No emulated read protocol
- * consumes use_p2p, so the selector passes it as false.
+ * Picks the first registered read protocol that can carry the operation. No
+ * emulated read protocol consumes use_p2p, so the selector passes it as false.
  *
- * @param[in]  ep    Endpoint
- * @param[in]  peer  Peer to read from
- * @param[in]  txe   Constructed TX entry for the read
- * @param[out] proto Selected protocol, or NULL if none matched
+ * @param[in]  rma_op		The read
+ * @param[out] req_pkt_type	REQ packet type of the selected protocol
+ * @return the selected protocol, or NULL if none matched
  */
-void efa_proto_proto_select_emulated_read_protocol(struct efa_proto_ep *ep,
-						 struct efa_proto_peer *peer,
-						 struct efa_proto_ope *txe,
-						 struct efa_proto_proto **proto);
+struct efa_proto_proto *
+efa_proto_proto_select_emulated_read_protocol(const struct efa_proto_rma_op *rma_op,
+					    int *req_pkt_type);
 
 void efa_proto_proto_handle_receipt_recv(struct efa_proto_pke *pkt_entry);
 

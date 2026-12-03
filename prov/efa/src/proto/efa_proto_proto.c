@@ -478,54 +478,38 @@ void efa_proto_proto_txe_fill(struct efa_proto_ope *txe, struct efa_proto_ep *ep
 	}
 }
 
-void efa_proto_proto_select_emulated_write_protocol(struct efa_proto_ep *ep,
-						  struct efa_proto_peer *peer,
-						  struct efa_proto_ope *txe,
-						  bool use_p2p,
-						  struct efa_proto_proto **proto)
+static int efa_proto_proto_rma_iface(const struct efa_proto_rma_op *rma_op)
+{
+	return rma_op->desc ? ((struct efa_mr *) rma_op->desc)->iface :
+			      FI_HMEM_SYSTEM;
+}
+
+struct efa_proto_proto *
+efa_proto_proto_select_emulated_write_protocol(const struct efa_proto_rma_op *rma_op,
+					     bool use_p2p, int *req_pkt_type)
 {
 	struct efa_proto_proto *selected_proto;
 	uint16_t header_flags;
-	int req_pkt_type, iface, i;
-	bool mr_attempted = false;
+	int iface, i;
 
-	iface = txe->desc[0] ?
-			((struct efa_mr *) txe->desc[0])->iface :
-			FI_HMEM_SYSTEM;
-
-	header_flags = efa_proto_proto_req_header_flags(peer, txe->fi_flags);
+	iface = efa_proto_proto_rma_iface(rma_op);
+	header_flags = efa_proto_proto_req_header_flags(rma_op->peer,
+						      rma_op->fi_flags);
 
 	for (i = 0; i < ARRAY_SIZE(efa_proto_emulated_write_protocols); ++i) {
 		selected_proto = efa_proto_emulated_write_protocols[i];
 
-		req_pkt_type = efa_proto_proto_req_pkt_type(
-			selected_proto, txe->op, txe->fi_flags, peer);
+		*req_pkt_type = efa_proto_proto_req_pkt_type(
+			selected_proto, rma_op->op, rma_op->fi_flags,
+			rma_op->peer);
 
-		/*
-		 * Register the source buffer for a protocol that benefits from
-		 * it, asking for FI_REMOTE_READ when p2p is available because
-		 * the read based protocols require it.
-		 */
-		if (!mr_attempted && selected_proto->wants_mr) {
-			uint64_t access = FI_SEND |
-					  (use_p2p ? FI_REMOTE_READ : 0);
-
-			if (efa_is_cache_available(efa_proto_ep_proto_domain(ep)))
-				efa_proto_ope_try_fill_desc(txe, 0, access);
-			mr_attempted = true;
-		}
-
-		if (selected_proto->can_use_protocol(selected_proto, txe,
-						     req_pkt_type,
-						     header_flags, iface,
-						     use_p2p)) {
-			*proto = selected_proto;
-			txe->proto = selected_proto;
-			txe->req_pkt_type = req_pkt_type;
+		if (selected_proto->can_use_rma(selected_proto, rma_op,
+						*req_pkt_type, header_flags,
+						iface, use_p2p)) {
 			EFA_DBG(FI_LOG_EP_DATA,
 				"Selected the %s protocol for a %" PRIu64 " byte write\n",
-				selected_proto->name, txe->total_len);
-			return;
+				selected_proto->name, rma_op->total_len);
+			return selected_proto;
 		}
 	}
 
@@ -535,43 +519,36 @@ void efa_proto_proto_select_emulated_write_protocol(struct efa_proto_ep *ep,
 	 */
 	EFA_WARN(FI_LOG_EP_DATA,
 		 "No emulated write protocol can carry a %" PRIu64 " byte write\n",
-		 txe->total_len);
-	*proto = NULL;
-	txe->proto = NULL;
+		 rma_op->total_len);
+	return NULL;
 }
 
-void efa_proto_proto_select_emulated_read_protocol(struct efa_proto_ep *ep,
-						 struct efa_proto_peer *peer,
-						 struct efa_proto_ope *txe,
-						 struct efa_proto_proto **proto)
+struct efa_proto_proto *
+efa_proto_proto_select_emulated_read_protocol(const struct efa_proto_rma_op *rma_op,
+					    int *req_pkt_type)
 {
 	struct efa_proto_proto *selected_proto;
 	uint16_t header_flags;
-	int req_pkt_type, iface, i;
+	int iface, i;
 
-	iface = txe->desc[0] ?
-			((struct efa_mr *) txe->desc[0])->iface :
-			FI_HMEM_SYSTEM;
-
-	header_flags = efa_proto_proto_req_header_flags(peer, txe->fi_flags);
+	iface = efa_proto_proto_rma_iface(rma_op);
+	header_flags = efa_proto_proto_req_header_flags(rma_op->peer,
+						      rma_op->fi_flags);
 
 	for (i = 0; i < ARRAY_SIZE(efa_proto_emulated_read_protocols); ++i) {
 		selected_proto = efa_proto_emulated_read_protocols[i];
 
-		req_pkt_type = efa_proto_proto_req_pkt_type(
-			selected_proto, txe->op, txe->fi_flags, peer);
+		*req_pkt_type = efa_proto_proto_req_pkt_type(
+			selected_proto, rma_op->op, rma_op->fi_flags,
+			rma_op->peer);
 
-		if (selected_proto->can_use_protocol(selected_proto, txe,
-						     req_pkt_type,
-						     header_flags, iface,
-						     false /* use_p2p */)) {
-			*proto = selected_proto;
-			txe->proto = selected_proto;
-			txe->req_pkt_type = req_pkt_type;
+		if (selected_proto->can_use_rma(selected_proto, rma_op,
+						*req_pkt_type, header_flags,
+						iface, false /* use_p2p */)) {
 			EFA_DBG(FI_LOG_EP_DATA,
 				"Selected the %s protocol for a %" PRIu64 " byte read\n",
-				selected_proto->name, txe->total_len);
-			return;
+				selected_proto->name, rma_op->total_len);
+			return selected_proto;
 		}
 	}
 
@@ -581,7 +558,6 @@ void efa_proto_proto_select_emulated_read_protocol(struct efa_proto_ep *ep,
 	 */
 	EFA_WARN(FI_LOG_EP_DATA,
 		 "No emulated read protocol can carry a %" PRIu64 " byte read\n",
-		 txe->total_len);
-	*proto = NULL;
-	txe->proto = NULL;
+		 rma_op->total_len);
+	return NULL;
 }

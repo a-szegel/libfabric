@@ -152,16 +152,15 @@ err:
  * is large enough and the peer supports RDMA read over p2p.
  */
 static bool efa_proto_proto_longread_write_can_use(struct efa_proto_proto *proto,
-						 struct efa_proto_ope *txe,
+						 const struct efa_proto_rma_op *rma_op,
 						 int req_pkt_type,
 						 uint16_t header_flags, int iface,
 						 bool use_p2p)
 {
-	if (!efa_proto_proto_msg_size_in_bounds(proto, iface, txe->total_len))
+	if (!efa_proto_proto_msg_size_in_bounds(proto, iface, rma_op->total_len))
 		return false;
 
-	return efa_proto_rma_should_write_using_longread(txe->ep, txe, txe->peer,
-						       use_p2p);
+	return efa_proto_rma_should_write_using_longread(rma_op, use_p2p);
 }
 
 static bool efa_proto_proto_longread_write_set_bounds(struct efa_proto_proto *proto, enum fi_hmem_iface target_iface, enum fi_hmem_iface bounds_profile_iface){
@@ -183,7 +182,7 @@ EFA_PROTO_PROTO_DEF(longread_write,
 	.min_param_name = "inter_min_read_write_size",
 	.set_bounds = &efa_proto_proto_longread_write_set_bounds,
 	.release_txe_on_error = true,
-	.can_use_protocol = &efa_proto_proto_longread_write_can_use,
+	.can_use_rma = &efa_proto_proto_longread_write_can_use,
 	.construct_tx_pkes = &efa_proto_proto_longread_write_construct_tx_pkes,
 	.req_pkt_type = EFA_PROTO_LONGREAD_RTW_PKT,
 	.req_pkt_type_dc = EFA_PROTO_LONGREAD_RTW_PKT,

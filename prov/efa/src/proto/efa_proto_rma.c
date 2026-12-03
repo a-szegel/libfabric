@@ -150,6 +150,7 @@ static ssize_t efa_proto_rma_post_read_proto(struct efa_proto_ep *ep,
  */
 ssize_t efa_proto_rma_post_read(struct efa_proto_ep *ep, struct efa_proto_ope *txe)
 {
+	struct efa_proto_rma_op rma_op;
 	bool use_device_read = false;
 	int use_p2p;
 	ssize_t ret, err;
@@ -191,6 +192,7 @@ ssize_t efa_proto_rma_post_read(struct efa_proto_ep *ep, struct efa_proto_ope *t
 		}
 	} else {
 		struct efa_proto_proto *proto;
+		int req_pkt_type;
 
 		/* SynapseAI only supports device read; it must never reach
 		 * emulated protocol selection. If it did, protocol selection
@@ -199,9 +201,12 @@ ssize_t efa_proto_rma_post_read(struct efa_proto_ep *ep, struct efa_proto_ope *t
 				      : FI_HMEM_SYSTEM) != FI_HMEM_SYNAPSEAI);
 
 		/* Use a registered read protocol if one applies. */
-		efa_proto_proto_select_emulated_read_protocol(ep, txe->peer, txe,
-							    &proto);
+		efa_proto_rma_op_of_txe(&rma_op, txe);
+		proto = efa_proto_proto_select_emulated_read_protocol(&rma_op,
+								    &req_pkt_type);
 		assert(proto && "No emulated read protocol was selected for the transfer");
+		txe->proto = proto;
+		txe->req_pkt_type = req_pkt_type;
 		ret = efa_proto_rma_post_read_proto(ep, txe, proto);
 	}
 
@@ -410,14 +415,14 @@ ssize_t efa_proto_rma_read(struct fid_ep *ep, void *buf, size_t len, void *desc,
  * capable peer, and a registrable source buffer. The write size is checked
  * against longread_write.MIN by efa_proto_proto_longread_write_can_use().
  */
-bool efa_proto_rma_should_write_using_longread(struct efa_proto_ep *ep,
-					     struct efa_proto_ope *txe,
-					     struct efa_proto_peer *peer,
+bool efa_proto_rma_should_write_using_longread(const struct efa_proto_rma_op *rma_op,
 					     bool use_p2p)
 {
+	struct efa_proto_ep *ep = rma_op->ep;
+
 	return use_p2p &&
-	       efa_proto_interop_rdma_read(ep, peer) &&
-	       (txe->desc[0] || efa_is_cache_available(efa_proto_ep_proto_domain(ep)));
+	       efa_proto_interop_rdma_read(ep, rma_op->peer) &&
+	       (rma_op->desc || efa_is_cache_available(efa_proto_ep_proto_domain(ep)));
 }
 
 /**
@@ -473,8 +478,9 @@ ssize_t efa_proto_rma_post_write_proto(struct efa_proto_ep *ep,
  */
 ssize_t efa_proto_rma_post_write(struct efa_proto_ep *ep, struct efa_proto_ope *txe)
 {
+	struct efa_proto_rma_op rma_op;
 	ssize_t err;
-	int use_p2p;
+	int use_p2p, req_pkt_type;
 	struct efa_proto_proto *proto;
 
 	err = efa_proto_ep_use_p2p_for_mr(ep, txe->desc[0]);
@@ -491,19 +497,22 @@ ssize_t efa_proto_rma_post_write(struct efa_proto_ep *ep, struct efa_proto_ope *
 	if (!ep->homogeneous_peers && !(txe->peer->is_self) && !(txe->peer->flags & EFA_PROTO_PEER_HANDSHAKE_RECEIVED))
 		return efa_proto_ep_enforce_handshake_for_txe(ep, txe);
 
-	if (efa_proto_rma_should_write_using_rdma(ep, txe, txe->peer, use_p2p)) {
+	efa_proto_rma_op_of_txe(&rma_op, txe);
+	if (efa_proto_rma_should_write_using_rdma(ep, &rma_op, txe->peer, use_p2p)) {
 		efa_proto_ope_prepare_to_post_write(txe);
 		return efa_proto_ope_post_remote_write(txe);
 	}
 
 	/* Use a registered write protocol if one applies. */
-	efa_proto_proto_select_emulated_write_protocol(ep, txe->peer, txe,
-						     use_p2p, &proto);
+	proto = efa_proto_proto_select_emulated_write_protocol(&rma_op, use_p2p,
+							     &req_pkt_type);
 	if (OFI_UNLIKELY(!proto)) {
 		EFA_WARN(FI_LOG_EP_DATA,
 			 "No emulated write protocol was selected for the transfer\n");
 		return -FI_EOPNOTSUPP;
 	}
+	txe->proto = proto;
+	txe->req_pkt_type = req_pkt_type;
 	return efa_proto_rma_post_write_proto(ep, txe, proto);
 }
 

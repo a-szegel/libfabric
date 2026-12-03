@@ -9,6 +9,7 @@
 #define _EFA_PROTO_RMA_H_
 
 #include <rdma/fi_rma.h>
+#include "efa_proto_proto.h"
 
 int efa_proto_rma_verified_copy_iov(struct efa_proto_ep *ep, struct efa_rma_iov *rma,
 			      size_t count, uint32_t flags,
@@ -53,17 +54,18 @@ bool efa_proto_rma_should_read_using_rdma(struct efa_proto_ep *ep,
 }
 
 static inline
-bool efa_proto_rma_should_write_using_rdma(struct efa_proto_ep *ep, struct efa_proto_ope *txe,
+bool efa_proto_rma_should_write_using_rdma(struct efa_proto_ep *ep,
+					  const struct efa_proto_rma_op *rma_op,
 					  struct efa_proto_peer *peer, bool use_p2p)
 {
-	if (txe->fi_flags & FI_REMOTE_CQ_DATA) {
+	if (rma_op->fi_flags & FI_REMOTE_CQ_DATA) {
 		/*
 		 * Because EFA is unordered and EFA iov descriptions can be more
 		 * expressive than the IBV sge's, we only implement
 		 * FI_REMOTE_CQ_DATA using RDMA_WRITE_WITH_IMM when a single iov
 		 * is given, otherwise we use sends to emulate it.
 		 */
-		if (txe->iov_count > 1 || txe->rma_iov_count > 1)
+		if (rma_op->iov_count > 1 || rma_op->rma_iov_count > 1)
 			return false;
 		/**
 		 * Unsolicited write recv is a feature that makes rdma-write with
@@ -91,9 +93,23 @@ bool efa_proto_rma_should_write_using_rdma(struct efa_proto_ep *ep, struct efa_p
 	       efa_both_support_p2p(ep, peer, use_p2p);
 }
 
-bool efa_proto_rma_should_write_using_longread(struct efa_proto_ep *ep,
-					     struct efa_proto_ope *txe,
-					     struct efa_proto_peer *peer,
+bool efa_proto_rma_should_write_using_longread(const struct efa_proto_rma_op *rma_op,
 					     bool use_p2p);
+
+/**
+ * @brief Describe the RMA operation of a txe for choosing its protocol
+ */
+static inline void efa_proto_rma_op_of_txe(struct efa_proto_rma_op *rma_op,
+					  struct efa_proto_ope *txe)
+{
+	rma_op->ep = txe->ep;
+	rma_op->peer = txe->peer;
+	rma_op->op = txe->op;
+	rma_op->fi_flags = txe->fi_flags;
+	rma_op->desc = txe->desc[0];
+	rma_op->iov_count = txe->iov_count;
+	rma_op->rma_iov_count = txe->rma_iov_count;
+	rma_op->total_len = txe->total_len;
+}
 
 #endif

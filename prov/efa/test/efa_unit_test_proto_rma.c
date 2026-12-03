@@ -13,6 +13,7 @@ static bool test_efa_proto_rma_should_write_using_rdma_helper(
 		bool homogeneous_peers, bool use_p2p,
 		bool use_unsolicited_write_recv)
 {
+	struct efa_proto_rma_op rma_op;
 	uint32_t efa_device_caps_orig;
 	bool result;
 
@@ -26,7 +27,10 @@ static bool test_efa_proto_rma_should_write_using_rdma_helper(
 	if (use_unsolicited_write_recv)
 		ep->extra_info[0] |= EFA_PROTO_EXTRA_FEATURE_UNSOLICITED_WRITE_RECV;
 
-	result = efa_proto_rma_should_write_using_rdma(ep, txe, peer, use_p2p);
+	txe->ep = ep;
+	txe->peer = peer;
+	efa_proto_rma_op_of_txe(&rma_op, txe);
+	result = efa_proto_rma_should_write_using_rdma(ep, &rma_op, peer, use_p2p);
 
 	g_efa_selected_device_list[0].device_caps = efa_device_caps_orig;
 	return result;
@@ -1023,6 +1027,7 @@ void test_efa_proto_rma_should_write_using_rdma_peer_p2p_false_returns_false(voi
 {
 	struct efa_resource *resource = *state;
 	struct efa_proto_peer peer = {0};
+	struct efa_proto_rma_op rma_op;
 	struct efa_proto_ope txe = {0};
 	bool result;
 	struct efa_proto_ep *ep;
@@ -1045,7 +1050,11 @@ void test_efa_proto_rma_should_write_using_rdma_peer_p2p_false_returns_false(voi
 	txe.iov_count = 1;
 	txe.rma_iov_count = 1;
 
-	result = efa_proto_rma_should_write_using_rdma(ep, &txe, &peer, true);
+	rma_op = (struct efa_proto_rma_op) {
+		.ep = ep, .peer = &peer, .fi_flags = txe.fi_flags,
+		.iov_count = txe.iov_count, .rma_iov_count = txe.rma_iov_count,
+	};
+	result = efa_proto_rma_should_write_using_rdma(ep, &rma_op, &peer, true);
 	assert_false(result);
 
 	g_efa_selected_device_list[0].device_caps = efa_device_caps_orig;
@@ -1126,6 +1135,7 @@ void test_efa_proto_rma_should_write_using_rdma_self_no_p2p(void **state)
 {
 	struct efa_resource *resource = *state;
 	struct efa_proto_peer peer = {0};
+	struct efa_proto_rma_op rma_op;
 	struct efa_proto_ope txe = {0};
 	struct efa_proto_ep *ep;
 	uint32_t efa_device_caps_orig;
@@ -1149,7 +1159,11 @@ void test_efa_proto_rma_should_write_using_rdma_self_no_p2p(void **state)
 	txe.iov_count = 1;
 	txe.rma_iov_count = 1;
 
-	result = efa_proto_rma_should_write_using_rdma(ep, &txe, &peer, true);
+	rma_op = (struct efa_proto_rma_op) {
+		.ep = ep, .peer = &peer, .fi_flags = txe.fi_flags,
+		.iov_count = txe.iov_count, .rma_iov_count = txe.rma_iov_count,
+	};
+	result = efa_proto_rma_should_write_using_rdma(ep, &rma_op, &peer, true);
 	assert_false(result);
 
 	g_efa_selected_device_list[0].device_caps = efa_device_caps_orig;

@@ -229,7 +229,7 @@ void efa_proto_proto_eager_write_handle_dc_rtw_recv(struct efa_proto_pke *pkt_en
  * holds the remote memory region, which grows it.
  */
 static bool efa_proto_proto_eager_write_can_use(struct efa_proto_proto *proto,
-					      struct efa_proto_ope *txe,
+					      const struct efa_proto_rma_op *rma_op,
 					      int req_pkt_type,
 					      uint16_t header_flags, int iface,
 					      bool use_p2p)
@@ -237,7 +237,7 @@ static bool efa_proto_proto_eager_write_can_use(struct efa_proto_proto *proto,
 	size_t max_data_offset, max_rtw_data_capacity;
 
 	/* A valid injected write fits eager write, so the bounds must not reject it. */
-	if (!(txe->fi_flags & FI_INJECT) && !efa_proto_proto_msg_size_in_bounds(proto, iface, txe->total_len))
+	if (!(rma_op->fi_flags & FI_INJECT) && !efa_proto_proto_msg_size_in_bounds(proto, iface, rma_op->total_len))
 		return false;
 
 	/* TODO: remove interface-specific run-time checks for protocol usage */
@@ -245,17 +245,17 @@ static bool efa_proto_proto_eager_write_can_use(struct efa_proto_proto *proto,
 		return false;
 
 	max_data_offset = efa_proto_pkt_type_get_req_hdr_size(
-		req_pkt_type, header_flags, txe->rma_iov_count);
-	max_rtw_data_capacity = txe->ep->mtu_size - max_data_offset;
+		req_pkt_type, header_flags, rma_op->rma_iov_count);
+	max_rtw_data_capacity = rma_op->ep->mtu_size - max_data_offset;
 
-	return txe->total_len <= max_rtw_data_capacity;
+	return rma_op->total_len <= max_rtw_data_capacity;
 }
 
 EFA_PROTO_PROTO_DEF(eager_write,
 	.wants_mr = false,
 	.max_param_name = "inter_max_eager_write_size",
 	.release_txe_on_error = true,
-	.can_use_protocol = &efa_proto_proto_eager_write_can_use,
+	.can_use_rma = &efa_proto_proto_eager_write_can_use,
 	.construct_tx_pkes = &efa_proto_proto_eager_write_construct_tx_pkes,
 	.req_pkt_type = EFA_PROTO_EAGER_RTW_PKT,
 	.req_pkt_type_dc = EFA_PROTO_DC_EAGER_RTW_PKT,
