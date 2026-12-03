@@ -16,13 +16,31 @@ int efa_proto_rma_verified_copy_iov(struct efa_proto_ep *ep, struct efa_rma_iov 
 
 extern struct fi_ops_rma efa_proto_rma_ops;
 
-struct efa_proto_ope *
-efa_proto_rma_alloc_txe(struct efa_proto_ep *efa_proto_ep,
-		      struct efa_proto_peer *peer,
-		      const struct fi_msg_rma *msg_rma,
-		      uint32_t op,
-		      uint64_t fi_flags,
-		      uint32_t internal_flags);
+/**
+ * @brief The fi_msg of an RMA operation's local buffers
+ */
+static inline void efa_proto_rma_msg(const struct fi_msg_rma *msg_rma,
+				     struct fi_msg *msg)
+{
+	msg->addr = msg_rma->addr;
+	msg->msg_iov = msg_rma->msg_iov;
+	msg->context = msg_rma->context;
+	msg->iov_count = msg_rma->iov_count;
+	msg->data = msg_rma->data;
+	msg->desc = msg_rma->desc;
+}
+
+ssize_t efa_proto_rma_select_protocol(struct efa_proto_ep *ep,
+				    struct efa_proto_peer *peer,
+				    const struct fi_msg *msg,
+				    const struct fi_msg_rma *msg_rma,
+				    uint32_t op, uint64_t fi_flags,
+				    struct efa_proto_ope *txe);
+
+void efa_proto_rma_txe_fill(struct efa_proto_ope *txe, struct efa_proto_ep *ep,
+			  struct efa_proto_peer *peer, const struct fi_msg *msg,
+			  const struct fi_msg_rma *msg_rma, uint32_t op,
+			  uint64_t fi_flags, uint32_t internal_flags);
 
 ssize_t efa_proto_rma_post_write(struct efa_proto_ep *ep, struct efa_proto_ope *txe);
 

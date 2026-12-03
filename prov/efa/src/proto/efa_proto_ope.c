@@ -2124,6 +2124,7 @@ int efa_proto_rxe_post_local_read_or_queue(struct efa_proto_ope *rxe,
 	void *desc[EFA_PROTO_IOV_LIMIT];
 	size_t iov_count;
 	struct fi_rma_iov rma_iov;
+	struct fi_msg txe_msg;
 	struct fi_msg_rma msg_rma;
 	struct efa_proto_ope *txe;
 
@@ -2170,12 +2171,20 @@ int efa_proto_rxe_post_local_read_or_queue(struct efa_proto_ope *rxe,
 	msg_rma.rma_iov = &rma_iov;
 	msg_rma.rma_iov_count = 1;
 
-	txe = efa_proto_rma_alloc_txe(rxe->ep, NULL, &msg_rma, ofi_op_read_req,
-				    0 /* flags */, 0 /* internal_flags */);
+	txe = ofi_buf_alloc(rxe->ep->base_ep.txe_pool);
 	if (!txe) {
 		efa_proto_pke_release_rx(pkt_entry);
 		return -FI_ENOBUFS;
 	}
+
+	/* a local read has no peer, so it always uses the device */
+	efa_proto_rma_msg(&msg_rma, &txe_msg);
+	err = efa_proto_rma_select_protocol(rxe->ep, NULL, &txe_msg, &msg_rma,
+					  ofi_op_read_req, 0 /* flags */, txe);
+	assert(!err);
+	efa_proto_rma_txe_fill(txe, rxe->ep, NULL, &txe_msg, &msg_rma,
+			     ofi_op_read_req, 0 /* flags */,
+			     0 /* internal_flags */);
 
 	txe->local_read_pkt_entry = pkt_entry;
 	txe->internal_flags |= EFA_PROTO_OPE_INTERNAL;
