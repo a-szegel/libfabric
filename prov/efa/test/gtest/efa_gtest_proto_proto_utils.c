@@ -15,7 +15,9 @@
 #include "proto/efa_proto_pke_rtm.h"
 #include "proto/efa_proto_pkt_type.h"
 #include "proto/efa_proto_proto.h"
+#include "proto/protocols/efa_proto_proto_short_rtr.h"
 #include "proto/efa_proto_rma.h"
+#include "proto/efa_proto_cq.h"
 #include "proto/protocols/efa_proto_proto_eager.h"
 #include "proto/protocols/efa_proto_proto_eager_write.h"
 #include "proto/protocols/efa_proto_proto_longcts.h"
@@ -1638,6 +1640,115 @@ int efa_test_longcts_read_nack_req_completes_txe_last(
 	if (out->ope_list_after_req)
 		efa_proto_txe_release(txe);
 out:
+	efa_test_proto_teardown_buf(&ctx);
+	return err;
+}
+
+int efa_test_rma_chooses_protocol_after_handshake(
+	struct fid_ep *ep, struct fid_av *av, struct fid_cq *cq,
+	struct fid_domain *domain, bool read,
+	struct efa_test_proto_rma_handshake_result *out)
+{
+	struct efa_test_proto_ctx ctx = {0};
+	bool saved_homogeneous_peers;
+	struct efa_proto_cq *proto_cq;
+	struct efa_proto_proto *expected_proto;
+	struct efa_proto_ope *txe;
+	int err;
+
+	memset(out, 0, sizeof(*out));
+
+	err = efa_test_proto_setup(ep, av, domain, 0, 0, 64, &ctx);
+	if (err)
+		return err;
+
+	ctx.peer->flags &= ~EFA_PROTO_PEER_HANDSHAKE_RECEIVED;
+	ctx.peer->extra_info[0] = 0;
+	saved_homogeneous_peers = ctx.ep->homogeneous_peers;
+	ctx.ep->homogeneous_peers = false;
+
+	if (read)
+		out->ret = fi_read(ep, ctx.buf, ctx.len, fi_mr_desc(ctx.mr),
+				   ctx.peer_addr, 0x10000, 0x1234, NULL);
+	else
+		out->ret = fi_write(ep, ctx.buf, ctx.len, fi_mr_desc(ctx.mr),
+				    ctx.peer_addr, 0x10000, 0x1234, NULL);
+	if (out->ret)
+		goto out;
+
+	out->queued_cnt_before = ctx.ep->ope_queued_before_handshake_cnt;
+	out->queued_before = !dlist_empty(&ctx.ep->ope_queued_list);
+	if (!out->queued_before)
+		goto out;
+	txe = container_of(ctx.ep->ope_queued_list.next, struct efa_proto_ope,
+			   queued_entry);
+	out->chose_none = !txe->proto;
+	out->proto_null_before = txe->proto == NULL;
+
+	ctx.peer->flags |= EFA_PROTO_PEER_HANDSHAKE_RECEIVED;
+	proto_cq = container_of(cq, struct efa_proto_cq, efa_cq.util_cq.cq_fid);
+	EFA_GENLOCK_LOCK(&proto_cq->progress_ep_list_lock,
+			 efa_progress_ep_list_lock_sym);
+	EFA_GENLOCK_LOCK(&ctx.ep->srx_lock, efa_srx_lock_sym);
+	efa_proto_ep_progress_peers_and_queues(ctx.ep);
+	EFA_GENLOCK_UNLOCK(&ctx.ep->srx_lock, efa_srx_lock_sym);
+	EFA_GENLOCK_UNLOCK(&proto_cq->progress_ep_list_lock,
+			   efa_progress_ep_list_lock_sym);
+
+	out->queued_cnt_after = ctx.ep->ope_queued_before_handshake_cnt;
+	out->queued_list_empty_after = dlist_empty(&ctx.ep->ope_queued_list);
+	expected_proto = read ? &efa_proto_proto_short_rtr :
+				&efa_proto_proto_eager_write;
+	out->proto_chosen = txe->proto == expected_proto;
+	out->req_pkt_type = txe->req_pkt_type;
+	out->expected_req_pkt_type = expected_proto->req_pkt_type;
+out:
+	ctx.ep->homogeneous_peers = saved_homogeneous_peers;
+	efa_test_proto_teardown_buf(&ctx);
+	return err;
+}
+
+int efa_test_rma_choice_error(
+	struct fid_ep *ep, struct fid_av *av, struct fid_domain *domain,
+	bool read, struct efa_test_proto_rma_choice_error_result *out)
+{
+	struct efa_test_proto_ctx ctx = {0};
+	struct efa_hmem_info saved_cuda_info;
+	struct efa_proto_mr cuda_mr = {0};
+	struct efa_proto_rma_op rma_op = {0};
+	struct efa_proto_proto *proto;
+	int saved_p2p_opt, req_pkt_type;
+	int err;
+
+	memset(out, 0, sizeof(*out));
+
+	err = efa_test_proto_setup(ep, av, domain, 0, 0, 64, &ctx);
+	if (err)
+		return err;
+
+	cuda_mr.efa_mr.iface = FI_HMEM_CUDA;
+	rma_op.ep = ctx.ep;
+	rma_op.peer = ctx.peer;
+	rma_op.op = read ? ofi_op_read_req : ofi_op_write;
+	rma_op.desc = &cuda_mr.efa_mr;
+	rma_op.iov_count = 1;
+	rma_op.rma_iov_count = 1;
+	rma_op.total_len = ctx.len;
+
+	saved_cuda_info = g_efa_hmem_info[FI_HMEM_CUDA];
+	saved_p2p_opt = ctx.ep->hmem_p2p_opt;
+	g_efa_hmem_info[FI_HMEM_CUDA].p2p_supported_by_device = false;
+	ctx.ep->hmem_p2p_opt = FI_HMEM_P2P_REQUIRED;
+
+	out->ret = read ?
+		efa_proto_rma_choose_read_protocol(&rma_op, &proto, &req_pkt_type) :
+		efa_proto_rma_choose_write_protocol(&rma_op, &proto, &req_pkt_type);
+	out->expected_ret = -FI_ENOSYS;
+	/* the choice comes before any txe is allocated */
+	out->ope_list_after = efa_test_proto_ope_list_count(ctx.ep);
+
+	g_efa_hmem_info[FI_HMEM_CUDA] = saved_cuda_info;
+	ctx.ep->hmem_p2p_opt = saved_p2p_opt;
 	efa_test_proto_teardown_buf(&ctx);
 	return err;
 }

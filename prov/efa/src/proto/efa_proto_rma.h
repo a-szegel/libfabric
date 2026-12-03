@@ -96,6 +96,14 @@ bool efa_proto_rma_should_write_using_rdma(struct efa_proto_ep *ep,
 bool efa_proto_rma_should_write_using_longread(const struct efa_proto_rma_op *rma_op,
 					     bool use_p2p);
 
+ssize_t efa_proto_rma_choose_read_protocol(const struct efa_proto_rma_op *rma_op,
+					 struct efa_proto_proto **proto,
+					 int *req_pkt_type);
+
+ssize_t efa_proto_rma_choose_write_protocol(const struct efa_proto_rma_op *rma_op,
+					  struct efa_proto_proto **proto,
+					  int *req_pkt_type);
+
 /**
  * @brief Describe the RMA operation of a txe for choosing its protocol
  */
