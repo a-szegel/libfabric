@@ -181,9 +181,9 @@ void efa_proto_peer_destruct(struct efa_proto_peer *peer, struct efa_proto_ep *e
 		 * 2. efa_proto_ep_destroy_buffer_pools sweeps rx_pkt_list
 		 *    (debug only), then releases every rxe left on ope_list.
 		 * 3. Only then does it destroy the peers. */
-		if (rxe->state == EFA_PROTO_RXE_UNEXP && rxe->unexp_pkt) {
-			efa_proto_pke_release_rx_list(rxe->unexp_pkt);
-			rxe->unexp_pkt = NULL;
+		if (rxe->state == EFA_PROTO_RXE_UNEXP && efa_proto_rxe_msg(rxe)->unexp_pkt) {
+			efa_proto_pke_release_rx_list(efa_proto_rxe_msg(rxe)->unexp_pkt);
+			efa_proto_rxe_msg(rxe)->unexp_pkt = NULL;
 		}
 		efa_proto_rxe_release(rxe);
 	}

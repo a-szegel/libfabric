@@ -88,6 +88,19 @@ static inline bool efa_proto_mr_gen_value_is_valid(uint32_t gen)
 }
 
 /**
+ * @brief The MR the provider registered for iov i of an ope
+ *
+ * The desc of an EFA MR is the struct efa_mr that holds it, so desc[i] gives
+ * the MR back.
+ */
+static inline struct fid_mr *efa_proto_ope_owned_mr(struct efa_proto_ope *ope,
+						    int i)
+{
+	assert(ope->mr_owned & (1 << i));
+	return &((struct efa_mr *) ope->desc[i])->mr_fid;
+}
+
+/**
  * @brief Initialize desc_gen[] to the invalid sentinel value.
  *
  * Must be called when an ope is constructed, before the capture
@@ -146,7 +159,7 @@ static inline bool efa_proto_mr_gen_check_ope(struct efa_proto_ope *ope)
 
 	/* MR gen check is only for TXEs. We do not support aborting receive
 	 * operations by deregistering the MRs*/
-	if (ope->type != EFA_PROTO_TXE) {
+	if (!efa_proto_ope_is_txe(ope)) {
 		return true;
 	}
 

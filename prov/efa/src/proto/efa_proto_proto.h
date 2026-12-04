@@ -51,6 +51,9 @@ struct efa_proto_proto {
 	 * being registered */
 	bool wants_mr;
 
+	/* enum efa_proto_ope_type of a txe using this protocol */
+	uint8_t txe_type;
+
 	/* Inclusive message size window for each HMEM interface. */
 	size_t min_size[OFI_HMEM_MAX];
 	size_t max_size[OFI_HMEM_MAX];
@@ -154,6 +157,20 @@ static inline bool efa_proto_proto_msg_size_in_bounds(const struct efa_proto_pro
 }
 
 /**
+ * @brief Set the protocol of a constructed txe, and the type it implies.
+ */
+static inline void efa_proto_txe_set_proto(struct efa_proto_ope *txe,
+					 struct efa_proto_proto *proto)
+{
+	txe->proto = proto;
+	txe->type = proto->txe_type;
+	if (efa_proto_ope_has_sender(txe))
+		efa_proto_txe_init_sender(txe);
+	if (efa_proto_ope_has_receiver(txe))
+		efa_proto_txe_init_receiver(txe);
+}
+
+/**
  * @brief Select the appropriate send protocol for a TX operation.
  *
  * Iterates through registered protocols in priority order and selects the
@@ -225,6 +242,8 @@ void efa_proto_proto_handle_receipt_recv(struct efa_proto_pke *pkt_entry);
 void efa_proto_proto_handle_eor_recv(struct efa_proto_pke *pkt_entry);
 
 /* Utility funcions */
+
+void efa_proto_proto_release_selection_mrs(struct efa_proto_ope *txe);
 
 void efa_proto_proto_txe_init_buffers(struct efa_proto_ep *ep,
 				    const struct fi_msg *msg,

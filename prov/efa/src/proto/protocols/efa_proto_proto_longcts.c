@@ -49,7 +49,7 @@ efa_proto_proto_longcts_handle_matched_rtm(struct efa_proto_pke *pkt_entry)
 	efa_proto_pke_prepare_matched_rtm(pkt_entry);
 	rxe->tx_id =
 		efa_proto_pke_get_longcts_rtm_base_hdr(pkt_entry)->send_id;
-	rxe->bytes_received += pkt_entry->payload_size;
+	efa_proto_ope_receiver(rxe)->bytes_received += pkt_entry->payload_size;
 	ret = efa_proto_pke_copy_payload_to_ope(pkt_entry, rxe);
 	if (ret)
 		return ret;
@@ -86,14 +86,14 @@ void efa_proto_proto_longcts_handle_cts_recv(struct efa_proto_pke *pkt_entry)
 
 	if (ope->state == EFA_PROTO_OPE_ERR) {
 		efa_proto_pke_release_rx(pkt_entry);
-		if (ope->type == EFA_PROTO_TXE)
+		if (efa_proto_ope_is_txe(ope))
 			efa_proto_txe_release_error_if_drained(ope);
 		return;
 	}
 
 	ope->rx_id = cts_pkt->recv_id;
-	ope->window = cts_pkt->recv_length;
-	assert(ope->window > 0);
+	efa_proto_ope_sender(ope)->window = cts_pkt->recv_length;
+	assert(efa_proto_ope_sender(ope)->window > 0);
 
 	efa_proto_pke_release_rx(pkt_entry);
 
@@ -114,7 +114,7 @@ void efa_proto_proto_longcts_handle_ctsdata_recv(struct efa_proto_pke *pkt_entry
 
 	if (!ope || ope->state == EFA_PROTO_OPE_ERR) {
 		efa_proto_pke_release_rx(pkt_entry);
-		if (ope && ope->type == EFA_PROTO_TXE)
+		if (ope && efa_proto_ope_is_txe(ope))
 			efa_proto_txe_release_error_if_drained(ope);
 		return;
 	}
@@ -165,6 +165,7 @@ static bool efa_proto_proto_longcts_set_bounds(struct efa_proto_proto *proto,
 }
 
 EFA_PROTO_PROTO_DEF(longcts,
+	.txe_type = EFA_PROTO_TXE_LONGCTS_MSG,
 	.wants_mr = true,
 	.set_bounds = &efa_proto_proto_longcts_set_bounds,
 	.release_txe_on_error = true,
@@ -195,9 +196,9 @@ void efa_proto_proto_longcts_handle_req_posted(
 	if (txe->internal_flags & EFA_PROTO_OPE_READ_NACK)
 		assert(ep->send_pkt_entry_vec[0]->payload_size == 0);
 	else
-		txe->bytes_sent = ep->send_pkt_entry_vec[0]->payload_size;
+		efa_proto_ope_sender(txe)->bytes_sent = ep->send_pkt_entry_vec[0]->payload_size;
 
-	assert(txe->bytes_sent < txe->total_len);
+	assert(efa_proto_ope_sender(txe)->bytes_sent < txe->total_len);
 
 	/* Retry registering the source buffer so CTSDATA can send from it. */
 	if (efa_is_cache_available(efa_proto_ep_proto_domain(ep)))
@@ -216,7 +217,7 @@ static void efa_proto_proto_longcts_account_send_completion(
 
 	/* Delivery complete tracks outstanding TX ops instead of bytes. */
 	if (!delivery_complete_requested)
-		txe->bytes_acked += pkt_entry->payload_size;
+		efa_proto_ope_sender(txe)->bytes_acked += pkt_entry->payload_size;
 
 	if (txe->internal_flags & EFA_PROTO_OPE_PEER_ABORT_PENDING)
 		efa_proto_txe_progress_peer_abort_if_drained(txe);
@@ -338,7 +339,7 @@ ssize_t efa_proto_proto_ctsdata_handle_send_completion(
 		if (efa_proto_txe_with_remote_ack_ready_for_release(ope))
 			efa_proto_txe_release(ope);
 	} else {
-		ope->bytes_acked +=
+		efa_proto_ope_sender(ope)->bytes_acked +=
 			efa_proto_pke_get_ctsdata_hdr(pkt_entry)->seg_length;
 		if (efa_proto_ope_send_done(ope))
 			efa_proto_ope_handle_send_completed(ope);
@@ -363,18 +364,18 @@ ssize_t efa_proto_proto_post_ctsdata(struct efa_proto_ope *ope)
 	uint64_t segment_offset;
 	ssize_t err;
 
-	assert(ope->window > 0);
+	assert(efa_proto_ope_sender(ope)->window > 0);
 
 	pkt_entry_cnt = efa_proto_ep_get_available_tx_pkts(ep);
 	if (pkt_entry_cnt == 0)
 		return -FI_EAGAIN;
 
 	pkt_entry_cnt = MIN(pkt_entry_cnt,
-			    (ope->window - 1) / ep->max_data_payload_size + 1);
+			    (efa_proto_ope_sender(ope)->window - 1) / ep->max_data_payload_size + 1);
 	assert(pkt_entry_cnt <= efa_base_ep_get_tx_pool_size(&ep->base_ep));
 
-	segment_offset = ope->bytes_sent;
-	remaining = ope->window;
+	segment_offset = efa_proto_ope_sender(ope)->bytes_sent;
+	remaining = efa_proto_ope_sender(ope)->window;
 	for (i = 0; i < pkt_entry_cnt; ++i) {
 		pkt_entry = efa_proto_pke_alloc(ep, ep->efa_tx_pkt_pool,
 					      EFA_PROTO_PKE_FROM_EFA_TX_POOL);
@@ -406,10 +407,10 @@ ssize_t efa_proto_proto_post_ctsdata(struct efa_proto_ope *ope)
 	for (i = 0; i < pkt_entry_cnt; ++i) {
 		data_size = efa_proto_pke_get_ctsdata_hdr(
 				    ep->send_pkt_entry_vec[i])->seg_length;
-		ope->bytes_sent += data_size;
-		ope->window -= data_size;
+		efa_proto_ope_sender(ope)->bytes_sent += data_size;
+		efa_proto_ope_sender(ope)->window -= data_size;
 	}
-	assert(ope->window >= 0);
+	assert(efa_proto_ope_sender(ope)->window >= 0);
 
 	return 0;
 

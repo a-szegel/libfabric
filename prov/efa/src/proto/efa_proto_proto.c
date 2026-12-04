@@ -25,23 +25,23 @@
  * protocol can be evaluated. Hand those registrations back when no protocol
  * can carry the operation.
  */
-static void efa_proto_proto_release_selection_mrs(struct efa_proto_ope *txe)
+void efa_proto_proto_release_selection_mrs(struct efa_proto_ope *txe)
 {
 	int i, err;
 
 	for (i = 0; i < txe->iov_count; ++i) {
-		if (!txe->mr[i])
+		if (!(txe->mr_owned & (1 << i)))
 			continue;
 
-		err = fi_close((struct fid *) txe->mr[i]);
+		err = fi_close(&efa_proto_ope_owned_mr(txe, i)->fid);
 		if (OFI_UNLIKELY(err))
 			EFA_WARN(FI_LOG_EP_DATA,
 				 "mr dereg failed during protocol selection. err=%d\n",
 				 err);
 
-		txe->mr[i] = NULL;
 		txe->desc[i] = NULL;
 	}
+	txe->mr_owned = 0;
 }
 
 // TODO double-check for ROCr
@@ -249,8 +249,8 @@ void efa_proto_proto_handle_eor_recv(struct efa_proto_pke *pkt_entry)
 
 	efa_proto_txe_release_read_msg_slot(txe);
 
-	txe->bytes_acked += txe->total_len - txe->bytes_runt;
-	if (txe->bytes_acked == txe->total_len) {
+	efa_proto_ope_sender(txe)->bytes_acked += txe->total_len - efa_proto_ope_sender(txe)->bytes_runt;
+	if (efa_proto_ope_sender(txe)->bytes_acked == txe->total_len) {
 		efa_proto_txe_report_completion(txe);
 		txe->internal_flags |= EFA_PROTO_TXE_REMOTE_ACK_RECEIVED;
 		if (efa_proto_txe_with_remote_ack_ready_for_release(txe))
@@ -267,7 +267,7 @@ void efa_proto_proto_txe_init_buffers(struct efa_proto_ep *ep,
 	txe->ep = ep;
 	txe->iov_count = msg->iov_count;
 	memcpy(txe->iov, msg->msg_iov, sizeof(struct iovec) * msg->iov_count);
-	memset(txe->mr, 0, sizeof(*txe->mr) * msg->iov_count);
+	txe->mr_owned = 0;
 
 	efa_proto_mr_gen_init_ope_desc(txe);
 	if (msg->desc) {
@@ -464,13 +464,13 @@ void efa_proto_proto_txe_fill(struct efa_proto_ope *txe, struct efa_proto_ep *ep
 			    uint32_t internal_flags, struct efa_proto_proto *proto)
 {
 	/*
-	 * txe->mr, txe->desc and the MR generation snapshot were already
+	 * txe->mr_owned, txe->desc and the MR generation snapshot were already
 	 * populated by efa_proto_proto_select_send_protocol(), which needs them
 	 * to decide whether a protocol can be used, so use the construct
 	 * helper that leaves them alone.
 	 */
-	efa_proto_txe_construct_common(txe, ep, peer, msg, op, flags,
-				     internal_flags);
+	efa_proto_txe_construct_common(txe, ep, peer, msg, op, proto->txe_type,
+				     flags, internal_flags);
 
 	if (op == ofi_op_tagged) {
 		txe->cq_entry.tag = tag;
@@ -520,7 +520,7 @@ void efa_proto_proto_select_emulated_write_protocol(struct efa_proto_ep *ep,
 						     header_flags, iface,
 						     use_p2p)) {
 			*proto = selected_proto;
-			txe->proto = selected_proto;
+			efa_proto_txe_set_proto(txe, selected_proto);
 			txe->req_pkt_type = req_pkt_type;
 			EFA_DBG(FI_LOG_EP_DATA,
 				"Selected the %s protocol for a %" PRIu64 " byte write\n",
@@ -566,7 +566,7 @@ void efa_proto_proto_select_emulated_read_protocol(struct efa_proto_ep *ep,
 						     header_flags, iface,
 						     false /* use_p2p */)) {
 			*proto = selected_proto;
-			txe->proto = selected_proto;
+			efa_proto_txe_set_proto(txe, selected_proto);
 			txe->req_pkt_type = req_pkt_type;
 			EFA_DBG(FI_LOG_EP_DATA,
 				"Selected the %s protocol for a %" PRIu64 " byte read\n",

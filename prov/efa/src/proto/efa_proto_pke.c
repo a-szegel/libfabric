@@ -643,7 +643,7 @@ int efa_proto_pke_read(struct efa_proto_pke *pkt_entry,
 
 	/* Only an application-issued read may carry FI_MORE */
 	assert(!(ope->fi_flags & FI_MORE) ||
-	       (ope->type == EFA_PROTO_TXE &&
+	       (efa_proto_ope_is_txe(ope) &&
 		!(ope->internal_flags & EFA_PROTO_OPE_INTERNAL)));
 	flags = ope->fi_flags & FI_MORE;
 
@@ -732,7 +732,7 @@ int efa_proto_pke_write(struct efa_proto_pke *pkt_entry)
 	if (txe->fi_flags & FI_REMOTE_CQ_DATA) {
 		/* assert that we are sending the entire buffer as a
 			   single IOV when immediate data is also included. */
-		assert(len == txe->bytes_write_total_len);
+		assert(len == efa_proto_txe_write(txe)->bytes_write_total_len);
 		cq_data = txe->cq_entry.data;
 	}
 
