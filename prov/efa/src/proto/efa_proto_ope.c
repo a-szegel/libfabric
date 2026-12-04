@@ -142,17 +142,17 @@ void efa_proto_txe_release(struct efa_proto_ope *txe)
 		dlist_remove(&txe->peer_entry);
 	}
 
-	for (i = 0; i < txe->iov_count; i++) {
-		if (txe->mr[i]) {
-			err = fi_close((struct fid *)txe->mr[i]);
+	/* the sender-side abort clears iov_count, so walk the owned bits */
+	for (i = 0; txe->mr_owned >> i; i++) {
+		if (txe->mr_owned & (1 << i)) {
+			err = fi_close(&efa_proto_ope_owned_mr(txe, i)->fid);
 			if (OFI_UNLIKELY(err)) {
 				EFA_WARN(FI_LOG_CQ, "mr dereg failed. err=%d\n", err);
 				efa_base_ep_write_eq_error(&txe->ep->base_ep, err, FI_EFA_ERR_MR_DEREG);
 			}
-
-			txe->mr[i] = NULL;
 		}
 	}
+	txe->mr_owned = 0;
 
 	efa_proto_domain_ope_list_lock(efa_proto_ep_proto_domain(txe->ep));
 	dlist_remove(&txe->ep_entry);
@@ -229,7 +229,6 @@ efa_proto_txe_switch_protocol(struct efa_proto_ope *txe,
 	struct efa_proto_ope_rma old_rma = {0};
 	struct efa_proto_ope old;
 	struct fi_msg msg = {0};
-	size_t i;
 
 	assert(efa_proto_ope_is_txe(txe));
 	assert(efa_proto_ope_drained(txe));
@@ -242,8 +241,7 @@ efa_proto_txe_switch_protocol(struct efa_proto_ope *txe,
 		old_rma = *efa_proto_ope_rma(txe);
 
 	/* the new txe owns the MRs, so release must not close them */
-	for (i = 0; i < txe->iov_count; i++)
-		txe->mr[i] = NULL;
+	txe->mr_owned = 0;
 
 	efa_proto_txe_release(txe);
 
@@ -257,7 +255,7 @@ efa_proto_txe_switch_protocol(struct efa_proto_ope *txe,
 	new_txe->total_len = old.total_len;
 	memcpy(new_txe->desc, old.desc, sizeof(old.desc));
 	memcpy(new_txe->desc_gen, old.desc_gen, sizeof(old.desc_gen));
-	memcpy(new_txe->mr, old.mr, sizeof(old.mr));
+	new_txe->mr_owned = old.mr_owned;
 
 	msg.context = old.cq_entry.op_context;
 	msg.data = old.cq_entry.data;
@@ -394,17 +392,16 @@ void efa_proto_rxe_release_internal(struct efa_proto_ope *rxe)
 	 */
 	efa_proto_ep_purge_queued_blocking_copy_for_ope(rxe);
 
-	for (i = 0; i < rxe->iov_count; i++) {
-		if (rxe->mr[i]) {
-			err = fi_close((struct fid *)rxe->mr[i]);
+	for (i = 0; rxe->mr_owned >> i; i++) {
+		if (rxe->mr_owned & (1 << i)) {
+			err = fi_close(&efa_proto_ope_owned_mr(rxe, i)->fid);
 			if (OFI_UNLIKELY(err)) {
 				EFA_WARN(FI_LOG_CQ, "mr dereg failed. err=%d\n", err);
 				efa_base_ep_write_eq_error(&rxe->ep->base_ep, err, FI_EFA_ERR_MR_DEREG);
 			}
-
-			rxe->mr[i] = NULL;
 		}
 	}
+	rxe->mr_owned = 0;
 
 	dlist_foreach_container_safe(&rxe->queued_pkts,
 				     struct efa_proto_pke,
@@ -529,6 +526,7 @@ void efa_proto_rxe_release_control_error_if_drained(struct efa_proto_ope *rxe, i
 void efa_proto_ope_try_fill_desc(struct efa_proto_ope *ope, int mr_iov_start, uint64_t access)
 {
 	struct efa_domain *domain;
+	struct fid_mr *mr;
 	int i, err;
 
 	for (i = mr_iov_start; i < ope->iov_count; ++i) {
@@ -544,7 +542,7 @@ void efa_proto_ope_try_fill_desc(struct efa_proto_ope *ope, int mr_iov_start, ui
 		domain = efa_proto_ep_domain(ope->ep);
 		err = efa_proto_mr_cache_regv(
 			&domain->util_domain.domain_fid, ope->iov + i, 1,
-			access, 0, 0, 0, &ope->mr[i], NULL);
+			access, 0, 0, 0, &mr, NULL);
 
 		if (err) {
 			EFA_WARN(FI_LOG_EP_CTRL,
@@ -552,10 +550,10 @@ void efa_proto_ope_try_fill_desc(struct efa_proto_ope *ope, int mr_iov_start, ui
 				 "len: %ld access: %#lx\n",
 				 ope->iov[i].iov_base, ope->iov[i].iov_len,
 				 access);
-
-			ope->mr[i] = NULL;
 		} else {
-			ope->desc[i] = fi_mr_desc(ope->mr[i]);
+			ope->desc[i] = fi_mr_desc(mr);
+			ope->mr_owned |= 1 << i;
+			assert(efa_proto_ope_owned_mr(ope, i) == mr);
 		}
 	}
 	efa_proto_mr_gen_capture_in_ope_desc(ope);
@@ -2195,6 +2193,9 @@ int efa_proto_ope_post_remote_write(struct efa_proto_ope *ope)
 				efa_proto_pke_release_tx(pkt_entry);
 				return copied;
 			}
+			/* an injected write registers no MR, so this replaces no
+			 * desc that release must close */
+			assert(!(ope->mr_owned & 1));
 			ope->desc[0] = fi_mr_desc(pkt_entry->mr);
 			efa_proto_mr_gen_capture_in_ope_desc(ope);
 			ope->iov[0].iov_base = pkt_entry->wiredata + sizeof(struct efa_proto_rma_context_pkt);

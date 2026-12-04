@@ -261,7 +261,7 @@ struct efa_proto_ope *efa_proto_ep_alloc_rxe(struct efa_proto_ep *ep,
 	/* the sender's id is only learned from its REQ packet */
 	rxe->tx_id = EFA_PROTO_OPE_ID_INVALID;
 	rxe->iov_count = 0;
-	memset(rxe->mr, 0, sizeof(*rxe->mr) * EFA_PROTO_IOV_LIMIT);
+	rxe->mr_owned = 0;
 
 	dlist_init(&rxe->queued_pkts);
 
