@@ -82,7 +82,7 @@ static ssize_t efa_proto_pke_init_longcts_rtr(struct efa_proto_pke *pkt_entry,
 	efa_proto_pke_init_rtr_common(pkt_entry,
 				    EFA_PROTO_LONGCTS_RTR_PKT,
 				    txe,
-				    txe->window);
+				    efa_proto_ope_receiver(txe)->window);
 	return 0;
 }
 
@@ -110,7 +110,7 @@ int efa_proto_proto_longcts_rtr_construct_tx_pkes(struct efa_proto_ep *ep,
 	       0);
 
 	assert(efa_env.tx_min_credits > 0);
-	txe->window = MIN(txe->total_len,
+	efa_proto_ope_receiver(txe)->window = MIN(txe->total_len,
 			  efa_env.tx_min_credits * ep->max_data_payload_size);
 
 	pkt_entry = efa_proto_pke_alloc(ep, ep->efa_tx_pkt_pool,
