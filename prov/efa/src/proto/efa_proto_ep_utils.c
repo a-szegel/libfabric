@@ -377,6 +377,8 @@ void efa_proto_ep_record_tx_op_submitted(struct efa_proto_ep *ep, struct efa_pro
 	case EFA_PROTO_RECEIPT_PKT:
 	case EFA_PROTO_EOR_PKT:
 		assert(efa_proto_ope_is_rxe(ope));
+		/* ack_list_entry shares its node with entry */
+		assert(ope->state != EFA_PROTO_OPE_SEND);
 		dlist_insert_tail(&ope->ack_list_entry, &ope->ep->ope_posted_ack_list);
 	default:
 		break;
