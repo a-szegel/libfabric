@@ -88,6 +88,19 @@ static inline bool efa_proto_mr_gen_value_is_valid(uint32_t gen)
 }
 
 /**
+ * @brief The MR the provider registered for iov i of an ope
+ *
+ * The desc of an EFA MR is the struct efa_mr that holds it, so desc[i] gives
+ * the MR back.
+ */
+static inline struct fid_mr *efa_proto_ope_owned_mr(struct efa_proto_ope *ope,
+						    int i)
+{
+	assert(ope->mr_owned & (1 << i));
+	return &((struct efa_mr *) ope->desc[i])->mr_fid;
+}
+
+/**
  * @brief Initialize desc_gen[] to the invalid sentinel value.
  *
  * Must be called when an ope is constructed, before the capture

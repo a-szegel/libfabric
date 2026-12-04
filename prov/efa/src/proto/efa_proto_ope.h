@@ -153,6 +153,11 @@ struct efa_proto_ope {
 	 * use is not debug only, so this must stay correct in release builds.
 	 */
 	uint8_t gen;
+	/**
+	 * @brief bit i is set when the provider registered desc[i], and
+	 * closes that MR at release
+	 */
+	uint8_t mr_owned;
 
 	struct efa_proto_ep *ep;
 	struct efa_proto_peer *peer;
@@ -193,7 +198,6 @@ struct efa_proto_ope {
 	 * rewritten). Used by the data path to detect a closed MR.
 	 */
 	uint32_t desc_gen[EFA_PROTO_IOV_LIMIT];
-	struct fid_mr *mr[EFA_PROTO_IOV_LIMIT];
 
 	struct fi_cq_tagged_entry cq_entry;
 
@@ -238,6 +242,10 @@ struct efa_proto_ope {
 	 */
 	int peer_error_prov_errno;
 };
+
+static_assert(EFA_PROTO_IOV_LIMIT <=
+	      8 * sizeof(((struct efa_proto_ope *) NULL)->mr_owned),
+	      "every iov must have a bit in efa_proto_ope::mr_owned");
 
 static_assert(EFA_PROTO_TXE_ATOMIC + 1 == EFA_PROTO_RXE_MSG,
 	      "every txe type comes before every rxe type");
@@ -835,10 +843,10 @@ static inline uint32_t efa_proto_ope_get_ope_id(struct efa_proto_ope *ope)
  * @brief Initialize the txe fields that every TX path needs.
  *
  * Does not touch the buffers: efa_proto_proto_txe_init_buffers() fills
- * txe->iov, iov_count, total_len, txe->mr, txe->desc and the MR generation
- * snapshot before the txe is filled, so that protocol selection can attempt
- * memory registration. Callers that have not already filled them must use
- * efa_proto_txe_construct() instead.
+ * txe->iov, iov_count, total_len, txe->mr_owned, txe->desc and the MR
+ * generation snapshot before the txe is filled, so that protocol selection can
+ * attempt memory registration. Callers that have not already filled them must
+ * use efa_proto_txe_construct() instead.
  */
 void efa_proto_txe_construct_common(struct efa_proto_ope *txe,
 				  struct efa_proto_ep *ep,

@@ -36,6 +36,8 @@ void efa_proto_srx_update_rxe(struct fi_peer_rx_entry *peer_rxe,
 		rxe->cq_entry.buf = peer_rxe->iov[0].iov_base;
 	}
 
+	/* an rxe owns no MR yet, so its descs can be replaced */
+	assert(!rxe->mr_owned);
 	if (peer_rxe->desc)
 		memcpy(&rxe->desc[0], peer_rxe->desc,
 			sizeof(*peer_rxe->desc) * peer_rxe->count);
