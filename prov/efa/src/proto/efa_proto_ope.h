@@ -142,7 +142,7 @@ struct efa_proto_ope_receiver {
  *
  */
 struct efa_proto_ope {
-	enum efa_proto_ope_type type;
+	uint8_t type;
 	/**
 	 * @brief generation of this pool slot
 	 *
@@ -165,7 +165,7 @@ struct efa_proto_ope {
 
 	uint32_t tx_id;
 	uint32_t rx_id;
-	uint32_t op;
+	uint8_t op;
 
 	uint32_t msg_id;
 
@@ -173,8 +173,8 @@ struct efa_proto_ope {
 
 	uint64_t total_len;
 
-	enum efa_proto_ope_state state;
-	int queued_ctrl_type;
+	uint8_t state;
+	uint8_t queued_ctrl_type;
 
 	uint64_t fi_flags;
 
@@ -189,7 +189,7 @@ struct efa_proto_ope {
 	 */
 	uint32_t internal_flags;
 
-	size_t iov_count;
+	uint8_t iov_count;
 	struct iovec iov[EFA_PROTO_IOV_LIMIT];
 	void *desc[EFA_PROTO_IOV_LIMIT];
 	/**
@@ -201,14 +201,17 @@ struct efa_proto_ope {
 
 	struct fi_cq_tagged_entry cq_entry;
 
-	/* entry is linked with ope_longcts_send_list in efa_proto_ep */
-	struct dlist_entry entry;
+	/* An ope that sends long CTS data never sends a RECEIPT or an EOR, so
+	 * it is never on both lists. */
+	union {
+		/* linked with ope_longcts_send_list in efa_proto_ep */
+		struct dlist_entry entry;
+		/* linked to ope_posted_ack_list in efa_proto_ep */
+		struct dlist_entry ack_list_entry;
+	};
 
 	/* ep_entry is linked to base_ep.ope_list */
 	struct dlist_entry ep_entry;
-
-	/* ack_list_entry is linked to ope_posted_ack_list in efa_proto_ep */
-	struct dlist_entry ack_list_entry;
 
 	/* queued_entry is linked with ope_queued_list in efa_proto_ep */
 	struct dlist_entry queued_entry;
@@ -225,12 +228,12 @@ struct efa_proto_ope {
 	struct dlist_entry pending_recv_entry;
 #endif
 
-	size_t efa_outstanding_tx_ops;
+	uint32_t efa_outstanding_tx_ops;
 
 	/**
 	 * @brief The REQ packet type selected for this ope.
 	 */
-	uint32_t req_pkt_type;
+	uint8_t req_pkt_type;
 
 	/**
 	 * @brief Provider errno to attach when emitting an EFA_PROTO_PEER_ERROR_PKT
@@ -243,9 +246,20 @@ struct efa_proto_ope {
 	int peer_error_prov_errno;
 };
 
+static_assert(ofi_op_max <= UINT8_MAX + 1,
+	      "every ofi_op_* value must fit in efa_proto_ope::op");
+static_assert(EFA_PROTO_EXTRA_REQ_PKT_END <= UINT8_MAX + 1,
+	      "every packet type must fit in efa_proto_ope::req_pkt_type and queued_ctrl_type");
+static_assert(EFA_PROTO_IOV_LIMIT <= UINT8_MAX,
+	      "every iov count must fit in efa_proto_ope::iov_count");
 static_assert(EFA_PROTO_IOV_LIMIT <=
 	      8 * sizeof(((struct efa_proto_ope *) NULL)->mr_owned),
 	      "every iov must have a bit in efa_proto_ope::mr_owned");
+/* EFA_PROTO_OPE_ERR and EFA_PROTO_RXE_ATOMIC are the last of their enums */
+static_assert(EFA_PROTO_OPE_ERR <= UINT8_MAX,
+	      "every ope state must fit in efa_proto_ope::state");
+static_assert(EFA_PROTO_RXE_ATOMIC <= UINT8_MAX,
+	      "every ope type must fit in efa_proto_ope::type");
 
 static_assert(EFA_PROTO_TXE_ATOMIC + 1 == EFA_PROTO_RXE_MSG,
 	      "every txe type comes before every rxe type");
@@ -589,7 +603,7 @@ static inline bool efa_proto_ope_has_rma(const struct efa_proto_ope *ope)
  */
 static inline struct efa_proto_ope_rma *efa_proto_ope_rma(struct efa_proto_ope *ope)
 {
-	switch (ope->type) {
+	switch ((enum efa_proto_ope_type) ope->type) {
 	case EFA_PROTO_RXE_MSG_READ:
 		return &efa_proto_rxe_msg(ope)->rma;
 	case EFA_PROTO_RXE_WRITE_READ:
@@ -605,7 +619,7 @@ static inline struct efa_proto_ope_rma *efa_proto_ope_rma(struct efa_proto_ope *
  */
 static inline struct efa_proto_ope_read *efa_proto_ope_read(struct efa_proto_ope *ope)
 {
-	switch (ope->type) {
+	switch ((enum efa_proto_ope_type) ope->type) {
 	case EFA_PROTO_RXE_MSG_READ:
 		return &efa_proto_rxe_msg(ope)->read;
 	case EFA_PROTO_RXE_WRITE_READ:
@@ -620,7 +634,7 @@ static inline struct efa_proto_ope_read *efa_proto_ope_read(struct efa_proto_ope
  */
 static inline bool efa_proto_ope_has_sender(const struct efa_proto_ope *ope)
 {
-	switch (ope->type) {
+	switch ((enum efa_proto_ope_type) ope->type) {
 	case EFA_PROTO_TXE_MEDIUM_MSG:
 	case EFA_PROTO_TXE_LONGCTS_MSG:
 	case EFA_PROTO_TXE_LONGREAD_MSG:
@@ -639,7 +653,7 @@ static inline bool efa_proto_ope_has_sender(const struct efa_proto_ope *ope)
  */
 static inline bool efa_proto_ope_has_receiver(const struct efa_proto_ope *ope)
 {
-	switch (ope->type) {
+	switch ((enum efa_proto_ope_type) ope->type) {
 	case EFA_PROTO_TXE_SHORT_RTR:
 	case EFA_PROTO_TXE_LONGCTS_RTR:
 	case EFA_PROTO_RXE_MSG:
@@ -657,7 +671,7 @@ static inline bool efa_proto_ope_has_receiver(const struct efa_proto_ope *ope)
  */
 static inline struct efa_proto_ope_sender *efa_proto_ope_sender(struct efa_proto_ope *ope)
 {
-	switch (ope->type) {
+	switch ((enum efa_proto_ope_type) ope->type) {
 	case EFA_PROTO_TXE_LONGCTS_MSG:
 		return &((struct efa_proto_txe_longcts_msg *) ope)->sender;
 	case EFA_PROTO_TXE_MEDIUM_MSG:
@@ -680,7 +694,7 @@ static inline struct efa_proto_ope_sender *efa_proto_ope_sender(struct efa_proto
  */
 static inline struct efa_proto_ope_receiver *efa_proto_ope_receiver(struct efa_proto_ope *ope)
 {
-	switch (ope->type) {
+	switch ((enum efa_proto_ope_type) ope->type) {
 	case EFA_PROTO_RXE_MSG:
 	case EFA_PROTO_RXE_MSG_READ:
 		return &efa_proto_rxe_msg(ope)->receiver;
@@ -701,7 +715,7 @@ static inline struct efa_proto_ope_receiver *efa_proto_ope_receiver(struct efa_p
 static inline int efa_proto_rxe_cts_post_err(struct efa_proto_ope *rxe)
 {
 	assert(efa_proto_ope_is_rxe(rxe));
-	switch (rxe->type) {
+	switch ((enum efa_proto_ope_type) rxe->type) {
 	case EFA_PROTO_RXE_MSG:
 	case EFA_PROTO_RXE_MSG_READ:
 		return efa_proto_rxe_msg(rxe)->receiver.cts_post_err;
