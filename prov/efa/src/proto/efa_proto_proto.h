@@ -164,6 +164,10 @@ static inline void efa_proto_txe_set_proto(struct efa_proto_ope *txe,
 {
 	txe->proto = proto;
 	txe->type = proto->txe_type;
+	if (efa_proto_ope_has_sender(txe))
+		efa_proto_txe_init_sender(txe);
+	if (efa_proto_ope_has_receiver(txe))
+		efa_proto_txe_init_receiver(txe);
 }
 
 /**
