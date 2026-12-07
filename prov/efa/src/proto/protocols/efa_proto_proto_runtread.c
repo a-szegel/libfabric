@@ -142,6 +142,7 @@ static bool efa_proto_proto_runtread_set_bounds(struct efa_proto_proto *proto, e
 }
 
 EFA_PROTO_PROTO_DEF(runtread,
+	.txe_type = EFA_PROTO_TXE_RUNTREAD_MSG,
 	.wants_mr = true,
 	.min_param_name = "inter_min_read_message_size",
 	.set_bounds = &efa_proto_proto_runtread_set_bounds,

@@ -72,6 +72,7 @@ static bool efa_proto_proto_medium_set_bounds(struct efa_proto_proto *proto, enu
 }
 
 EFA_PROTO_PROTO_DEF(medium,
+	.txe_type = EFA_PROTO_TXE_MEDIUM_MSG,
 	.wants_mr = true,
 	.max_param_name = "inter_max_medium_message_size",
 	.set_bounds = &efa_proto_proto_medium_set_bounds,

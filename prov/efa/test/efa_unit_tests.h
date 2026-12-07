@@ -27,6 +27,22 @@
 #include "protocols/efa_proto_proto_short_rtr.h"
 #include "protocols/efa_proto_proto_longcts_rtr.h"
 
+/* the type an rxe of this op is allocated with in a test */
+static inline uint8_t efa_test_rxe_type_of_op(uint32_t op)
+{
+	switch (op) {
+	case ofi_op_msg:
+	case ofi_op_tagged:
+		return EFA_PROTO_RXE_MSG_READ;
+	case ofi_op_write:
+		return EFA_PROTO_RXE_WRITE_READ;
+	case ofi_op_read_rsp:
+		return EFA_PROTO_RXE_READ_RSP;
+	default:
+		return EFA_PROTO_RXE_ATOMIC;
+	}
+}
+
 /**
  * Maximum value of hardware completion counters on the EFA device.
  * Used to mock hardware counter support in unit tests.

@@ -89,6 +89,8 @@ void efa_proto_pke_set_rtm_tag(struct efa_proto_pke *pkt_entry, uint64_t tag)
 	*tagptr = tag;
 }
 
+uint8_t efa_proto_pke_rtm_rxe_type(struct efa_proto_pke *pkt_entry);
+
 void efa_proto_pke_rtm_update_rxe(struct efa_proto_pke *pkt_entry,
 				struct efa_proto_ope *rxe);
 

@@ -232,10 +232,13 @@ unlock_ep:
  * @param ep[in]	end point
  * @param peer[in]	peer struct of the sender/requester.
  * @param op[in]	operation type (ofi_op_msg/ofi_op_tagged/ofi_op_read/ofi_op_write/ofi_op_atomic_xxx)
+ * @param type[in]	enum efa_proto_ope_type of the rxe
  * @return		if allocation succeeded, return pointer to rxe
  * 			if allocation failed, return NULL
  */
-struct efa_proto_ope *efa_proto_ep_alloc_rxe(struct efa_proto_ep *ep, struct efa_proto_peer *peer, uint32_t op)
+struct efa_proto_ope *efa_proto_ep_alloc_rxe(struct efa_proto_ep *ep,
+					   struct efa_proto_peer *peer, uint32_t op,
+					   uint8_t type)
 {
 	struct efa_proto_ope *rxe;
 
@@ -249,7 +252,7 @@ struct efa_proto_ope *efa_proto_ep_alloc_rxe(struct efa_proto_ep *ep, struct efa
 	efa_proto_domain_ope_list_lock(efa_proto_ep_proto_domain(ep));
 	dlist_insert_tail(&rxe->ep_entry, &ep->base_ep.ope_list);
 	efa_proto_domain_ope_list_unlock(efa_proto_ep_proto_domain(ep));
-	rxe->type = EFA_PROTO_RXE;
+	rxe->type = type;
 	rxe->internal_flags = 0;
 	rxe->req_pkt_type = 0;
 	rxe->proto = NULL;
@@ -668,7 +671,11 @@ static ssize_t efa_proto_ep_handshake_common(struct efa_proto_ep *ep, struct efa
 		return -FI_EAGAIN;
 	}
 
-	efa_proto_txe_construct(txe, ep, peer, &msg, ofi_op_write, 0,
+	/* A handshake is triggered with a zero byte eager write. */
+	efa_proto_txe_construct(txe, ep, peer, &msg, ofi_op_write,
+			      trigger_mode ? EFA_PROTO_TXE_EAGER_WRITE :
+					     EFA_PROTO_TXE_HANDSHAKE,
+			      0,
 			      EFA_PROTO_OPE_INTERNAL | EFA_PROTO_TXE_NO_COMPLETION | EFA_PROTO_TXE_NO_COUNTER);
 
 	/* efa_proto_txe_construct() joins ep->base_ep.util_ep.tx_op_flags with the

@@ -69,6 +69,19 @@ size_t efa_proto_pke_get_rtm_msg_length(struct efa_proto_pke *pkt_entry)
 }
 
 /**
+ * @brief The type of the rxe that receives an RTM's message
+ */
+uint8_t efa_proto_pke_rtm_rxe_type(struct efa_proto_pke *pkt_entry)
+{
+	int pkt_type = efa_proto_pkt_type_of(pkt_entry);
+
+	return (efa_proto_pkt_type_is_runtread(pkt_type) ||
+		pkt_type == EFA_PROTO_LONGREAD_MSGRTM_PKT ||
+		pkt_type == EFA_PROTO_LONGREAD_TAGRTM_PKT) ?
+		       EFA_PROTO_RXE_MSG_READ : EFA_PROTO_RXE_MSG;
+}
+
+/**
  * @brief Update RX entry with the information in RTM packet entry.
  *
  * @details
