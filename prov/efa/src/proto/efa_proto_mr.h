@@ -146,7 +146,7 @@ static inline bool efa_proto_mr_gen_check_ope(struct efa_proto_ope *ope)
 
 	/* MR gen check is only for TXEs. We do not support aborting receive
 	 * operations by deregistering the MRs*/
-	if (ope->type != EFA_PROTO_TXE) {
+	if (!efa_proto_ope_is_txe(ope)) {
 		return true;
 	}
 

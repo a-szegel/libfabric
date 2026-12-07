@@ -311,7 +311,7 @@ static inline bool efa_proto_pkt_is_rxe_remote_read(struct efa_proto_pke *pkt_en
 {
 	struct efa_proto_rma_context_pkt *ctx_pkt;
 
-	if (!pkt_entry->ope || pkt_entry->ope->type != EFA_PROTO_RXE)
+	if (!pkt_entry->ope || !efa_proto_ope_is_rxe(pkt_entry->ope))
 		return false;
 
 	if (efa_proto_pkt_type_of(pkt_entry) != EFA_PROTO_RMA_CONTEXT_PKT)

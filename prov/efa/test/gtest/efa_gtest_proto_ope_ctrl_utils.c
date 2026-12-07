@@ -426,7 +426,7 @@ void efa_test_ctrl_cleanup(void)
 		ope->atomrsp_data = NULL;
 	}
 
-	if (ope->type == EFA_PROTO_TXE)
+	if (efa_proto_ope_is_txe(ope))
 		efa_proto_txe_release(ope);
 	else
 		efa_proto_rxe_release(ope);

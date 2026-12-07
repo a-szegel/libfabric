@@ -266,7 +266,7 @@ ssize_t efa_proto_proto_runtread_handle_rtm_send_completion(
 static void efa_proto_proto_runtread_set_runt_size(struct efa_proto_ep *ep,
 						 struct efa_proto_ope *txe)
 {
-	assert(txe->type == EFA_PROTO_TXE);
+	assert(efa_proto_ope_is_txe(txe));
 
 	if (txe->bytes_runt > 0)
 		return;

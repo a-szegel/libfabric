@@ -643,7 +643,7 @@ int efa_proto_pke_read(struct efa_proto_pke *pkt_entry,
 
 	/* Only an application-issued read may carry FI_MORE */
 	assert(!(ope->fi_flags & FI_MORE) ||
-	       (ope->type == EFA_PROTO_TXE &&
+	       (efa_proto_ope_is_txe(ope) &&
 		!(ope->internal_flags & EFA_PROTO_OPE_INTERNAL)));
 	flags = ope->fi_flags & FI_MORE;
 
