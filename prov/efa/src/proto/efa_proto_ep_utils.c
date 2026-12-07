@@ -374,7 +374,7 @@ void efa_proto_ep_record_tx_op_submitted(struct efa_proto_ep *ep, struct efa_pro
 	switch (efa_proto_pkt_type_of(pkt_entry)) {
 	case EFA_PROTO_RECEIPT_PKT:
 	case EFA_PROTO_EOR_PKT:
-		assert(ope->type == EFA_PROTO_RXE);
+		assert(efa_proto_ope_is_rxe(ope));
 		dlist_insert_tail(&ope->ack_list_entry, &ope->ep->ope_posted_ack_list);
 	default:
 		break;
@@ -500,7 +500,7 @@ void efa_proto_ep_record_tx_op_completed(struct efa_proto_ep *ep, struct efa_pro
 		switch(efa_proto_pkt_type_of(pkt_entry)) {
 		case EFA_PROTO_RECEIPT_PKT:
 		case EFA_PROTO_EOR_PKT:
-			assert(ope->type == EFA_PROTO_RXE);
+			assert(efa_proto_ope_is_rxe(ope));
 			dlist_remove(&ope->ack_list_entry);
 		default:
 			break;
@@ -1083,7 +1083,7 @@ int efa_proto_ep_enforce_handshake_for_txe(struct efa_proto_ep *ep, struct efa_p
 {
 	int ret;
 
-	assert(txe->type == EFA_PROTO_TXE);
+	assert(efa_proto_ope_is_txe(txe));
 	assert(!(txe->peer->flags & EFA_PROTO_PEER_HANDSHAKE_RECEIVED));
 
 	ret = efa_proto_ep_trigger_handshake(ep, txe->peer);
@@ -1291,7 +1291,7 @@ void efa_proto_ep_progress_peers_and_queues(struct efa_proto_ep *ep)
 					 ope->type, ope->op, efa_proto_ope_get_ope_id(ope),
 					 ope->bytes_sent,
 					 ope->total_len, fi_strerror(-ret));
-				if (ope->type == EFA_PROTO_TXE) {
+				if (efa_proto_ope_is_txe(ope)) {
 					int prov_errno = ret == -FI_ECANCELED ?
 						FI_EFA_ERR_PEER_ABORTED : FI_EFA_ERR_PKT_POST;
 

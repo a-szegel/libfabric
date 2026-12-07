@@ -237,11 +237,11 @@ ssize_t efa_proto_pke_init_cts(struct efa_proto_pke *pkt_entry,
 	 * message protocols sends CTS using rxe.
 	 * This check ensures appropriate tx_id and rx_id are
 	 * assigned for the respective protocols */
-	if (ope->type == EFA_PROTO_TXE){
+	if (efa_proto_ope_is_txe(ope)){
 		cts_hdr->send_id = ope->rx_id;
 		cts_hdr->recv_id = ope->tx_id;
 	} else {
-		assert(ope->type == EFA_PROTO_RXE);
+		assert(efa_proto_ope_is_rxe(ope));
 		cts_hdr->send_id = ope->tx_id;
 		cts_hdr->recv_id = ope->rx_id;
 	}
@@ -300,11 +300,11 @@ ssize_t efa_proto_pke_handle_cts_send_completion(struct efa_proto_pke *pkt_entry
 
 	if (ope->internal_flags & EFA_PROTO_OPE_PEER_ABORT_PENDING) {
 		efa_proto_rxe_release_peer_abort_if_drained(ope);
-	} else if (ope->type == EFA_PROTO_RXE) {
+	} else if (efa_proto_ope_is_rxe(ope)) {
 		if (efa_proto_rxe_cts_ready_for_release(ope))
 			efa_proto_rxe_release(ope);
 	} else {
-		assert(ope->type == EFA_PROTO_TXE);
+		assert(efa_proto_ope_is_txe(ope));
 		if (efa_proto_txe_emulated_read_ready_for_release(ope))
 			efa_proto_txe_release(ope);
 	}
@@ -335,10 +335,10 @@ int efa_proto_pke_init_ctsdata(struct efa_proto_pke *pkt_entry,
 	 * message protocols sends data using txe.
 	 * This check ensures appropriate recv_id is
 	 * assigned for the respective protocols */
-	if (ope->type == EFA_PROTO_RXE) {
+	if (efa_proto_ope_is_rxe(ope)) {
 		data_hdr->recv_id = ope->tx_id;
 	} else {
-		assert(ope->type == EFA_PROTO_TXE);
+		assert(efa_proto_ope_is_txe(ope));
 		data_hdr->recv_id = ope->rx_id;
 		if (ope->internal_flags & EFA_PROTO_TXE_DELIVERY_COMPLETE_REQUESTED)
 			pkt_entry->flags |= EFA_PROTO_PKE_DC_LONGCTS_DATA;
@@ -373,7 +373,7 @@ int efa_proto_pke_init_ctsdata(struct efa_proto_pke *pkt_entry,
 
 static void efa_proto_pke_proc_ctsdata_handle_error(struct efa_proto_ope *ope,
 						   int err, int prov_errno){
-	if (ope->type == EFA_PROTO_RXE)
+	if (efa_proto_ope_is_rxe(ope))
 		efa_proto_rxe_handle_error(ope, err, prov_errno);
 	else if (!efa_proto_txe_handle_error(ope, err, prov_errno))
 		efa_proto_txe_release_error_if_drained(ope);
@@ -424,7 +424,7 @@ void efa_proto_pke_proc_ctsdata(struct efa_proto_pke *pkt_entry,
 				 "post CTS packet failed! ope type %d, op %u, ope id %u: %s\n",
 				 ope->type, ope->op, efa_proto_ope_get_ope_id(ope),
 				 fi_strerror(-err));
-			if (ope->type == EFA_PROTO_RXE)
+			if (efa_proto_ope_is_rxe(ope))
 				efa_proto_rxe_handle_cts_post_error(ope, -err);
 			else
 				efa_proto_pke_proc_ctsdata_handle_error(ope, -err, FI_EFA_ERR_PKT_POST);
@@ -586,7 +586,7 @@ bool efa_proto_pke_drain_failed_cts_read(struct efa_proto_ope *txe)
 		return false;
 
 	rxe = data_pkt->ope;
-	if (rxe->type != EFA_PROTO_RXE || !rxe->cts_post_err)
+	if (!efa_proto_ope_is_rxe(rxe) || !rxe->cts_post_err)
 		return false;
 
 	efa_proto_pke_assert_ope_valid(data_pkt);
@@ -610,7 +610,7 @@ bool efa_proto_pke_drain_failed_cts_read(struct efa_proto_ope *txe)
 static
 void efa_proto_pke_handle_rma_read_completion(struct efa_proto_pke *context_pkt_entry)
 {
-	enum efa_proto_ope_type x_entry_type;
+	enum efa_proto_ope_side x_entry_type;
 	struct efa_proto_ope *txe;
 	struct efa_proto_ope *rxe;
 	struct efa_proto_pke *data_pkt_entry;
@@ -621,7 +621,7 @@ void efa_proto_pke_handle_rma_read_completion(struct efa_proto_pke *context_pkt_
 	assert(rma_context_pkt->type == EFA_PROTO_RMA_CONTEXT_PKT);
 	assert(rma_context_pkt->context_type == EFA_PROTO_RDMA_READ_CONTEXT);
 
-	x_entry_type = context_pkt_entry->ope->type;
+	x_entry_type = efa_proto_ope_side(context_pkt_entry->ope);
 	if (x_entry_type == EFA_PROTO_TXE) {
 		txe = context_pkt_entry->ope;
 		assert(txe->op == ofi_op_read_req);
@@ -893,7 +893,7 @@ void efa_proto_pke_handle_read_nack_recv(struct efa_proto_pke *pkt_entry)
  * @param[out] pkt_entry   packet entry whose wiredata will be filled
  * @param[in]  msg_id      per-peer msg_id of the aborted transfer (always valid)
  * @param[in]  op_id       peer-owned ope id, or EFA_PROTO_OPE_ID_INVALID
- * @param[in]  emitter_ope_type  the emitting side's enum efa_proto_ope_type
+ * @param[in]  emitter_ope_type  the emitting side's enum efa_proto_ope_side
  * @param[in]  prov_errno  the prov_errno that triggered the abort
  * @param[in]  connid      local endpoint's connection ID (qkey)
  * @return     0 on success
@@ -922,7 +922,7 @@ int efa_proto_pke_init_peer_error(struct efa_proto_pke *pkt_entry,
  * @brief Initialize a PEER_ERROR_PKT from a aborted ope (rxe or txe).
  *
  * @param[out] pkt_entry packet entry whose wiredata will be filled
- * @param[in]  ope       failing ope; ope->type is serialized as emitter_ope_type
+ * @param[in]  ope       failing ope; its side is serialized as emitter_ope_type
  * @return     0 on success
  */
 int efa_proto_pke_init_peer_error_for_ope(struct efa_proto_pke *pkt_entry,
@@ -931,7 +931,7 @@ int efa_proto_pke_init_peer_error_for_ope(struct efa_proto_pke *pkt_entry,
 	uint32_t op_id = EFA_PROTO_OPE_ID_INVALID;
 	uint32_t connid;
 
-	if (ope->type == EFA_PROTO_RXE) {
+	if (efa_proto_ope_is_rxe(ope)) {
 		/* An aborting receiver in the read based protocols carries the
 		 * peer's txe id, learned from the RTM, which the TX side needs
 		 * to resolve its txe. It is still the sentinel if no RTM ever
@@ -940,7 +940,7 @@ int efa_proto_pke_init_peer_error_for_ope(struct efa_proto_pke *pkt_entry,
 	} else {
 		/* An aborting sender never learns the receiver's rxe id, so
 		 * msg_id is the only key it can offer. */
-		assert(ope->type == EFA_PROTO_TXE);
+		assert(efa_proto_ope_is_txe(ope));
 	}
 
 	connid = efa_proto_ep_raw_addr(ope->ep)->qkey;
@@ -949,7 +949,7 @@ int efa_proto_pke_init_peer_error_for_ope(struct efa_proto_pke *pkt_entry,
 	pkt_entry->peer = ope->peer;
 	pkt_entry->handle_pke = &efa_proto_pke_handle_peer_error_send_completion;
 	return efa_proto_pke_init_peer_error(pkt_entry, ope->msg_id, op_id,
-					   ope->type,
+					   efa_proto_ope_side(ope),
 					   ope->peer_error_prov_errno, connid);
 }
 
@@ -961,7 +961,7 @@ int efa_proto_pke_init_peer_error_for_ope(struct efa_proto_pke *pkt_entry,
 ssize_t efa_proto_pke_handle_peer_error_send_completion(struct efa_proto_pke *pkt_entry)
 {
 	assert(pkt_entry->ope);
-	if (pkt_entry->ope->type == EFA_PROTO_RXE)
+	if (efa_proto_ope_is_rxe(pkt_entry->ope))
 		efa_proto_rxe_release_peer_abort_if_drained(pkt_entry->ope);
 	else
 		efa_proto_txe_progress_peer_abort_if_drained(pkt_entry->ope);
@@ -1145,7 +1145,7 @@ void efa_proto_pke_handle_peer_error_recv(struct efa_proto_pke *pkt_entry)
 	assert(pkt_entry->peer);
 
 	ope = efa_proto_rxe_map_lookup(&pkt_entry->peer->rxe_map, err_hdr->msg_id);
-	if (ope && ope->type == EFA_PROTO_RXE) {
+	if (ope && efa_proto_ope_is_rxe(ope)) {
 		efa_proto_pke_peer_error_handle_rxe(ope, err_hdr->prov_errno);
 		goto out;
 	}

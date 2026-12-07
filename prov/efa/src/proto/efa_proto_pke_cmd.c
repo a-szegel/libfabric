@@ -52,7 +52,7 @@ void efa_proto_pke_handle_data_copied(struct efa_proto_pke *pkt_entry)
 	efa_proto_tracepoint(rx_pke_proc_matched_msg_end, (size_t) pkt_entry, pkt_entry->payload_size, ope->msg_id, (size_t) ope->cq_entry.op_context, ope->total_len);
 	efa_proto_pke_release_rx(pkt_entry);
 
-	if (ope->type == EFA_PROTO_TXE && ope->state == EFA_PROTO_OPE_ERR) {
+	if (efa_proto_ope_is_txe(ope) && ope->state == EFA_PROTO_OPE_ERR) {
 		efa_proto_txe_release_error_if_drained(ope);
 		return;
 	}
@@ -71,7 +71,7 @@ void efa_proto_pke_handle_data_copied(struct efa_proto_pke *pkt_entry)
 static bool efa_proto_pke_finish_cts_post_error(struct efa_proto_pke *pkt_entry) {
 	struct efa_proto_ope *ope = pkt_entry->ope;
 
-	if (!ope || ope->type != EFA_PROTO_RXE || !ope->cts_post_err)
+	if (!ope || !efa_proto_ope_is_rxe(ope) || !ope->cts_post_err)
 		return false;
 
 	efa_proto_pke_release_tx(pkt_entry);
@@ -156,7 +156,7 @@ void efa_proto_pke_handle_tx_error(struct efa_proto_pke *pkt_entry, int prov_err
 		efa_proto_ope_get_ope_id(pkt_entry->ope),
 		efa_strerror(prov_errno), prov_errno);
 
-	switch (pkt_entry->ope->type) {
+	switch (efa_proto_ope_side(pkt_entry->ope)) {
 	case EFA_PROTO_TXE:
 		txe = pkt_entry->ope;
 		if (efa_proto_pkt_type_of(pkt_entry) == EFA_PROTO_HANDSHAKE_PKT) {
@@ -378,7 +378,7 @@ void efa_proto_pke_handle_send_completion(struct efa_proto_pke *pkt_entry)
 	if (efa_proto_pke_finish_cts_post_error(pkt_entry))
 		return;
 
-	if (pkt_entry->ope->type == EFA_PROTO_TXE &&
+	if (efa_proto_ope_is_txe(pkt_entry->ope) &&
 	    efa_proto_txe_releases_on_error(pkt_entry->ope)) {
 		struct efa_proto_ope *txe = pkt_entry->ope;
 
@@ -436,9 +436,9 @@ void efa_proto_pke_handle_rx_error(struct efa_proto_pke *pkt_entry, int prov_err
 	}
 
 	efa_proto_pke_assert_ope_valid(pkt_entry);
-	if (pkt_entry->ope->type == EFA_PROTO_TXE) {
+	if (efa_proto_ope_is_txe(pkt_entry->ope)) {
 		efa_proto_txe_handle_error(pkt_entry->ope, err, prov_errno);
-	} else if (pkt_entry->ope->type == EFA_PROTO_RXE) {
+	} else if (efa_proto_ope_is_rxe(pkt_entry->ope)) {
 		efa_proto_rxe_handle_error(pkt_entry->ope, err, prov_errno);
 	} else {
 		EFA_WARN(FI_LOG_CQ, "unknown RDM operation entry type encountered: %d\n",

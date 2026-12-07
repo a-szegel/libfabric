@@ -305,7 +305,7 @@ struct efa_proto_peer_error_hdr {
 	EFA_PROTO_BASE_HEADER();
 	uint32_t msg_id;      /* per-peer msg_id of the aborted transfer (always valid) */
 	uint32_t op_id;       /* peer-owned ope id, or EFA_PROTO_OPE_ID_INVALID */
-	uint32_t emitter_ope_type; /* enum efa_proto_ope_type of the emitting side: EFA_PROTO_TXE (1) or EFA_PROTO_RXE (2) */
+	uint32_t emitter_ope_type; /* enum efa_proto_ope_side of the emitting side: EFA_PROTO_TXE (1) or EFA_PROTO_RXE (2) */
 	uint32_t prov_errno;  /* the prov_errno that triggered the abort, for logging */
 	union {
 		uint32_t connid;  /* set when EFA_PROTO_PKT_CONNID_HDR is on */

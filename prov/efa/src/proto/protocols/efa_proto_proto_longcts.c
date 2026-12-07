@@ -86,7 +86,7 @@ void efa_proto_proto_longcts_handle_cts_recv(struct efa_proto_pke *pkt_entry)
 
 	if (ope->state == EFA_PROTO_OPE_ERR) {
 		efa_proto_pke_release_rx(pkt_entry);
-		if (ope->type == EFA_PROTO_TXE)
+		if (efa_proto_ope_is_txe(ope))
 			efa_proto_txe_release_error_if_drained(ope);
 		return;
 	}
@@ -114,7 +114,7 @@ void efa_proto_proto_longcts_handle_ctsdata_recv(struct efa_proto_pke *pkt_entry
 
 	if (!ope || ope->state == EFA_PROTO_OPE_ERR) {
 		efa_proto_pke_release_rx(pkt_entry);
-		if (ope && ope->type == EFA_PROTO_TXE)
+		if (ope && efa_proto_ope_is_txe(ope))
 			efa_proto_txe_release_error_if_drained(ope);
 		return;
 	}
