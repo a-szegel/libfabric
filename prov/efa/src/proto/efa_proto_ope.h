@@ -28,6 +28,40 @@ static_assert(EFA_PROTO_TXE == 1 && EFA_PROTO_RXE == 2,
 	      "efa_proto_ope_side values are serialized in efa_proto_peer_error_hdr");
 
 /**
+ * @brief An ope's type: whether it is a txe or an rxe, and which fields it uses
+ *
+ * A txe's type names its protocol. Protocols whose rxes use the same fields
+ * share an rxe type. Every txe type comes before every rxe type.
+ */
+enum efa_proto_ope_type {
+	/* txe types; efa_proto_ope_is_txe() relies on them coming first */
+	EFA_PROTO_TXE_EAGER_MSG = 1,	/**< eager message */
+	EFA_PROTO_TXE_ZERO_COPY_MSG,	/**< zero copy message */
+	EFA_PROTO_TXE_MEDIUM_MSG,		/**< medium message */
+	EFA_PROTO_TXE_LONGCTS_MSG,	/**< long CTS message */
+	EFA_PROTO_TXE_LONGREAD_MSG,	/**< long read message */
+	EFA_PROTO_TXE_RUNTREAD_MSG,	/**< runt read message */
+	EFA_PROTO_TXE_RMA_BEFORE_HANDSHAKE, /**< RMA waiting for the peer's handshake */
+	EFA_PROTO_TXE_EAGER_WRITE,	/**< emulated eager write */
+	EFA_PROTO_TXE_LONGCTS_WRITE,	/**< emulated long CTS write */
+	EFA_PROTO_TXE_LONGREAD_WRITE,	/**< emulated long read write */
+	EFA_PROTO_TXE_SHORT_RTR,		/**< emulated short read */
+	EFA_PROTO_TXE_LONGCTS_RTR,	/**< emulated long CTS read */
+	EFA_PROTO_TXE_DEVICE_WRITE,	/**< RDMA write */
+	EFA_PROTO_TXE_DEVICE_READ,	/**< RDMA read, local read */
+	EFA_PROTO_TXE_HANDSHAKE,		/**< HANDSHAKE packet */
+	EFA_PROTO_TXE_ATOMIC,		/**< write, fetch and compare atomic */
+
+	/* rxe types; efa_proto_ope_is_rxe() relies on them coming last */
+	EFA_PROTO_RXE_MSG,		/**< eager, medium, long CTS */
+	EFA_PROTO_RXE_MSG_READ,		/**< long read, runt read */
+	EFA_PROTO_RXE_WRITE,		/**< eager write, long CTS write */
+	EFA_PROTO_RXE_WRITE_READ,		/**< long read write */
+	EFA_PROTO_RXE_READ_RSP,		/**< short RTR, long CTS RTR responder */
+	EFA_PROTO_RXE_ATOMIC,		/**< atomic responder */
+};
+
+/**
  * @brief EFA proto operation entry (ope)'s state
  */
 enum efa_proto_ope_state {
@@ -79,7 +113,7 @@ enum efa_proto_cuda_copy_method {
  *
  */
 struct efa_proto_ope {
-	enum efa_proto_ope_side type;
+	enum efa_proto_ope_type type;
 	/**
 	 * @brief generation of this pool slot
 	 *
@@ -223,12 +257,15 @@ struct efa_proto_ope {
 	int peer_error_prov_errno;
 };
 
+static_assert(EFA_PROTO_TXE_ATOMIC + 1 == EFA_PROTO_RXE_MSG,
+	      "every txe type comes before every rxe type");
+
 /**
  * @brief Whether an ope is a txe
  */
 static inline bool efa_proto_ope_is_txe(const struct efa_proto_ope *ope)
 {
-	return ope->type == EFA_PROTO_TXE;
+	return ope->type <= EFA_PROTO_TXE_ATOMIC;
 }
 
 /**
@@ -236,7 +273,7 @@ static inline bool efa_proto_ope_is_txe(const struct efa_proto_ope *ope)
  */
 static inline bool efa_proto_ope_is_rxe(const struct efa_proto_ope *ope)
 {
-	return ope->type == EFA_PROTO_RXE;
+	return ope->type >= EFA_PROTO_RXE_MSG;
 }
 
 /**
@@ -244,7 +281,7 @@ static inline bool efa_proto_ope_is_rxe(const struct efa_proto_ope *ope)
  */
 static inline enum efa_proto_ope_side efa_proto_ope_side(const struct efa_proto_ope *ope)
 {
-	return ope->type;
+	return efa_proto_ope_is_txe(ope) ? EFA_PROTO_TXE : EFA_PROTO_RXE;
 }
 
 /* Every bit set is reserved as an ope id that is never legal, so a peer-owned
@@ -334,18 +371,20 @@ static inline uint32_t efa_proto_ope_get_ope_id(struct efa_proto_ope *ope)
 {
 	size_t index = ofi_buf_index(ope);
 
+	/* the type picks the id's side, so it must be set first */
+	assert(ope->type);
 	/* each index must fit the id field that will carry it */
 	if (efa_proto_ope_is_rxe(ope)) {
 		assert(index <= EFA_PROTO_OPE_ID_MASK);
 		return (uint32_t) index;	/* the clear tag marks it rxe */
 	}
 
-	assert(efa_proto_ope_is_txe(ope));
 	assert(index <= EFA_PROTO_TXE_ID_INDEX_MASK);
 	return EFA_PROTO_OPE_ID_TAG |
 	       ((uint32_t) ope->gen << EFA_PROTO_TXE_ID_GEN_SHIFT) |
 	       (uint32_t) index;
 }
+
 /**
  * @brief Initialize the txe fields that every TX path needs.
  *
@@ -359,14 +398,14 @@ void efa_proto_txe_construct_common(struct efa_proto_ope *txe,
 				  struct efa_proto_ep *ep,
 				  struct efa_proto_peer *peer,
 				  const struct fi_msg *msg,
-				  uint32_t op, uint64_t fi_flags,
+				  uint32_t op, uint8_t type, uint64_t fi_flags,
 				  uint32_t internal_flags);
 
 void efa_proto_txe_construct(struct efa_proto_ope *txe,
 			   struct efa_proto_ep *ep,
 		      	   struct efa_proto_peer *peer,
 			   const struct fi_msg *msg,
-			   uint32_t op, uint64_t fi_flags,
+			   uint32_t op, uint8_t type, uint64_t fi_flags,
 			   uint32_t internal_flags);
 
 void efa_proto_txe_release(struct efa_proto_ope *txe);

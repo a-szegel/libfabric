@@ -86,6 +86,8 @@ static void efa_proto_rma_txe_init(struct efa_proto_ep *ep,
 	txe->fi_flags = efa_proto_msg_get_tx_flags(ep, fi_flags);
 	txe->proto = NULL;
 	txe->req_pkt_type = 0;
+	/* the type until the protocol is chosen */
+	txe->type = EFA_PROTO_TXE_RMA_BEFORE_HANDSHAKE;
 	txe->rma_iov_count = msg_rma->rma_iov_count;
 	memcpy(txe->rma_iov, msg_rma->rma_iov,
 	       sizeof(struct fi_rma_iov) * msg_rma->rma_iov_count);
@@ -103,8 +105,8 @@ static void efa_proto_rma_txe_fill(struct efa_proto_ope *txe,
 				 uint32_t op, uint64_t fi_flags,
 				 uint32_t internal_flags)
 {
-	efa_proto_txe_construct_common(txe, ep, peer, msg, op, fi_flags,
-				     internal_flags);
+	efa_proto_txe_construct_common(txe, ep, peer, msg, op, txe->type,
+				     fi_flags, internal_flags);
 	/* efa_proto_txe_construct_common() clears the remote iov count */
 	txe->rma_iov_count = msg_rma->rma_iov_count;
 }
@@ -127,7 +129,10 @@ efa_proto_rma_alloc_txe(struct efa_proto_ep *efa_proto_ep,
 	}
 
 	efa_proto_rma_msg(msg_rma, &msg);
-	efa_proto_txe_construct(txe, efa_proto_ep, peer, &msg, op, fi_flags, internal_flags);
+	/* only a local read, which always uses the device, allocates its txe here */
+	assert(!peer && op == ofi_op_read_req);
+	efa_proto_txe_construct(txe, efa_proto_ep, peer, &msg, op,
+			      EFA_PROTO_TXE_DEVICE_READ, fi_flags, internal_flags);
 
 	assert(msg_rma->rma_iov_count > 0);
 	assert(msg_rma->rma_iov);
@@ -207,9 +212,9 @@ static bool efa_proto_rma_needs_handshake(struct efa_proto_ep *ep,
 }
 
 /**
- * @brief Choose an RMA read's protocol: an emulated read sets txe->proto, a
- * device read leaves it NULL. Call only when efa_proto_rma_needs_handshake()
- * is false.
+ * @brief Choose an RMA read's protocol and give the txe its type: an emulated
+ * read also sets txe->proto, a device read leaves it NULL. Call only when
+ * efa_proto_rma_needs_handshake() is false.
  */
 ssize_t efa_proto_rma_choose_read_protocol(struct efa_proto_ep *ep,
 					 struct efa_proto_ope *txe)
@@ -229,6 +234,7 @@ ssize_t efa_proto_rma_choose_read_protocol(struct efa_proto_ep *ep,
 		/* RDMA read interoperability check also checks domain.use_device_rdma,
 		 * so we do not check it here
 		 */
+		txe->type = EFA_PROTO_TXE_DEVICE_READ;
 		return 0;
 	} else if (efa_mr_is_neuron(txe->desc[0])) {
 		EFA_WARN(FI_LOG_EP_CTRL, "rdma read is required to post read for AWS trainium memory\n");
@@ -556,9 +562,9 @@ ssize_t efa_proto_rma_post_write_proto(struct efa_proto_ep *ep,
 }
 
 /**
- * @brief Choose an RMA write's protocol: an emulated write sets txe->proto, a
- * device write leaves it NULL. Call only when efa_proto_rma_needs_handshake()
- * is false.
+ * @brief Choose an RMA write's protocol and give the txe its type: an emulated
+ * write also sets txe->proto, a device write leaves it NULL. Call only when
+ * efa_proto_rma_needs_handshake() is false.
  */
 ssize_t efa_proto_rma_choose_write_protocol(struct efa_proto_ep *ep,
 					  struct efa_proto_ope *txe)
@@ -573,8 +579,10 @@ ssize_t efa_proto_rma_choose_write_protocol(struct efa_proto_ep *ep,
 
 	use_p2p = err;
 
-	if (efa_proto_rma_should_write_using_rdma(ep, txe, txe->peer, use_p2p))
+	if (efa_proto_rma_should_write_using_rdma(ep, txe, txe->peer, use_p2p)) {
+		txe->type = EFA_PROTO_TXE_DEVICE_WRITE;
 		return 0;
+	}
 
 	/* Use a registered write protocol if one applies. */
 	efa_proto_proto_select_emulated_write_protocol(ep, txe->peer, txe,

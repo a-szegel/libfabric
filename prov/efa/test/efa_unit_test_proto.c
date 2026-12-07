@@ -1333,7 +1333,8 @@ void test_efa_proto_ope_internal_atomic_response_predicate(void **state){
 
 	(void) state;
 	for (i = 0; i < ARRAY_SIZE(cases); i++) {
-		ope.type = cases[i].side;
+		ope.type = cases[i].side == EFA_PROTO_RXE ? EFA_PROTO_RXE_ATOMIC :
+							EFA_PROTO_TXE_ATOMIC;
 		ope.internal_flags =
 			cases[i].internal ? EFA_PROTO_OPE_INTERNAL : 0;
 		ope.op = cases[i].op;

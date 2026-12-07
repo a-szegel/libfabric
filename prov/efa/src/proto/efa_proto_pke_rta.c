@@ -96,7 +96,8 @@ struct efa_proto_ope *efa_proto_pke_alloc_rta_rxe(struct efa_proto_pke *pkt_entr
 	struct efa_proto_ope *rxe;
 	struct efa_proto_rta_hdr *rta_hdr;
 
-	rxe = efa_proto_ep_alloc_rxe(pkt_entry->ep, pkt_entry->peer, op);
+	rxe = efa_proto_ep_alloc_rxe(pkt_entry->ep, pkt_entry->peer, op,
+				   EFA_PROTO_RXE_ATOMIC);
 	if (OFI_UNLIKELY(!rxe)) {
 		EFA_PROTO_GET_PKE_PEER_ADDR_STR(pkt_entry, peer_addr_str);
 		EFA_WARN(FI_LOG_CQ,

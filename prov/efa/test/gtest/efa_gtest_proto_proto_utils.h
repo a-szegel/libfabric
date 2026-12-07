@@ -469,12 +469,15 @@ struct efa_test_proto_rma_handshake_result {
 	ssize_t ret;
 	size_t queued_cnt_before;
 	int queued_before;
+	int type_waits;
 	int proto_null_before;
 	size_t queued_cnt_after;
 	int queued_list_empty_after;
 	int proto_chosen;
 	int req_pkt_type;
 	int expected_req_pkt_type;
+	int type_after;
+	int expected_type;
 };
 
 /**
