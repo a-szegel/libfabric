@@ -447,7 +447,7 @@ static struct efa_proto_ope *efa_test_find_local_read_txe(struct efa_proto_ep *e
 
 	dlist_foreach(&ep->base_ep.ope_list, item) {
 		ope = container_of(item, struct efa_proto_ope, ep_entry);
-		if (ope->type == EFA_PROTO_TXE &&
+		if (efa_proto_ope_is_txe(ope) &&
 		    ope->local_read_pkt_entry == pke)
 			return ope;
 	}
@@ -465,7 +465,7 @@ int efa_test_ope_list_rxe_count(struct fid_ep *ep)
 
 	dlist_foreach(&efa_proto_ep->base_ep.ope_list, item) {
 		ope = container_of(item, struct efa_proto_ope, ep_entry);
-		if (ope->type == EFA_PROTO_RXE)
+		if (efa_proto_ope_is_rxe(ope))
 			count++;
 	}
 

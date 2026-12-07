@@ -1304,7 +1304,7 @@ static void test_proto_atomic_assert_atomrsp(struct efa_unit_test_atomic_ctx *ct
 
 void test_efa_proto_ope_internal_atomic_response_predicate(void **state){
 	static const struct {
-		enum efa_proto_ope_type type;
+		enum efa_proto_ope_side side;
 		bool internal;
 		uint32_t op;
 		int pkt_type;
@@ -1333,7 +1333,7 @@ void test_efa_proto_ope_internal_atomic_response_predicate(void **state){
 
 	(void) state;
 	for (i = 0; i < ARRAY_SIZE(cases); i++) {
-		ope.type = cases[i].type;
+		ope.type = cases[i].side;
 		ope.internal_flags =
 			cases[i].internal ? EFA_PROTO_OPE_INTERNAL : 0;
 		ope.op = cases[i].op;

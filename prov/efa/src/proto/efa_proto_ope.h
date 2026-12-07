@@ -13,9 +13,9 @@
 struct efa_proto_atomic_proto;
 
 /**
- * @brief EFA proto operation entry (ope) type
+ * @brief Whether an ope is the TX or the RX side of a transfer
  */
-enum efa_proto_ope_type {
+enum efa_proto_ope_side {
 	EFA_PROTO_TXE = 1, /**< this ope is for an TX operation */
 	EFA_PROTO_RXE,     /**< this ope is for an RX operation */
 };
@@ -25,7 +25,7 @@ enum efa_proto_ope_type {
  * (emitter_ope_type), so they are wire format and may never change.
  */
 static_assert(EFA_PROTO_TXE == 1 && EFA_PROTO_RXE == 2,
-	      "efa_proto_ope_type values are serialized in efa_proto_peer_error_hdr");
+	      "efa_proto_ope_side values are serialized in efa_proto_peer_error_hdr");
 
 /**
  * @brief EFA proto operation entry (ope)'s state
@@ -79,7 +79,7 @@ enum efa_proto_cuda_copy_method {
  *
  */
 struct efa_proto_ope {
-	enum efa_proto_ope_type type;
+	enum efa_proto_ope_side type;
 	/**
 	 * @brief generation of this pool slot
 	 *
@@ -223,6 +223,30 @@ struct efa_proto_ope {
 	int peer_error_prov_errno;
 };
 
+/**
+ * @brief Whether an ope is a txe
+ */
+static inline bool efa_proto_ope_is_txe(const struct efa_proto_ope *ope)
+{
+	return ope->type == EFA_PROTO_TXE;
+}
+
+/**
+ * @brief Whether an ope is an rxe
+ */
+static inline bool efa_proto_ope_is_rxe(const struct efa_proto_ope *ope)
+{
+	return ope->type == EFA_PROTO_RXE;
+}
+
+/**
+ * @brief Which side of a transfer an ope is on
+ */
+static inline enum efa_proto_ope_side efa_proto_ope_side(const struct efa_proto_ope *ope)
+{
+	return ope->type;
+}
+
 /* Every bit set is reserved as an ope id that is never legal, so a peer-owned
  * id that has not been learned yet cannot be mistaken for a pool index. */
 #define EFA_PROTO_OPE_ID_INVALID		UINT32_MAX
@@ -311,12 +335,12 @@ static inline uint32_t efa_proto_ope_get_ope_id(struct efa_proto_ope *ope)
 	size_t index = ofi_buf_index(ope);
 
 	/* each index must fit the id field that will carry it */
-	if (ope->type == EFA_PROTO_RXE) {
+	if (efa_proto_ope_is_rxe(ope)) {
 		assert(index <= EFA_PROTO_OPE_ID_MASK);
 		return (uint32_t) index;	/* the clear tag marks it rxe */
 	}
 
-	assert(ope->type == EFA_PROTO_TXE);
+	assert(efa_proto_ope_is_txe(ope));
 	assert(index <= EFA_PROTO_TXE_ID_INDEX_MASK);
 	return EFA_PROTO_OPE_ID_TAG |
 	       ((uint32_t) ope->gen << EFA_PROTO_TXE_ID_GEN_SHIFT) |
