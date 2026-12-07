@@ -1002,11 +1002,13 @@ TEST_P(EfaProtoProtoRmaChoiceTest, rma_chooses_protocol_after_handshake)
 	ASSERT_EQ(res.ret, 0);
 	ASSERT_TRUE(res.queued_before);
 	EXPECT_EQ(res.queued_cnt_before, 1u);
+	EXPECT_TRUE(res.type_waits);
 	EXPECT_TRUE(res.proto_null_before);
 
 	EXPECT_EQ(res.queued_cnt_after, 0u);
 	EXPECT_TRUE(res.queued_list_empty_after);
 	EXPECT_TRUE(res.proto_chosen);
+	EXPECT_EQ(res.type_after, res.expected_type);
 	EXPECT_EQ(res.req_pkt_type, res.expected_req_pkt_type);
 }
 

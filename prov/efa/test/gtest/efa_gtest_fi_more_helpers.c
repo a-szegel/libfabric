@@ -401,7 +401,7 @@ uint64_t efa_test_proto_srx_update_rxe_flags(struct fid_ep *ep_fid,
 
 	peer = efa_proto_ep_get_peer_explicit(ep, peer_addr);
 	assert(peer);
-	rxe = efa_proto_ep_alloc_rxe(ep, peer, ofi_op_msg);
+	rxe = efa_proto_ep_alloc_rxe(ep, peer, ofi_op_msg, EFA_PROTO_RXE_MSG_READ);
 	assert(rxe);
 
 	peer_rxe.flags = flags;

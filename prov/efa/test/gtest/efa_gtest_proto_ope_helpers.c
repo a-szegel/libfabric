@@ -41,7 +41,7 @@ int efa_test_drive_rxe_unexp_handle_error(struct fid_ep *ep, void *op_context,
 	if (!peer)
 		return -FI_EINVAL;
 
-	rxe = efa_proto_ep_alloc_rxe(efa_proto_ep, peer, ofi_op_tagged);
+	rxe = efa_proto_ep_alloc_rxe(efa_proto_ep, peer, ofi_op_tagged, EFA_PROTO_RXE_MSG_READ);
 	if (!rxe)
 		return -FI_ENOMEM;
 
@@ -249,6 +249,8 @@ int efa_test_queue_ope_with_flag(struct fid_ep *ep_fid, struct fid_av *av_fid,
 	struct efa_proto_pke *pkt_entry;
 	struct fi_msg msg = {0};
 	struct iovec iov;
+	enum efa_proto_ope_type type;
+	uint32_t op;
 	int ret;
 
 	memset(qop, 0, sizeof(*qop));
@@ -274,10 +276,26 @@ int efa_test_queue_ope_with_flag(struct fid_ep *ep_fid, struct fid_av *av_fid,
 	msg.iov_count = 1;
 	msg.addr = peer_addr;
 
+	switch (flag_kind) {
+	case EFA_TEST_QUEUED_FLAG_CTRL:
+		/* a txe that sends a CTS is the receiver of an emulated read */
+		op = ofi_op_read_req;
+		type = EFA_PROTO_TXE_LONGCTS_RTR;
+		break;
+	case EFA_TEST_QUEUED_FLAG_READ:
+		op = ofi_op_read_req;
+		type = EFA_PROTO_TXE_DEVICE_READ;
+		break;
+	default:
+		op = ofi_op_msg;
+		type = EFA_PROTO_TXE_LONGCTS_MSG;
+		break;
+	}
+
 	qop->txe = ofi_buf_alloc(ep->base_ep.txe_pool);
 	if (!qop->txe)
 		return -FI_ENOMEM;
-	efa_proto_txe_construct(qop->txe, ep, qop->peer, &msg, ofi_op_msg, 0, 0);
+	efa_proto_txe_construct(qop->txe, ep, qop->peer, &msg, op, type, 0, 0);
 
 	switch (flag_kind) {
 	case EFA_TEST_QUEUED_FLAG_RNR:
@@ -407,7 +425,7 @@ static int efa_test_alloc_matched_rxe(struct efa_proto_ep *ep, struct fid_av *av
 		return ret ? ret : -FI_EINVAL;
 	}
 
-	rxe = efa_proto_ep_alloc_rxe(ep, peer, ofi_op_msg);
+	rxe = efa_proto_ep_alloc_rxe(ep, peer, ofi_op_msg, EFA_PROTO_RXE_MSG_READ);
 	if (!rxe) {
 		ofi_genlock_unlock(srx_ctx->lock);
 		return -FI_ENOMEM;
@@ -680,7 +698,7 @@ int efa_test_post_read_missing_later_desc_posts_nothing(
 	if (ret)
 		goto out;
 
-	rxe = efa_proto_ep_alloc_rxe(ep, NULL, ofi_op_msg);
+	rxe = efa_proto_ep_alloc_rxe(ep, NULL, ofi_op_msg, EFA_PROTO_RXE_MSG_READ);
 	if (!rxe) {
 		ret = -FI_ENOMEM;
 		goto out;

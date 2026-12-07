@@ -557,11 +557,29 @@ int efa_test_rtm_pkt_type(enum efa_test_rtm_variant variant)
 	return -1;
 }
 
+/* the type of the txe that sends a message of this RTM family */
+static enum efa_proto_ope_type efa_test_rtm_txe_type(enum efa_test_rtm_family family)
+{
+	switch (family) {
+	case EFA_TEST_RTM_FAM_EAGER:
+		return EFA_PROTO_TXE_EAGER_MSG;
+	case EFA_TEST_RTM_FAM_MEDIUM:
+		return EFA_PROTO_TXE_MEDIUM_MSG;
+	case EFA_TEST_RTM_FAM_LONGCTS:
+		return EFA_PROTO_TXE_LONGCTS_MSG;
+	case EFA_TEST_RTM_FAM_LONGREAD:
+		return EFA_PROTO_TXE_LONGREAD_MSG;
+	default:
+		return EFA_PROTO_TXE_RUNTREAD_MSG;
+	}
+}
+
 // Construct a txe populated with sentinels
 static struct efa_proto_ope *efa_test_rtm_alloc_txe(struct efa_proto_ep *ep,
 						  struct fid_av *av,
-						  uint32_t op, size_t len,
-						  void *buf)
+						  uint32_t op,
+						  enum efa_proto_ope_type type,
+						  size_t len, void *buf)
 {
 	fi_addr_t peer_addr;
 	struct efa_proto_peer *peer;
@@ -583,7 +601,7 @@ static struct efa_proto_ope *efa_test_rtm_alloc_txe(struct efa_proto_ep *ep,
 	txe = ofi_buf_alloc(ep->base_ep.txe_pool);
 	if (!txe)
 		return NULL;
-	efa_proto_txe_construct(txe, ep, peer, &msg, op, 0, 0);
+	efa_proto_txe_construct(txe, ep, peer, &msg, op, type, 0, 0);
 
 	txe->msg_id = EFA_TEST_RTM_MSG_ID;
 	txe->tx_id = EFA_TEST_RTM_SEND_ID;
@@ -833,7 +851,9 @@ void efa_test_rtm_init_build(struct fid_ep *ep, struct fid_av *av,
 
 	memset(out, 0, sizeof(*out));
 
-	txe = efa_test_rtm_alloc_txe(efa_proto_ep, av, op, total_len, buf);
+	txe = efa_test_rtm_alloc_txe(efa_proto_ep, av, op,
+				     efa_test_rtm_txe_type(family), total_len,
+				     buf);
 	if (!txe) {
 		out->ret = -FI_ENOMEM;
 		return;
@@ -992,6 +1012,7 @@ void efa_test_rtm_sent_build(struct fid_ep *ep, struct fid_av *av,
 	memset(out, 0, sizeof(*out));
 
 	txe = efa_test_rtm_alloc_txe(efa_proto_ep, av, fi_op,
+				     efa_test_rtm_txe_type(family),
 				     EFA_TEST_RTM_LONG_LEN, buf);
 	if (!txe)
 		return;
@@ -1156,8 +1177,8 @@ void efa_test_selects_copy_method(struct fid_ep *ep, struct fid_av *av,
 		mr.hmem_data = (void *) (uintptr_t) EFA_TEST_COPY_HMEM_HANDLE;
 	}
 
-	txe = efa_test_rtm_alloc_txe(efa_proto_ep, av, ofi_op_msg, total_len,
-				     buf);
+	txe = efa_test_rtm_alloc_txe(efa_proto_ep, av, ofi_op_msg,
+				     EFA_PROTO_TXE_LONGCTS_MSG, total_len, buf);
 	if (!txe) {
 		out->ret = -FI_ENOMEM;
 		return;
@@ -1243,7 +1264,8 @@ void efa_test_copy_two_iovs(struct fid_ep *ep, struct fid_av *av,
 		out->ret = -FI_ENOMEM;
 		return;
 	}
-	efa_proto_txe_construct(txe, efa_proto_ep, peer, &msg, ofi_op_msg, 0, 0);
+	efa_proto_txe_construct(txe, efa_proto_ep, peer, &msg, ofi_op_msg,
+			      EFA_PROTO_TXE_LONGCTS_MSG, 0, 0);
 	txe->desc[0] = (iovs == EFA_TEST_COPY_IOVS_HOST_THEN_CUDA) ? NULL : &mr0;
 	txe->desc[1] = (iovs == EFA_TEST_COPY_IOVS_ONE_GDRCOPY_MR) ? &mr0 : &mr1;
 
@@ -1305,7 +1327,7 @@ int efa_test_flushes_when_queue_full(struct fid_ep *ep, size_t num_pkts,
 	mr.efa_mr.iface = FI_HMEM_ROCR;
 	mr.device = EFA_TEST_COPY_HMEM_DEVICE;
 
-	rxe = efa_proto_ep_alloc_rxe(efa_proto_ep, NULL, ofi_op_msg);
+	rxe = efa_proto_ep_alloc_rxe(efa_proto_ep, NULL, ofi_op_msg, EFA_PROTO_RXE_MSG_READ);
 	if (!rxe)
 		return -FI_ENOMEM;
 	rxe->iov_count = 1;

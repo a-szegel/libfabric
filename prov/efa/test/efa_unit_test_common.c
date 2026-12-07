@@ -436,8 +436,24 @@ void efa_unit_test_construct_handshake_pkt_for_receive(struct efa_proto_pke *pkt
 	}
 }
 
+/* the type a test txe of this op is constructed with */
+static enum efa_proto_ope_type efa_test_txe_type_of_op(uint32_t op)
+{
+	switch (op) {
+	case ofi_op_msg:
+	case ofi_op_tagged:
+		return EFA_PROTO_TXE_LONGCTS_MSG;
+	case ofi_op_write:
+	case ofi_op_read_req:
+		return EFA_PROTO_TXE_RMA_BEFORE_HANDSHAKE;
+	default:
+		return EFA_PROTO_TXE_ATOMIC;
+	}
+}
 
-struct efa_proto_ope *efa_unit_test_alloc_txe(struct efa_resource *resource, uint32_t op)
+struct efa_proto_ope *efa_unit_test_alloc_txe_of_type(struct efa_resource *resource,
+						 uint32_t op,
+						 enum efa_proto_ope_type type)
 {
 	fi_addr_t peer_addr = 0;
 	struct efa_ep_addr raw_addr = {0};
@@ -462,8 +478,14 @@ struct efa_proto_ope *efa_unit_test_alloc_txe(struct efa_resource *resource, uin
 	if (!txe)
 		return NULL;
 
-	efa_proto_txe_construct(txe, efa_proto_ep, peer, &msg, op, 0, 0);
+	efa_proto_txe_construct(txe, efa_proto_ep, peer, &msg, op, type, 0, 0);
 	return txe;
+}
+
+struct efa_proto_ope *efa_unit_test_alloc_txe(struct efa_resource *resource, uint32_t op)
+{
+	return efa_unit_test_alloc_txe_of_type(resource, op,
+					       efa_test_txe_type_of_op(op));
 }
 
 struct efa_proto_ope *efa_unit_test_alloc_rxe(struct efa_resource *resource, uint32_t op)
@@ -485,7 +507,7 @@ struct efa_proto_ope *efa_unit_test_alloc_rxe(struct efa_resource *resource, uin
 	struct efa_proto_peer *peer = efa_proto_ep_get_peer_explicit(efa_proto_ep, 0);
 
 	/* TODO - peer struct might need more info */
-	return efa_proto_ep_alloc_rxe(efa_proto_ep, peer, op);
+	return efa_proto_ep_alloc_rxe(efa_proto_ep, peer, op, efa_test_rxe_type_of_op(op));
 }
 
 

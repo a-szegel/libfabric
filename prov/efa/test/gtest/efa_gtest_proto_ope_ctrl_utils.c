@@ -19,6 +19,22 @@
 #include "proto/protocols/efa_proto_proto_longcts_write.h"
 #include "ofi_util.h"
 
+/* the type an rxe of this op is allocated with in a test */
+static inline uint8_t efa_test_rxe_type_of_op(uint32_t op)
+{
+	switch (op) {
+	case ofi_op_msg:
+	case ofi_op_tagged:
+		return EFA_PROTO_RXE_MSG_READ;
+	case ofi_op_write:
+		return EFA_PROTO_RXE_WRITE_READ;
+	case ofi_op_read_rsp:
+		return EFA_PROTO_RXE_READ_RSP;
+	default:
+		return EFA_PROTO_RXE_ATOMIC;
+	}
+}
+
 #define EFA_TEST_CTRL_SOURCE_LEN 64
 #define EFA_TEST_CTRL_PROV_ERRNO 42
 /* Must exceed one MTU so the READRSP remainder case can overflow a packet. */
@@ -123,11 +139,17 @@ static int efa_test_ctrl_build_ope(int which, struct efa_test_ctrl_result *out)
 		ope = ofi_buf_alloc(ep->base_ep.txe_pool);
 		if (!ope)
 			return -FI_ENOMEM;
-		efa_proto_txe_construct(ope, ep, g_ctrl.peer, &msg, ofi_op_msg, 0,
-				      0);
+		/* a txe that sends a CTS is the receiver of an emulated read */
+		efa_proto_txe_construct(ope, ep, g_ctrl.peer, &msg, ofi_op_msg,
+				      which == EFA_TEST_CTRL_CTS_TXE ?
+					      EFA_PROTO_TXE_LONGCTS_RTR :
+					      EFA_PROTO_TXE_LONGCTS_MSG,
+				      0, 0);
 	} else {
-		ope = efa_proto_ep_alloc_rxe(ep, g_ctrl.peer,
-					   efa_test_ctrl_op_for(which));
+		uint32_t op = efa_test_ctrl_op_for(which);
+
+		ope = efa_proto_ep_alloc_rxe(ep, g_ctrl.peer, op,
+					   efa_test_rxe_type_of_op(op));
 		if (!ope)
 			return -FI_ENOMEM;
 	}
@@ -524,7 +546,7 @@ int efa_test_ctrl_setup_longcts_continuation(struct fid_ep *ep,
 	if (ret)
 		return ret;
 
-	rxe = efa_proto_ep_alloc_rxe(g_ctrl.ep, g_ctrl.peer, ofi_op_read_rsp);
+	rxe = efa_proto_ep_alloc_rxe(g_ctrl.ep, g_ctrl.peer, ofi_op_read_rsp, EFA_PROTO_RXE_READ_RSP);
 	if (!rxe)
 		return -FI_ENOMEM;
 	g_ctrl.ope = rxe;
@@ -616,11 +638,11 @@ int efa_test_ctrl_setup_longcts_write_continuation(
 	msg.msg_iov = &iov;
 	msg.iov_count = 1;
 	efa_proto_txe_construct(txe, g_ctrl.ep, g_ctrl.peer, &msg, ofi_op_write,
-			      0, 0);
+			      EFA_PROTO_TXE_RMA_BEFORE_HANDSHAKE, 0, 0);
 	g_ctrl.ope = txe;
 
 	efa_test_ctrl_set_source(txe, len);
-	txe->proto = &efa_proto_proto_longcts_write;
+	efa_proto_txe_set_proto(txe, &efa_proto_proto_longcts_write);
 
 	/*
 	 * Mid-transfer: the first half was already sent, and the peer's CTS

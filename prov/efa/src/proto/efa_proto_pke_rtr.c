@@ -61,7 +61,8 @@ struct efa_proto_ope *efa_proto_pke_alloc_rtr_rxe(struct efa_proto_pke *pkt_entr
 	struct efa_proto_ope *rxe;
 	struct efa_proto_rtr_hdr *rtr_hdr;
 
-	rxe = efa_proto_ep_alloc_rxe(ep, pkt_entry->peer, ofi_op_read_rsp);
+	rxe = efa_proto_ep_alloc_rxe(ep, pkt_entry->peer, ofi_op_read_rsp,
+				   EFA_PROTO_RXE_READ_RSP);
 	if (OFI_UNLIKELY(!rxe))
 		return NULL;
 

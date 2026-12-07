@@ -464,8 +464,8 @@ void efa_proto_proto_txe_fill(struct efa_proto_ope *txe, struct efa_proto_ep *ep
 			    uint32_t internal_flags, struct efa_proto_proto *proto)
 {
 	/* efa_proto_proto_txe_init_buffers() already filled the buffers */
-	efa_proto_txe_construct_common(txe, ep, peer, msg, op, flags,
-				     internal_flags);
+	efa_proto_txe_construct_common(txe, ep, peer, msg, op, proto->txe_type,
+				     flags, internal_flags);
 
 	if (op == ofi_op_tagged) {
 		txe->cq_entry.tag = tag;
@@ -515,7 +515,7 @@ void efa_proto_proto_select_emulated_write_protocol(struct efa_proto_ep *ep,
 						     header_flags, iface,
 						     use_p2p)) {
 			*proto = selected_proto;
-			txe->proto = selected_proto;
+			efa_proto_txe_set_proto(txe, selected_proto);
 			txe->req_pkt_type = req_pkt_type;
 			EFA_DBG(FI_LOG_EP_DATA,
 				"Selected the %s protocol for a %" PRIu64 " byte write\n",
@@ -561,7 +561,7 @@ void efa_proto_proto_select_emulated_read_protocol(struct efa_proto_ep *ep,
 						     header_flags, iface,
 						     false /* use_p2p */)) {
 			*proto = selected_proto;
-			txe->proto = selected_proto;
+			efa_proto_txe_set_proto(txe, selected_proto);
 			txe->req_pkt_type = req_pkt_type;
 			EFA_DBG(FI_LOG_EP_DATA,
 				"Selected the %s protocol for a %" PRIu64 " byte read\n",

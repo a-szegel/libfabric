@@ -23,11 +23,12 @@ void efa_proto_txe_construct_common(struct efa_proto_ope *txe,
 				  struct efa_proto_ep *ep,
 				  struct efa_proto_peer *peer,
 				  const struct fi_msg *msg,
-				  uint32_t op, uint64_t fi_flags,
+				  uint32_t op, enum efa_proto_ope_type type,
+				  uint64_t fi_flags,
 				  uint32_t internal_flags)
 {
 	txe->ep = ep;
-	txe->type = EFA_PROTO_TXE;
+	txe->type = type;
 	txe->op = op;
 	txe->tx_id = efa_proto_ope_get_ope_id(txe);
 	/* the receiver's id is only learned from its first CTS */
@@ -100,11 +101,12 @@ void efa_proto_txe_construct(struct efa_proto_ope *txe,
 			   struct efa_proto_ep *ep,
 			   struct efa_proto_peer *peer,
 			   const struct fi_msg *msg,
-			   uint32_t op, uint64_t fi_flags,
+			   uint32_t op, enum efa_proto_ope_type type,
+			   uint64_t fi_flags,
 			   uint32_t internal_flags)
 {
 	efa_proto_proto_txe_init_buffers(ep, msg, txe);
-	efa_proto_txe_construct_common(txe, ep, peer, msg, op, fi_flags,
+	efa_proto_txe_construct_common(txe, ep, peer, msg, op, type, fi_flags,
 				     internal_flags);
 
 	txe->req_pkt_type = 0;
@@ -260,7 +262,8 @@ efa_proto_txe_switch_protocol(struct efa_proto_ope *txe,
 	msg.context = old.cq_entry.op_context;
 	msg.data = old.cq_entry.data;
 	efa_proto_txe_construct_common(new_txe, ep, old.peer, &msg, old.op,
-				     old.fi_flags, old.internal_flags);
+				     proto->txe_type, old.fi_flags,
+				     old.internal_flags);
 
 	new_txe->fi_flags = old.fi_flags;
 	new_txe->tag = old.tag;
@@ -338,6 +341,19 @@ void efa_proto_txe_continue_after_read_nack(struct efa_proto_ope *txe)
 		if (!efa_proto_txe_handle_error(txe, -err, FI_EFA_ERR_PKT_POST))
 			efa_proto_txe_release_error_if_drained(txe);
 	}
+}
+
+/**
+ * @brief The type of the rxe that receives an RTM's message
+ */
+enum efa_proto_ope_type efa_proto_pke_rtm_rxe_type(struct efa_proto_pke *pkt_entry)
+{
+	int pkt_type = efa_proto_pkt_type_of(pkt_entry);
+
+	return (efa_proto_pkt_type_is_runtread(pkt_type) ||
+		pkt_type == EFA_PROTO_LONGREAD_MSGRTM_PKT ||
+		pkt_type == EFA_PROTO_LONGREAD_TAGRTM_PKT) ?
+		       EFA_PROTO_RXE_MSG_READ : EFA_PROTO_RXE_MSG;
 }
 
 /**
@@ -1779,6 +1795,8 @@ int efa_proto_ope_prepare_to_post_read(struct efa_proto_ope *ope)
 	total_iov_len = ofi_total_iov_len(ope->iov, ope->iov_count);
 	total_rma_iov_len = ofi_total_rma_iov_len(ope->rma_iov, ope->rma_iov_count);
 
+	assert(efa_proto_ope_is_rxe(ope) || ope->type == EFA_PROTO_TXE_DEVICE_READ);
+
 	if (efa_proto_ope_is_txe(ope))
 		ope->bytes_read_offset = 0;
 	else
@@ -1856,8 +1874,8 @@ ssize_t efa_proto_txe_prepare_local_read_pkt_entry(struct efa_proto_ope *txe)
  * @brief prepare an ope such that it is ready to post write request(s)
  *
  * An ope will post write request(s) after a user directly initiated a
- * write request (by calling fi_writexxx() API).  The ope->type will be
- * EFA_PROTO_TXE
+ * write request (by calling fi_writexxx() API).  The ope will be a
+ * txe
  *
  * @param[in,out]	ep		endpoint
  * @param[in,out]	ope	information the operation needs to post a write
@@ -1866,7 +1884,7 @@ void efa_proto_ope_prepare_to_post_write(struct efa_proto_ope *ope)
 {
 	size_t local_iov_len;
 
-	assert(efa_proto_ope_is_txe(ope));
+	assert(ope->type == EFA_PROTO_TXE_DEVICE_WRITE);
 
 	local_iov_len = ofi_total_iov_len(ope->iov, ope->iov_count);
 #ifndef NDEBUG
