@@ -537,9 +537,19 @@ EFA_ASSERT_FIELD_MAX_CACHELINES(struct efa_proto_txe_longcts_rtr, receiver, 2);
 /** @brief txe of an RDMA write (EFA_PROTO_TXE_DEVICE_WRITE) */
 struct efa_proto_txe_device_write {
 	struct efa_proto_ope base;
+	/* --- cacheline 5 boundary (320 bytes) --- */
 	struct efa_proto_ope_rma rma;
+	/* --- cacheline 6 boundary (384 bytes) was 40 bytes ago --- */
 	struct efa_proto_ope_write write;
 };
+
+#if !ENABLE_DEBUG
+EFA_ASSERT_FIELD_STARTS_CACHELINE(struct efa_proto_txe_device_write, base);
+EFA_ASSERT_FIELD_MAX_CACHELINES(struct efa_proto_txe_device_write, base, 5);
+EFA_ASSERT_FIELD_STARTS_CACHELINE(struct efa_proto_txe_device_write, rma);
+EFA_ASSERT_FIELD_MAX_CACHELINES(struct efa_proto_txe_device_write, rma, 2);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_txe_device_write, write, 6);
+#endif
 
 /** @brief txe of an RDMA read or a local read (EFA_PROTO_TXE_DEVICE_READ) */
 struct efa_proto_txe_device_read {
