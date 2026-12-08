@@ -116,7 +116,7 @@ int efa_test_mr_abort_setup(struct fid_ep *ep, struct fid_av *av, int req_pkt,
 		return -FI_ENOMEM;
 	msg.addr = peer_addr;
 	efa_proto_txe_construct(txe, g_mr_abort.ep, g_mr_abort.peer, &msg,
-			      ofi_op_tagged, 0, 0);
+			      ofi_op_tagged, EFA_PROTO_TXE_LONGCTS_MSG, 0, 0);
 	txe->state = EFA_PROTO_TXE_REQ;
 	txe->cq_entry.flags = FI_SEND | FI_TAGGED;
 	txe->cq_entry.op_context = op_context;
@@ -165,7 +165,7 @@ void efa_test_mr_abort_set_aborting_with_wr_in_flight(void)
 
 	txe->state = EFA_PROTO_OPE_ERR;
 	txe->total_len = 4096;
-	txe->bytes_acked = 4096;
+	efa_proto_ope_sender(txe)->bytes_acked = 4096;
 	txe->internal_flags |= EFA_PROTO_OPE_PEER_ABORT_PENDING;
 	txe->efa_outstanding_tx_ops = 1;
 }

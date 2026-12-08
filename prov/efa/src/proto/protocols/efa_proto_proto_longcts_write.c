@@ -52,7 +52,7 @@ void efa_proto_proto_longcts_write_init_rtw_hdr(struct efa_proto_pke *pkt_entry,
 	struct efa_proto_longcts_rtw_hdr *rtw_hdr;
 
 	rtw_hdr = (struct efa_proto_longcts_rtw_hdr *)pkt_entry->wiredata;
-	rtw_hdr->rma_iov_count = txe->rma_iov_count;
+	rtw_hdr->rma_iov_count = efa_proto_ope_rma(txe)->rma_iov_count;
 	rtw_hdr->msg_length = txe->total_len;
 	rtw_hdr->send_id = txe->tx_id;
 	rtw_hdr->credit_request = efa_env.tx_min_credits;
@@ -116,7 +116,7 @@ static void efa_proto_proto_longcts_write_handle_rtw_send_completion(struct efa_
 	struct efa_proto_ope *txe;
 
 	txe = pkt_entry->ope;
-	txe->bytes_acked += pkt_entry->payload_size;
+	efa_proto_ope_sender(txe)->bytes_acked += pkt_entry->payload_size;
 	if (efa_proto_ope_send_done(txe))
 		efa_proto_ope_handle_send_completed(txe);
 }
@@ -158,9 +158,11 @@ static void efa_proto_proto_longcts_write_handle_tx_pkes_posted(struct efa_proto
 							      struct efa_proto_ope *txe)
 {
 	struct efa_proto_pke *pkt_entry = ep->send_pkt_entry_vec[0];
+	struct efa_proto_ope_sender *sender;
 
-	txe->bytes_sent += pkt_entry->payload_size;
-	assert(txe->bytes_sent < txe->total_len);
+	sender = efa_proto_ope_sender(txe);
+	sender->bytes_sent += pkt_entry->payload_size;
+	assert(sender->bytes_sent < txe->total_len);
 	if (efa_is_cache_available(efa_proto_ep_proto_domain(ep)))
 		efa_proto_ope_try_fill_desc(txe, 0, FI_SEND);
 }
@@ -236,11 +238,12 @@ static bool efa_proto_proto_longcts_write_can_use(struct efa_proto_proto *proto,
 		return false;
 
 	max_data_offset = efa_proto_pkt_type_get_req_hdr_size(
-		req_pkt_type, header_flags, txe->rma_iov_count);
+		req_pkt_type, header_flags, efa_proto_ope_rma(txe)->rma_iov_count);
 	return txe->total_len > txe->ep->mtu_size - max_data_offset;
 }
 
 EFA_PROTO_PROTO_DEF(longcts_write,
+	.txe_type = EFA_PROTO_TXE_LONGCTS_WRITE,
 	.wants_mr = false,
 	.release_txe_on_error = true,
 	.can_use_protocol = &efa_proto_proto_longcts_write_can_use,
@@ -306,7 +309,7 @@ void efa_proto_proto_longcts_write_handle_rtw_recv(struct efa_proto_pke *pkt_ent
 	rxe->cq_entry.buf = rxe->iov[0].iov_base;
 	rxe->total_len = rxe->cq_entry.len;
 
-	rxe->bytes_received += pkt_entry->payload_size;
+	efa_proto_ope_receiver(rxe)->bytes_received += pkt_entry->payload_size;
 	if (pkt_entry->payload_size >= rxe->total_len) {
 		EFA_WARN(FI_LOG_CQ, "Long RTW size mismatch! payload_size: %ld total_len: %ld, pkt type %d, send_id %u\n",
 			 pkt_entry->payload_size, rxe->total_len,

@@ -237,16 +237,16 @@ ssize_t efa_proto_pke_init_cts(struct efa_proto_pke *pkt_entry,
 	 * message protocols sends CTS using rxe.
 	 * This check ensures appropriate tx_id and rx_id are
 	 * assigned for the respective protocols */
-	if (ope->type == EFA_PROTO_TXE){
+	if (efa_proto_ope_is_txe(ope)){
 		cts_hdr->send_id = ope->rx_id;
 		cts_hdr->recv_id = ope->tx_id;
 	} else {
-		assert(ope->type == EFA_PROTO_RXE);
+		assert(efa_proto_ope_is_rxe(ope));
 		cts_hdr->send_id = ope->tx_id;
 		cts_hdr->recv_id = ope->rx_id;
 	}
 
-	bytes_left = ope->total_len - ope->bytes_received;
+	bytes_left = ope->total_len - efa_proto_ope_receiver(ope)->bytes_received;
 	cts_hdr->recv_length = MIN(bytes_left, efa_env.tx_min_credits * ope->ep->max_data_payload_size);
 	assert(cts_hdr->recv_length > 0);
 	pkt_entry->pkt_size = sizeof(struct efa_proto_cts_hdr);
@@ -269,7 +269,7 @@ void efa_proto_pke_handle_cts_sent(struct efa_proto_pke *pkt_entry)
 	struct efa_proto_ope *ope;
 
 	ope = pkt_entry->ope;
-	ope->window = efa_proto_pke_get_cts_hdr(pkt_entry)->recv_length;
+	efa_proto_ope_receiver(ope)->window = efa_proto_pke_get_cts_hdr(pkt_entry)->recv_length;
 }
 
 /**
@@ -300,11 +300,11 @@ ssize_t efa_proto_pke_handle_cts_send_completion(struct efa_proto_pke *pkt_entry
 
 	if (ope->internal_flags & EFA_PROTO_OPE_PEER_ABORT_PENDING) {
 		efa_proto_rxe_release_peer_abort_if_drained(ope);
-	} else if (ope->type == EFA_PROTO_RXE) {
+	} else if (efa_proto_ope_is_rxe(ope)) {
 		if (efa_proto_rxe_cts_ready_for_release(ope))
 			efa_proto_rxe_release(ope);
 	} else {
-		assert(ope->type == EFA_PROTO_TXE);
+		assert(efa_proto_ope_is_txe(ope));
 		if (efa_proto_txe_emulated_read_ready_for_release(ope))
 			efa_proto_txe_release(ope);
 	}
@@ -335,10 +335,10 @@ int efa_proto_pke_init_ctsdata(struct efa_proto_pke *pkt_entry,
 	 * message protocols sends data using txe.
 	 * This check ensures appropriate recv_id is
 	 * assigned for the respective protocols */
-	if (ope->type == EFA_PROTO_RXE) {
+	if (efa_proto_ope_is_rxe(ope)) {
 		data_hdr->recv_id = ope->tx_id;
 	} else {
-		assert(ope->type == EFA_PROTO_TXE);
+		assert(efa_proto_ope_is_txe(ope));
 		data_hdr->recv_id = ope->rx_id;
 		if (ope->internal_flags & EFA_PROTO_TXE_DELIVERY_COMPLETE_REQUESTED)
 			pkt_entry->flags |= EFA_PROTO_PKE_DC_LONGCTS_DATA;
@@ -373,7 +373,7 @@ int efa_proto_pke_init_ctsdata(struct efa_proto_pke *pkt_entry,
 
 static void efa_proto_pke_proc_ctsdata_handle_error(struct efa_proto_ope *ope,
 						   int err, int prov_errno){
-	if (ope->type == EFA_PROTO_RXE)
+	if (efa_proto_ope_is_rxe(ope))
 		efa_proto_rxe_handle_error(ope, err, prov_errno);
 	else if (!efa_proto_txe_handle_error(ope, err, prov_errno))
 		efa_proto_txe_release_error_if_drained(ope);
@@ -386,17 +386,19 @@ void efa_proto_pke_proc_ctsdata(struct efa_proto_pke *pkt_entry,
 {
 	bool all_received = 0;
 	ssize_t err;
+	struct efa_proto_ope_receiver *receiver;
 
 #if ENABLE_DEBUG
 	int pkt_type = efa_proto_pke_get_base_hdr(pkt_entry)->type;
 
 	assert(pkt_type == EFA_PROTO_CTSDATA_PKT || pkt_type == EFA_PROTO_READRSP_PKT);
 #endif
-	ope->bytes_received += seg_size;
-	assert(ope->bytes_received <= ope->total_len);
-	all_received = (ope->bytes_received == ope->total_len);
+	receiver = efa_proto_ope_receiver(ope);
+	receiver->bytes_received += seg_size;
+	assert(receiver->bytes_received <= ope->total_len);
+	all_received = (receiver->bytes_received == ope->total_len);
 
-	ope->window -= seg_size;
+	receiver->window -= seg_size;
 #if ENABLE_DEBUG
 	/* ope can be released by #efa_proto_pke_copy_payload_to_ope
 	 * so the call to dlist_remove must happen before
@@ -417,14 +419,14 @@ void efa_proto_pke_proc_ctsdata(struct efa_proto_pke *pkt_entry,
 	if (all_received)
 		return;
 
-	if (!ope->window) {
+	if (!receiver->window) {
 		err = efa_proto_ope_post_send_or_queue(ope, EFA_PROTO_CTS_PKT);
 		if (err) {
 			EFA_WARN(FI_LOG_CQ,
 				 "post CTS packet failed! ope type %d, op %u, ope id %u: %s\n",
 				 ope->type, ope->op, efa_proto_ope_get_ope_id(ope),
 				 fi_strerror(-err));
-			if (ope->type == EFA_PROTO_RXE)
+			if (efa_proto_ope_is_rxe(ope))
 				efa_proto_rxe_handle_cts_post_error(ope, -err);
 			else
 				efa_proto_pke_proc_ctsdata_handle_error(ope, -err, FI_EFA_ERR_PKT_POST);
@@ -462,13 +464,15 @@ void efa_proto_pke_handle_readrsp_sent(struct efa_proto_pke *pkt_entry)
 {
 	struct efa_proto_ope *rxe;
 	size_t data_len;
+	struct efa_proto_ope_sender *sender;
 
 	rxe = pkt_entry->ope;
 	data_len = efa_proto_pke_get_readrsp_hdr(pkt_entry)->seg_length;
-	rxe->bytes_sent += data_len;
-	rxe->window -= data_len;
-	assert(rxe->window >= 0);
-	if (rxe->bytes_sent < rxe->total_len) {
+	sender = efa_proto_ope_sender(rxe);
+	sender->bytes_sent += data_len;
+	sender->window -= data_len;
+	assert(sender->window >= 0);
+	if (sender->bytes_sent < rxe->total_len) {
 		if (efa_is_cache_available(efa_proto_ep_proto_domain(pkt_entry->ep)))
 			efa_proto_ope_try_fill_desc(rxe, 0, FI_SEND);
 
@@ -487,8 +491,8 @@ ssize_t efa_proto_pke_handle_readrsp_send_completion(struct efa_proto_pke *pkt_e
 
 	rxe = pkt_entry->ope;
 	assert(rxe->cq_entry.flags & FI_READ);
-	rxe->bytes_acked += readrsp_hdr->seg_length;
-	if (rxe->total_len == rxe->bytes_acked)
+	efa_proto_ope_sender(rxe)->bytes_acked += readrsp_hdr->seg_length;
+	if (rxe->total_len == efa_proto_ope_sender(rxe)->bytes_acked)
 		efa_proto_ope_handle_send_completed(rxe);
 
 	efa_proto_pke_release_tx(pkt_entry);
@@ -510,6 +514,14 @@ void efa_proto_pke_handle_readrsp_recv(struct efa_proto_pke *pkt_entry)
 			 "READRSP recv_id %u send_id %u seg_length %" PRIu64 " from peer %s names a read that is no longer live, dropping it\n",
 			 readrsp_hdr->recv_id, readrsp_hdr->send_id,
 			 readrsp_hdr->seg_length, peer_addr_str);
+		efa_proto_pke_release_rx(pkt_entry);
+		return;
+	}
+
+	if (OFI_UNLIKELY(!efa_proto_ope_has_receiver(txe))) {
+		EFA_WARN(FI_LOG_CQ,
+			 "READRSP names ope id %u, which receives no data, dropping it\n",
+			 readrsp_hdr->recv_id);
 		efa_proto_pke_release_rx(pkt_entry);
 		return;
 	}
@@ -579,14 +591,15 @@ void efa_proto_pke_init_read_context(struct efa_proto_pke *pkt_entry,
 /* Cancel unposted work and retire the copy after all accepted reads finish. */
 bool efa_proto_pke_drain_failed_cts_read(struct efa_proto_ope *txe)
 {
-	struct efa_proto_pke *data_pkt = txe->local_read_pkt_entry;
+	struct efa_proto_pke *data_pkt =
+		efa_proto_txe_device_read(txe)->local_read_pkt_entry;
 	struct efa_proto_ope *rxe;
 
 	if (!data_pkt)
 		return false;
 
 	rxe = data_pkt->ope;
-	if (rxe->type != EFA_PROTO_RXE || !rxe->cts_post_err)
+	if (!efa_proto_ope_is_rxe(rxe) || !efa_proto_rxe_cts_post_err(rxe))
 		return false;
 
 	efa_proto_pke_assert_ope_valid(data_pkt);
@@ -598,7 +611,7 @@ bool efa_proto_pke_drain_failed_cts_read(struct efa_proto_ope *txe)
 	if (!txe->efa_outstanding_tx_ops) {
 		assert(rxe->efa_outstanding_tx_ops > 0);
 		rxe->efa_outstanding_tx_ops--;
-		txe->local_read_pkt_entry = NULL;
+		efa_proto_txe_device_read(txe)->local_read_pkt_entry = NULL;
 		efa_proto_pke_release_rx(data_pkt);
 		efa_proto_txe_release(txe);
 		efa_proto_rxe_finish_cts_post_error(rxe);
@@ -610,7 +623,8 @@ bool efa_proto_pke_drain_failed_cts_read(struct efa_proto_ope *txe)
 static
 void efa_proto_pke_handle_rma_read_completion(struct efa_proto_pke *context_pkt_entry)
 {
-	enum efa_proto_ope_type x_entry_type;
+	enum efa_proto_ope_side x_entry_type;
+	struct efa_proto_ope_read *read;
 	struct efa_proto_ope *txe;
 	struct efa_proto_ope *rxe;
 	struct efa_proto_pke *data_pkt_entry;
@@ -621,17 +635,18 @@ void efa_proto_pke_handle_rma_read_completion(struct efa_proto_pke *context_pkt_
 	assert(rma_context_pkt->type == EFA_PROTO_RMA_CONTEXT_PKT);
 	assert(rma_context_pkt->context_type == EFA_PROTO_RDMA_READ_CONTEXT);
 
-	x_entry_type = context_pkt_entry->ope->type;
+	x_entry_type = efa_proto_ope_side(context_pkt_entry->ope);
 	if (x_entry_type == EFA_PROTO_TXE) {
 		txe = context_pkt_entry->ope;
 		assert(txe->op == ofi_op_read_req);
 		if (efa_proto_pke_drain_failed_cts_read(txe))
 			return;
 
-		txe->bytes_read_completed += rma_context_pkt->seg_size;
-		if (txe->bytes_read_total_len == txe->bytes_read_completed) {
+		read = efa_proto_ope_read(txe);
+		read->bytes_read_completed += rma_context_pkt->seg_size;
+		if (read->bytes_read_total_len == read->bytes_read_completed) {
 			if (txe->peer == NULL) {
-				data_pkt_entry = txe->local_read_pkt_entry;
+				data_pkt_entry = efa_proto_txe_device_read(txe)->local_read_pkt_entry;
 				assert(data_pkt_entry->payload_size > 0);
 				efa_proto_pke_assert_ope_valid(data_pkt_entry);
 				rxe = data_pkt_entry->ope;
@@ -639,7 +654,7 @@ void efa_proto_pke_handle_rma_read_completion(struct efa_proto_pke *context_pkt_
 				/* The copy landed, so drop its rxe reference. */
 				assert(rxe->efa_outstanding_tx_ops > 0);
 				rxe->efa_outstanding_tx_ops--;
-				txe->local_read_pkt_entry = NULL;
+				efa_proto_txe_device_read(txe)->local_read_pkt_entry = NULL;
 				if (rxe->internal_flags &
 				    EFA_PROTO_OPE_PEER_ABORT_PENDING) {
 					/* Canceled recv: the drain owns its
@@ -670,7 +685,7 @@ void efa_proto_pke_handle_rma_read_completion(struct efa_proto_pke *context_pkt_
 		assert(x_entry_type == EFA_PROTO_RXE);
 		rxe = context_pkt_entry->ope;
 
-		if (rxe->cts_post_err) {
+		if (efa_proto_rxe_cts_post_err(rxe)) {
 			efa_proto_rxe_finish_cts_post_error(rxe);
 			return;
 		}
@@ -689,9 +704,10 @@ void efa_proto_pke_handle_rma_read_completion(struct efa_proto_pke *context_pkt_
 			return;
 		}
 
-		rxe->bytes_read_completed += rma_context_pkt->seg_size;
-		assert(rxe->bytes_read_completed <= rxe->bytes_read_total_len);
-		if (rxe->bytes_read_completed == rxe->bytes_read_total_len) {
+		read = efa_proto_ope_read(rxe);
+		read->bytes_read_completed += rma_context_pkt->seg_size;
+		assert(read->bytes_read_completed <= read->bytes_read_total_len);
+		if (read->bytes_read_completed == read->bytes_read_total_len) {
 			efa_proto_tracepoint(read_completed,
 				    rxe->msg_id, (size_t) rxe->cq_entry.op_context,
 				    rxe->total_len, (size_t) rxe);
@@ -707,11 +723,11 @@ void efa_proto_pke_handle_rma_read_completion(struct efa_proto_pke *context_pkt_
 			}
 
 			rxe->internal_flags |= EFA_PROTO_RXE_ACK_IN_FLIGHT;
-			rxe->bytes_received += rxe->bytes_read_completed;
-			rxe->bytes_copied += rxe->bytes_read_completed;
-			if (rxe->bytes_copied == rxe->total_len) {
+			efa_proto_ope_receiver(rxe)->bytes_received += read->bytes_read_completed;
+			efa_proto_ope_receiver(rxe)->bytes_copied += read->bytes_read_completed;
+			if (efa_proto_ope_receiver(rxe)->bytes_copied == rxe->total_len) {
 				efa_proto_ope_handle_recv_completed(rxe);
-			} else if(rxe->bytes_copied + rxe->bytes_queued_blocking_copy == rxe->total_len) {
+			} else if(efa_proto_ope_receiver(rxe)->bytes_copied + efa_proto_ope_receiver(rxe)->bytes_queued_blocking_copy == rxe->total_len) {
 				efa_proto_ep_flush_queued_blocking_copy_to_hmem(context_pkt_entry->ep);
 			}
 		}
@@ -732,6 +748,7 @@ void efa_proto_pke_handle_rma_read_completion(struct efa_proto_pke *context_pkt_
 ssize_t efa_proto_pke_handle_rma_completion(struct efa_proto_pke *context_pkt_entry)
 {
 	struct efa_proto_ope *txe = NULL;
+	struct efa_proto_ope_write *write;
 	struct efa_proto_rma_context_pkt *rma_context_pkt;
 
 	assert(efa_proto_pke_get_base_hdr(context_pkt_entry)->version == EFA_PROTO_PROTOCOL_VERSION);
@@ -752,8 +769,9 @@ ssize_t efa_proto_pke_handle_rma_completion(struct efa_proto_pke *context_pkt_en
 	switch (rma_context_pkt->context_type) {
 	case EFA_PROTO_RDMA_WRITE_CONTEXT:
 		txe = context_pkt_entry->ope;
-		txe->bytes_write_completed += rma_context_pkt->seg_size;
-		if (txe->bytes_write_completed == txe->bytes_write_total_len) {
+		write = efa_proto_txe_write(txe);
+		write->bytes_write_completed += rma_context_pkt->seg_size;
+		if (write->bytes_write_completed == write->bytes_write_total_len) {
 			if (txe->fi_flags & FI_COMPLETION)
 				efa_proto_txe_report_completion(txe);
 			else if (!(txe->internal_flags & EFA_PROTO_TXE_NO_COUNTER))
@@ -801,7 +819,7 @@ ssize_t efa_proto_pke_handle_eor_send_completion(struct efa_proto_pke *pkt_entry
 	rxe = pkt_entry->ope;
 	assert(rxe && rxe->rx_id == efa_proto_pke_get_eor_hdr(pkt_entry)->recv_id);
 
-	if (rxe->bytes_copied == rxe->total_len) {
+	if (efa_proto_ope_receiver(rxe)->bytes_copied == rxe->total_len) {
 		efa_proto_rxe_release(rxe);
 	} else {
 		rxe->internal_flags &= ~EFA_PROTO_RXE_ACK_IN_FLIGHT;
@@ -862,6 +880,14 @@ void efa_proto_pke_handle_read_nack_recv(struct efa_proto_pke *pkt_entry)
 		return;
 	}
 
+	if (OFI_UNLIKELY(!efa_proto_ope_has_sender(txe))) {
+		EFA_WARN(FI_LOG_CQ,
+			 "READ_NACK names ope id %u, which sends no data, dropping it\n",
+			 nack_hdr->send_id);
+		efa_proto_pke_release_rx(pkt_entry);
+		return;
+	}
+
 	if (txe->state == EFA_PROTO_OPE_ERR) {
 		efa_proto_pke_release_rx(pkt_entry);
 		return;
@@ -885,7 +911,7 @@ void efa_proto_pke_handle_read_nack_recv(struct efa_proto_pke *pkt_entry)
  * @param[out] pkt_entry   packet entry whose wiredata will be filled
  * @param[in]  msg_id      per-peer msg_id of the aborted transfer (always valid)
  * @param[in]  op_id       peer-owned ope id, or EFA_PROTO_OPE_ID_INVALID
- * @param[in]  emitter_ope_type  the emitting side's enum efa_proto_ope_type
+ * @param[in]  emitter_ope_type  the emitting side's enum efa_proto_ope_side
  * @param[in]  prov_errno  the prov_errno that triggered the abort
  * @param[in]  connid      local endpoint's connection ID (qkey)
  * @return     0 on success
@@ -914,7 +940,7 @@ int efa_proto_pke_init_peer_error(struct efa_proto_pke *pkt_entry,
  * @brief Initialize a PEER_ERROR_PKT from a aborted ope (rxe or txe).
  *
  * @param[out] pkt_entry packet entry whose wiredata will be filled
- * @param[in]  ope       failing ope; ope->type is serialized as emitter_ope_type
+ * @param[in]  ope       failing ope; its side is serialized as emitter_ope_type
  * @return     0 on success
  */
 int efa_proto_pke_init_peer_error_for_ope(struct efa_proto_pke *pkt_entry,
@@ -923,7 +949,7 @@ int efa_proto_pke_init_peer_error_for_ope(struct efa_proto_pke *pkt_entry,
 	uint32_t op_id = EFA_PROTO_OPE_ID_INVALID;
 	uint32_t connid;
 
-	if (ope->type == EFA_PROTO_RXE) {
+	if (efa_proto_ope_is_rxe(ope)) {
 		/* An aborting receiver in the read based protocols carries the
 		 * peer's txe id, learned from the RTM, which the TX side needs
 		 * to resolve its txe. It is still the sentinel if no RTM ever
@@ -932,7 +958,7 @@ int efa_proto_pke_init_peer_error_for_ope(struct efa_proto_pke *pkt_entry,
 	} else {
 		/* An aborting sender never learns the receiver's rxe id, so
 		 * msg_id is the only key it can offer. */
-		assert(ope->type == EFA_PROTO_TXE);
+		assert(efa_proto_ope_is_txe(ope));
 	}
 
 	connid = efa_proto_ep_raw_addr(ope->ep)->qkey;
@@ -941,7 +967,7 @@ int efa_proto_pke_init_peer_error_for_ope(struct efa_proto_pke *pkt_entry,
 	pkt_entry->peer = ope->peer;
 	pkt_entry->handle_pke = &efa_proto_pke_handle_peer_error_send_completion;
 	return efa_proto_pke_init_peer_error(pkt_entry, ope->msg_id, op_id,
-					   ope->type,
+					   efa_proto_ope_side(ope),
 					   ope->peer_error_prov_errno, connid);
 }
 
@@ -953,7 +979,7 @@ int efa_proto_pke_init_peer_error_for_ope(struct efa_proto_pke *pkt_entry,
 ssize_t efa_proto_pke_handle_peer_error_send_completion(struct efa_proto_pke *pkt_entry)
 {
 	assert(pkt_entry->ope);
-	if (pkt_entry->ope->type == EFA_PROTO_RXE)
+	if (efa_proto_ope_is_rxe(pkt_entry->ope))
 		efa_proto_rxe_release_peer_abort_if_drained(pkt_entry->ope);
 	else
 		efa_proto_txe_progress_peer_abort_if_drained(pkt_entry->ope);
@@ -973,7 +999,7 @@ ssize_t efa_proto_pke_handle_peer_error_send_completion(struct efa_proto_pke *pk
 static void efa_proto_pke_peer_error_handle_rxe(struct efa_proto_ope *rxe,
 						      int prov_errno)
 {
-	if (rxe->cts_post_err)
+	if (efa_proto_rxe_cts_post_err(rxe))
 		return;
 
 	if (rxe->internal_flags & EFA_PROTO_OPE_RECV_COMPLETED) {
@@ -990,9 +1016,9 @@ static void efa_proto_pke_peer_error_handle_rxe(struct efa_proto_ope *rxe,
 		 * segments, then the rxe (efa_proto_rxe_release frees peer_rxe via
 		 * free_entry, then release_internal).
 		 */
-		if (rxe->unexp_pkt) {
-			efa_proto_pke_release_rx_list(rxe->unexp_pkt);
-			rxe->unexp_pkt = NULL;
+		if (efa_proto_rxe_msg(rxe)->unexp_pkt) {
+			efa_proto_pke_release_rx_list(efa_proto_rxe_msg(rxe)->unexp_pkt);
+			efa_proto_rxe_msg(rxe)->unexp_pkt = NULL;
 		}
 		efa_proto_rxe_release(rxe);
 		return;
@@ -1137,7 +1163,7 @@ void efa_proto_pke_handle_peer_error_recv(struct efa_proto_pke *pkt_entry)
 	assert(pkt_entry->peer);
 
 	ope = efa_proto_rxe_map_lookup(&pkt_entry->peer->rxe_map, err_hdr->msg_id);
-	if (ope && ope->type == EFA_PROTO_RXE) {
+	if (ope && efa_proto_ope_is_rxe(ope)) {
 		efa_proto_pke_peer_error_handle_rxe(ope, err_hdr->prov_errno);
 		goto out;
 	}
@@ -1225,7 +1251,7 @@ int efa_proto_pke_init_atomrsp(struct efa_proto_pke *pkt_entry, struct efa_proto
 	struct efa_proto_atomrsp_pkt *atomrsp_pkt;
 	struct efa_proto_atomrsp_hdr *atomrsp_hdr;
 
-	assert(rxe->atomrsp_data);
+	assert(efa_proto_rxe_atomic(rxe)->atomrsp_data);
 	pkt_entry->peer = rxe->peer;
 	efa_proto_pke_set_ope(pkt_entry, rxe);
 
@@ -1239,8 +1265,8 @@ int efa_proto_pke_init_atomrsp(struct efa_proto_pke *pkt_entry, struct efa_proto
 	atomrsp_hdr->flags |= EFA_PROTO_PKT_CONNID_HDR;
 	atomrsp_hdr->connid = efa_proto_ep_raw_addr(rxe->ep)->qkey;
 	assert(sizeof(struct efa_proto_atomrsp_hdr) + atomrsp_hdr->seg_length <= rxe->ep->mtu_size);
-	/* rxe->atomrsp_data was filled in efa_proto_pke_handle_req_recv() */
-	memcpy(atomrsp_pkt->data, rxe->atomrsp_data, atomrsp_hdr->seg_length);
+	/* atomrsp_data was filled in efa_proto_pke_handle_req_recv() */
+	memcpy(atomrsp_pkt->data, efa_proto_rxe_atomic(rxe)->atomrsp_data, atomrsp_hdr->seg_length);
 	pkt_entry->pkt_size = sizeof(struct efa_proto_atomrsp_hdr) + atomrsp_hdr->seg_length;
 	pkt_entry->handle_pke = &efa_proto_pke_handle_atomrsp_send_completion;
 	return 0;
@@ -1262,6 +1288,7 @@ void efa_proto_pke_handle_atomrsp_recv(struct efa_proto_pke *pkt_entry)
 {
 	struct efa_proto_atomrsp_pkt *atomrsp_pkt = NULL;
 	struct efa_proto_atomrsp_hdr *atomrsp_hdr = NULL;
+	struct efa_proto_atomic_ex *atomic_ex;
 	struct efa_proto_ope *txe = NULL;
 	ssize_t ret;
 
@@ -1294,12 +1321,21 @@ void efa_proto_pke_handle_atomrsp_recv(struct efa_proto_pke *pkt_entry)
 		return;
 	}
 
+	if (OFI_UNLIKELY(txe->type != EFA_PROTO_TXE_ATOMIC)) {
+		EFA_WARN(FI_LOG_CQ,
+			 "ATOMRSP names ope id %" PRIu32 ", which is not an atomic, dropping it\n",
+			 atomrsp_hdr->recv_id);
+		efa_proto_pke_release_rx(pkt_entry);
+		return;
+	}
+
+	atomic_ex = &efa_proto_txe_atomic(txe)->atomic_ex;
 	if (pkt_entry->pkt_size - sizeof(*atomrsp_hdr) != atomrsp_hdr->seg_length ||
-	    ofi_total_iov_len(txe->atomic_ex.resp_iov, txe->atomic_ex.resp_iov_count) != atomrsp_hdr->seg_length)
+	    ofi_total_iov_len(atomic_ex->resp_iov, atomic_ex->resp_iov_count) != atomrsp_hdr->seg_length)
 		ret = -FI_ETRUNC;
 	else
-		ret = efa_copy_to_hmem_iov(txe->atomic_ex.result_desc, txe->atomic_ex.resp_iov,
-	                           txe->atomic_ex.resp_iov_count, atomrsp_pkt->data,
+		ret = efa_copy_to_hmem_iov(atomic_ex->result_desc, atomic_ex->resp_iov,
+	                           atomic_ex->resp_iov_count, atomrsp_pkt->data,
 	                           atomrsp_hdr->seg_length);
 	if (OFI_UNLIKELY(ret < 0)) {
 		efa_proto_txe_handle_error(txe, -ret,ret == -FI_ETRUNC ? EFA_IO_COMP_STATUS_LOCAL_ERROR_BAD_LENGTH : FI_EFA_ERR_RXE_COPY);

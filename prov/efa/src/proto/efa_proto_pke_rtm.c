@@ -69,6 +69,19 @@ size_t efa_proto_pke_get_rtm_msg_length(struct efa_proto_pke *pkt_entry)
 }
 
 /**
+ * @brief The type of the rxe that receives an RTM's message
+ */
+uint8_t efa_proto_pke_rtm_rxe_type(struct efa_proto_pke *pkt_entry)
+{
+	int pkt_type = efa_proto_pkt_type_of(pkt_entry);
+
+	return (efa_proto_pkt_type_is_runtread(pkt_type) ||
+		pkt_type == EFA_PROTO_LONGREAD_MSGRTM_PKT ||
+		pkt_type == EFA_PROTO_LONGREAD_TAGRTM_PKT) ?
+		       EFA_PROTO_RXE_MSG_READ : EFA_PROTO_RXE_MSG;
+}
+
+/**
  * @brief Update RX entry with the information in RTM packet entry.
  *
  * @details
@@ -201,7 +214,7 @@ efa_proto_pke_proc_msgrtm_with_callback(
 	} else if (rxe->state == EFA_PROTO_RXE_UNEXP) {
 		pkt_entry->handle_pke = handle_unexp_pke_match;
 		peer_srx = util_get_peer_srx(ep->peer_srx_ep);
-		return peer_srx->owner_ops->queue_msg(rxe->peer_rxe);
+		return peer_srx->owner_ops->queue_msg(efa_proto_rxe_msg(rxe)->peer_rxe);
 	}
 
 	return 0;
@@ -270,7 +283,7 @@ efa_proto_pke_proc_tagrtm_with_callback(
 	} else if (rxe->state == EFA_PROTO_RXE_UNEXP) {
 		pkt_entry->handle_pke = handle_unexp_pke_match;
 		peer_srx = util_get_peer_srx(ep->peer_srx_ep);
-		return peer_srx->owner_ops->queue_tag(rxe->peer_rxe);
+		return peer_srx->owner_ops->queue_tag(efa_proto_rxe_msg(rxe)->peer_rxe);
 	}
 
 	return 0;
@@ -356,9 +369,9 @@ efa_proto_pke_handle_existing_mulreq_rxe(struct efa_proto_pke *pkt_entry)
 		efa_proto_pke_set_ope(pkt_entry, rxe);
 		proto->handle_unexp_pke_match(pkt_entry);
 	} else {
-		assert(rxe->unexp_pkt);
+		assert(efa_proto_rxe_msg(rxe)->unexp_pkt);
 		unexp_pkt_entry = efa_proto_pke_get_unexp(&pkt_entry);
-		efa_proto_pke_append(rxe->unexp_pkt, unexp_pkt_entry);
+		efa_proto_pke_append(efa_proto_rxe_msg(rxe)->unexp_pkt, unexp_pkt_entry);
 		efa_proto_pke_set_ope(unexp_pkt_entry, rxe);
 	}
 
@@ -437,10 +450,10 @@ ssize_t efa_proto_pke_proc_matched_mulreq_rtm(struct efa_proto_pke *pkt_entry)
 		/* efa_proto_pke_copy_payload_to_ope() can release rxe, so
 		 * bytes_received must be calculated before it.
 		 */
-		rxe->bytes_received += cur->payload_size;
-		rxe->bytes_received_via_mulreq += cur->payload_size;
+		efa_proto_ope_receiver(rxe)->bytes_received += cur->payload_size;
+		efa_proto_ope_receiver(rxe)->bytes_received_via_mulreq += cur->payload_size;
 		if (efa_proto_ope_mulreq_total_data_size(rxe, pkt_type) ==
-		    rxe->bytes_received_via_mulreq) {
+		    efa_proto_ope_receiver(rxe)->bytes_received_via_mulreq) {
 			if (rxe->internal_flags & EFA_PROTO_OPE_READ_NACK) {
 				EFA_INFO(FI_LOG_EP_CTRL,
 					 "Receiver sending long read NACK "

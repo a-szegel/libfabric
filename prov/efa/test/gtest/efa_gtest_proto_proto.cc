@@ -1001,12 +1001,37 @@ TEST_P(EfaProtoProtoRmaChoiceTest, rma_chooses_protocol_after_handshake)
 	ASSERT_EQ(res.ret, 0);
 	ASSERT_TRUE(res.queued_before);
 	EXPECT_EQ(res.queued_cnt_before, 1u);
+	EXPECT_TRUE(res.type_waits);
 	EXPECT_TRUE(res.proto_null_before);
 
 	EXPECT_EQ(res.queued_cnt_after, 0u);
 	EXPECT_TRUE(res.queued_list_empty_after);
 	EXPECT_TRUE(res.proto_chosen);
+	EXPECT_EQ(res.type_after, res.expected_type);
 	EXPECT_EQ(res.req_pkt_type, res.expected_req_pkt_type);
+}
+
+TEST_F(EfaProtoProtoRmaChoiceTest, device_read_after_handshake_has_no_local_read_pkt)
+{
+	struct efa_test_proto_rma_device_read_result res = {};
+
+	if (!efa_test_device_supports_rdma_read())
+		GTEST_SKIP() << "device does not support RDMA read";
+
+	efa_test_proto_save_globals();
+	EFA_EXPECT_CALL(mock_efa, efa_qp_post_send).WillRepeatedly(Return(0));
+	EFA_EXPECT_CALL(mock_efa, efa_qp_post_read).WillRepeatedly(Return(0));
+
+	ASSERT_EQ(efa_test_rma_device_read_after_handshake(
+			  resource.ep, resource.av, resource.cq,
+			  resource.domain, &res),
+		  0);
+	efa_test_proto_restore_globals();
+	ASSERT_EQ(res.ret, 0);
+	ASSERT_TRUE(res.queued_before);
+	EXPECT_TRUE(res.queued_list_empty_after);
+	ASSERT_TRUE(res.device_read);
+	EXPECT_TRUE(res.no_local_read_pkt);
 }
 
 TEST_P(EfaProtoProtoRmaChoiceTest, rma_choice_error_frees_txe)
@@ -1019,6 +1044,23 @@ TEST_P(EfaProtoProtoRmaChoiceTest, rma_choice_error_frees_txe)
 		  0);
 	EXPECT_EQ(res.ret, res.expected_ret);
 	EXPECT_TRUE(res.slot_returned);
+	EXPECT_EQ(res.ope_list_after, 0u);
+}
+
+TEST_F(EfaProtoProtoRmaChoiceTest, rma_choice_error_releases_mr)
+{
+	struct efa_test_proto_rma_choice_mr_result res = {};
+
+	efa_test_proto_save_globals();
+	ASSERT_EQ(efa_test_rma_choice_error_releases_mr(resource.ep, resource.av,
+							 resource.domain, &res),
+		  0);
+	efa_test_proto_restore_globals();
+	if (!res.cache_available)
+		GTEST_SKIP() << "the domain has no MR cache";
+	EXPECT_EQ(res.ret, -FI_EOPNOTSUPP);
+	/* the registration was handed back to the cache, not leaked */
+	EXPECT_EQ(res.lru_after, res.lru_before + 1);
 	EXPECT_EQ(res.ope_list_after, 0u);
 }
 
