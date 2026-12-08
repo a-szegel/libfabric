@@ -232,10 +232,13 @@ unlock_ep:
  * @param ep[in]	end point
  * @param peer[in]	peer struct of the sender/requester.
  * @param op[in]	operation type (ofi_op_msg/ofi_op_tagged/ofi_op_read/ofi_op_write/ofi_op_atomic_xxx)
+ * @param type[in]	enum efa_proto_ope_type of the rxe
  * @return		if allocation succeeded, return pointer to rxe
  * 			if allocation failed, return NULL
  */
-struct efa_proto_ope *efa_proto_ep_alloc_rxe(struct efa_proto_ep *ep, struct efa_proto_peer *peer, uint32_t op)
+struct efa_proto_ope *efa_proto_ep_alloc_rxe(struct efa_proto_ep *ep,
+					   struct efa_proto_peer *peer, uint32_t op,
+					   enum efa_proto_ope_type type)
 {
 	struct efa_proto_ope *rxe;
 
@@ -249,7 +252,7 @@ struct efa_proto_ope *efa_proto_ep_alloc_rxe(struct efa_proto_ep *ep, struct efa
 	efa_proto_domain_ope_list_lock(efa_proto_ep_proto_domain(ep));
 	dlist_insert_tail(&rxe->ep_entry, &ep->base_ep.ope_list);
 	efa_proto_domain_ope_list_unlock(efa_proto_ep_proto_domain(ep));
-	rxe->type = EFA_PROTO_RXE;
+	rxe->type = type;
 	rxe->internal_flags = 0;
 	rxe->req_pkt_type = 0;
 	rxe->proto = NULL;
@@ -275,23 +278,18 @@ struct efa_proto_ope *efa_proto_ep_alloc_rxe(struct efa_proto_ep *ep, struct efa
 		rxe->peer = NULL;
 	}
 
-	rxe->bytes_received = 0;
-	rxe->bytes_received_via_mulreq = 0;
-	rxe->bytes_copied = 0;
-	rxe->bytes_queued_blocking_copy = 0;
-	rxe->bytes_acked = 0;
-	rxe->bytes_sent = 0;
-	rxe->bytes_runt = 0;
-	rxe->cuda_copy_method = EFA_PROTO_CUDA_COPY_UNSPEC;
-	rxe->cts_post_err = 0;
+	memset((char *) rxe + sizeof(struct efa_proto_ope), 0,
+	       sizeof(struct efa_proto_ope_receiver));
+	if (efa_proto_rxe_is_msg(rxe)) {
+		efa_proto_rxe_msg(rxe)->bytes_runt = 0;
+		efa_proto_rxe_msg(rxe)->peer_rxe = NULL;
+		efa_proto_rxe_msg(rxe)->unexp_pkt = NULL;
+		efa_proto_rxe_msg(rxe)->rxe_map = NULL;
+	}
 	rxe->efa_outstanding_tx_ops = 0;
-	rxe->window = 0;
 	rxe->op = op;
-	rxe->peer_rxe = NULL;
-	rxe->unexp_pkt = NULL;
-	rxe->rxe_map = NULL;
-	rxe->atomrsp_data = NULL;
-	rxe->bytes_read_total_len = 0;
+	if (type == EFA_PROTO_RXE_MSG_READ)
+		efa_proto_ope_read(rxe)->bytes_read_total_len = 0;
 
 	switch (op) {
 	case ofi_op_tagged:
@@ -374,7 +372,7 @@ void efa_proto_ep_record_tx_op_submitted(struct efa_proto_ep *ep, struct efa_pro
 	switch (efa_proto_pkt_type_of(pkt_entry)) {
 	case EFA_PROTO_RECEIPT_PKT:
 	case EFA_PROTO_EOR_PKT:
-		assert(ope->type == EFA_PROTO_RXE);
+		assert(efa_proto_ope_is_rxe(ope));
 		dlist_insert_tail(&ope->ack_list_entry, &ope->ep->ope_posted_ack_list);
 	default:
 		break;
@@ -500,7 +498,7 @@ void efa_proto_ep_record_tx_op_completed(struct efa_proto_ep *ep, struct efa_pro
 		switch(efa_proto_pkt_type_of(pkt_entry)) {
 		case EFA_PROTO_RECEIPT_PKT:
 		case EFA_PROTO_EOR_PKT:
-			assert(ope->type == EFA_PROTO_RXE);
+			assert(efa_proto_ope_is_rxe(ope));
 			dlist_remove(&ope->ack_list_entry);
 		default:
 			break;
@@ -668,7 +666,11 @@ static ssize_t efa_proto_ep_handshake_common(struct efa_proto_ep *ep, struct efa
 		return -FI_EAGAIN;
 	}
 
-	efa_proto_txe_construct(txe, ep, peer, &msg, ofi_op_write, 0,
+	/* A handshake is triggered with a zero byte eager write. */
+	efa_proto_txe_construct(txe, ep, peer, &msg, ofi_op_write,
+			      trigger_mode ? EFA_PROTO_TXE_EAGER_WRITE :
+					     EFA_PROTO_TXE_HANDSHAKE,
+			      0,
 			      EFA_PROTO_OPE_INTERNAL | EFA_PROTO_TXE_NO_COMPLETION | EFA_PROTO_TXE_NO_COUNTER);
 
 	/* efa_proto_txe_construct() joins ep->base_ep.util_ep.tx_op_flags with the
@@ -689,6 +691,8 @@ static ssize_t efa_proto_ep_handshake_common(struct efa_proto_ep *ep, struct efa
 
 	if (trigger_mode) {
 		txe->msg_id = -1;
+		/* the trigger writes nothing, so it names no remote iovs */
+		efa_proto_ope_rma(txe)->rma_iov_count = 0;
 		err = efa_proto_proto_eager_write_init_rtw(pkt_entry, txe);
 		efa_proto_tracepoint(trigger_handshake_begin, 0, 0, txe->msg_id,
 				   (size_t) txe->cq_entry.op_context, txe->total_len);
@@ -1083,7 +1087,7 @@ int efa_proto_ep_enforce_handshake_for_txe(struct efa_proto_ep *ep, struct efa_p
 {
 	int ret;
 
-	assert(txe->type == EFA_PROTO_TXE);
+	assert(efa_proto_ope_is_txe(txe));
 	assert(!(txe->peer->flags & EFA_PROTO_PEER_HANDSHAKE_RECEIVED));
 
 	ret = efa_proto_ep_trigger_handshake(ep, txe->peer);
@@ -1269,7 +1273,7 @@ void efa_proto_ep_progress_peers_and_queues(struct efa_proto_ep *ep)
 		if (!(peer->flags & EFA_PROTO_PEER_HANDSHAKE_RECEIVED))
 			continue;
 
-		if (ope->window > 0) {
+		if (efa_proto_ope_sender(ope)->window > 0) {
 			if (efa_proto_mr_gen_check_ope(ope)) {
 				/* The protocol sends the next batch.
 				 *
@@ -1289,9 +1293,9 @@ void efa_proto_ep_progress_peers_and_queues(struct efa_proto_ep *ep)
 				EFA_WARN(FI_LOG_EP_DATA,
 					 "Posting CTSDATA failed: ope type %d, op %u, ope id %u, bytes_sent %" PRIu64 " of %" PRIu64 ": %s\n",
 					 ope->type, ope->op, efa_proto_ope_get_ope_id(ope),
-					 ope->bytes_sent,
+					 efa_proto_ope_sender(ope)->bytes_sent,
 					 ope->total_len, fi_strerror(-ret));
-				if (ope->type == EFA_PROTO_TXE) {
+				if (efa_proto_ope_is_txe(ope)) {
 					int prov_errno = ret == -FI_ECANCELED ?
 						FI_EFA_ERR_PEER_ABORTED : FI_EFA_ERR_PKT_POST;
 

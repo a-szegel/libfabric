@@ -232,12 +232,21 @@ void efa_proto_proto_handle_eor_recv(struct efa_proto_pke *pkt_entry)
 		(struct efa_proto_eor_hdr *) pkt_entry->wiredata;
 	struct efa_proto_ope *txe =
 		efa_proto_ep_live_txe_from_id(pkt_entry->ep, eor_hdr->send_id);
+	struct efa_proto_ope_sender *sender;
 
 	if (!txe) {
 		EFA_PROTO_GET_PKE_PEER_ADDR_STR(pkt_entry, peer_addr_str);
 		EFA_INFO(FI_LOG_CQ,
 			 "EOR send_id %u recv_id %u from peer %s names a send that is no longer live, dropping it\n",
 			 eor_hdr->send_id, eor_hdr->recv_id, peer_addr_str);
+		efa_proto_pke_release_rx(pkt_entry);
+		return;
+	}
+
+	if (OFI_UNLIKELY(!efa_proto_ope_has_sender(txe))) {
+		EFA_WARN(FI_LOG_CQ,
+			 "EOR names ope id %u, which sends no data, dropping it\n",
+			 eor_hdr->send_id);
 		efa_proto_pke_release_rx(pkt_entry);
 		return;
 	}
@@ -249,8 +258,9 @@ void efa_proto_proto_handle_eor_recv(struct efa_proto_pke *pkt_entry)
 
 	efa_proto_txe_release_read_msg_slot(txe);
 
-	txe->bytes_acked += txe->total_len - txe->bytes_runt;
-	if (txe->bytes_acked == txe->total_len) {
+	sender = efa_proto_ope_sender(txe);
+	sender->bytes_acked += txe->total_len - sender->bytes_runt;
+	if (sender->bytes_acked == txe->total_len) {
 		efa_proto_txe_report_completion(txe);
 		txe->internal_flags |= EFA_PROTO_TXE_REMOTE_ACK_RECEIVED;
 		if (efa_proto_txe_with_remote_ack_ready_for_release(txe))
@@ -464,8 +474,7 @@ void efa_proto_proto_txe_fill(struct efa_proto_ope *txe, struct efa_proto_ep *ep
 			    uint32_t internal_flags, struct efa_proto_proto *proto)
 {
 	/* efa_proto_proto_txe_init_buffers() already filled the buffers */
-	efa_proto_txe_construct_common(txe, ep, peer, msg, op, flags,
-				     internal_flags);
+	proto->fill_txe(txe, ep, peer, msg, op, flags, internal_flags);
 
 	if (op == ofi_op_tagged) {
 		txe->cq_entry.tag = tag;
@@ -515,7 +524,7 @@ void efa_proto_proto_select_emulated_write_protocol(struct efa_proto_ep *ep,
 						     header_flags, iface,
 						     use_p2p)) {
 			*proto = selected_proto;
-			txe->proto = selected_proto;
+			efa_proto_txe_set_proto(txe, selected_proto);
 			txe->req_pkt_type = req_pkt_type;
 			EFA_DBG(FI_LOG_EP_DATA,
 				"Selected the %s protocol for a %" PRIu64 " byte write\n",
@@ -561,7 +570,7 @@ void efa_proto_proto_select_emulated_read_protocol(struct efa_proto_ep *ep,
 						     header_flags, iface,
 						     false /* use_p2p */)) {
 			*proto = selected_proto;
-			txe->proto = selected_proto;
+			efa_proto_txe_set_proto(txe, selected_proto);
 			txe->req_pkt_type = req_pkt_type;
 			EFA_DBG(FI_LOG_EP_DATA,
 				"Selected the %s protocol for a %" PRIu64 " byte read\n",

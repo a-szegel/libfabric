@@ -43,9 +43,9 @@ efa_proto_proto_longread_handle_matched_rtm(struct efa_proto_pke *pkt_entry)
 	efa_proto_pke_prepare_matched_rtm(pkt_entry);
 
 	rxe->tx_id = rtm_hdr->send_id;
-	rxe->rma_iov_count = rtm_hdr->read_iov_count;
-	memcpy(rxe->rma_iov, read_iov,
-	       rxe->rma_iov_count * sizeof (struct fi_rma_iov));
+	efa_proto_ope_rma(rxe)->rma_iov_count = rtm_hdr->read_iov_count;
+	memcpy(efa_proto_ope_rma(rxe)->rma_iov, read_iov,
+	       efa_proto_ope_rma(rxe)->rma_iov_count * sizeof (struct fi_rma_iov));
 
 	efa_proto_tracepoint(longread_read_posted, rxe->msg_id,
 			   (size_t) rxe->cq_entry.op_context, rxe->total_len);
@@ -97,7 +97,26 @@ static bool efa_proto_proto_longread_set_bounds(struct efa_proto_proto *proto, e
 	}
 }
 
+/**
+ * @brief Fill the txe of a long read message
+ */
+static void efa_proto_proto_longread_fill_txe(struct efa_proto_ope *txe,
+					      struct efa_proto_ep *ep,
+					      struct efa_proto_peer *peer,
+					      const struct fi_msg *msg,
+					      uint32_t op, uint64_t fi_flags,
+					      uint32_t internal_flags)
+{
+	efa_proto_txe_construct_common(txe, ep, peer, msg, op,
+				     EFA_PROTO_TXE_LONGREAD_MSG, fi_flags,
+				     internal_flags);
+	memset(&((struct efa_proto_txe_longread_msg *) txe)->sender, 0,
+	       sizeof(struct efa_proto_ope_sender));
+}
+
 EFA_PROTO_PROTO_DEF(longread,
+	.txe_type = EFA_PROTO_TXE_LONGREAD_MSG,
+	.fill_txe = &efa_proto_proto_longread_fill_txe,
 	.wants_mr = true,
 	.min_param_name = "inter_min_read_message_size",
 	.set_bounds = &efa_proto_proto_longread_set_bounds,

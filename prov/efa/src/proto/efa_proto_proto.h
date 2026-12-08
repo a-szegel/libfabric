@@ -22,8 +22,8 @@
  *    can_use_protocol() on each. The first match is selected.
  *    Some fields (e.g. MR descriptor) are required by multiple protocols.
  *    Instead of repeating the calculations for those fields, some fields in
- *    txe are populated at this stage. The remaining fields are populated
- *    by efa_proto_proto_txe_fill after the protocol is selected.
+ *    txe are populated at this stage. The selected protocol's fill_txe()
+ *    populates the remaining fields.
  *
  * 2. The selected protocol's construct_tx_pkes() builds the packet
  *    entries and stores them in ep->send_pkt_entry_vec.
@@ -50,6 +50,9 @@ struct efa_proto_proto {
 	/* Bool set to true if this protocol benefits from the source buffer
 	 * being registered */
 	bool wants_mr;
+
+	/* enum efa_proto_ope_type of a txe using this protocol */
+	uint8_t txe_type;
 
 	/* Inclusive message size window for each HMEM interface. */
 	size_t min_size[OFI_HMEM_MAX];
@@ -80,6 +83,16 @@ struct efa_proto_proto {
 				 struct efa_proto_ope *txe,
 				 int req_pkt_type, uint16_t header_flags,
 				 int iface, bool use_p2p);
+
+	/* This function fills a txe after this protocol is chosen for it. The
+	 * txe's buffers are already filled. It sets the txe's type and the
+	 * fields every txe has through efa_proto_txe_construct_common(), and
+	 * the fields only this protocol's txe has.
+	 */
+	void (*fill_txe)(struct efa_proto_ope *txe, struct efa_proto_ep *ep,
+			 struct efa_proto_peer *peer, const struct fi_msg *msg,
+			 uint32_t op, uint64_t fi_flags,
+			 uint32_t internal_flags);
 
 	/* This function will allocate the pkes that need to be sent for a given
 	 * TX operation. At the end of this function, ep->send_pkt_entry_vec
@@ -151,6 +164,16 @@ void efa_proto_proto_configure_force_send(const char *proto_name);
 static inline bool efa_proto_proto_msg_size_in_bounds(const struct efa_proto_proto *proto, enum fi_hmem_iface iface, size_t len)
 {
 	return len >= proto->min_size[iface] && len <= proto->max_size[iface];
+}
+
+/**
+ * @brief Set the protocol of a constructed txe, and the type it implies.
+ */
+static inline void efa_proto_txe_set_proto(struct efa_proto_ope *txe,
+					 struct efa_proto_proto *proto)
+{
+	txe->proto = proto;
+	txe->type = proto->txe_type;
 }
 
 /**

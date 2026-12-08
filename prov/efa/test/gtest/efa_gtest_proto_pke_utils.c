@@ -557,11 +557,29 @@ int efa_test_rtm_pkt_type(enum efa_test_rtm_variant variant)
 	return -1;
 }
 
+/* the type of the txe that sends a message of this RTM family */
+static enum efa_proto_ope_type efa_test_rtm_txe_type(enum efa_test_rtm_family family)
+{
+	switch (family) {
+	case EFA_TEST_RTM_FAM_EAGER:
+		return EFA_PROTO_TXE_EAGER_MSG;
+	case EFA_TEST_RTM_FAM_MEDIUM:
+		return EFA_PROTO_TXE_MEDIUM_MSG;
+	case EFA_TEST_RTM_FAM_LONGCTS:
+		return EFA_PROTO_TXE_LONGCTS_MSG;
+	case EFA_TEST_RTM_FAM_LONGREAD:
+		return EFA_PROTO_TXE_LONGREAD_MSG;
+	default:
+		return EFA_PROTO_TXE_RUNTREAD_MSG;
+	}
+}
+
 // Construct a txe populated with sentinels
 static struct efa_proto_ope *efa_test_rtm_alloc_txe(struct efa_proto_ep *ep,
 						  struct fid_av *av,
-						  uint32_t op, size_t len,
-						  void *buf)
+						  uint32_t op,
+						  enum efa_proto_ope_type type,
+						  size_t len, void *buf)
 {
 	fi_addr_t peer_addr;
 	struct efa_proto_peer *peer;
@@ -583,7 +601,7 @@ static struct efa_proto_ope *efa_test_rtm_alloc_txe(struct efa_proto_ep *ep,
 	txe = ofi_buf_alloc(ep->base_ep.txe_pool);
 	if (!txe)
 		return NULL;
-	efa_proto_txe_construct(txe, ep, peer, &msg, op, 0, 0);
+	efa_test_txe_construct(txe, ep, peer, &msg, op, type, 0, 0);
 
 	txe->msg_id = EFA_TEST_RTM_MSG_ID;
 	txe->tx_id = EFA_TEST_RTM_SEND_ID;
@@ -792,7 +810,7 @@ static ssize_t efa_test_rtm_init_runtread(struct efa_proto_pke *pkt_entry,
 	rtm_hdr->msg_length = txe->total_len;
 	rtm_hdr->send_id = txe->tx_id;
 	rtm_hdr->seg_offset = segment_offset;
-	rtm_hdr->runt_length = txe->bytes_runt;
+	rtm_hdr->runt_length = efa_proto_ope_sender(txe)->bytes_runt;
 	rtm_hdr->read_iov_count = txe->iov_count;
 
 	if (EFA_TEST_RTM_IS_TAGGED(variant)) {
@@ -833,13 +851,15 @@ void efa_test_rtm_init_build(struct fid_ep *ep, struct fid_av *av,
 
 	memset(out, 0, sizeof(*out));
 
-	txe = efa_test_rtm_alloc_txe(efa_proto_ep, av, op, total_len, buf);
+	txe = efa_test_rtm_alloc_txe(efa_proto_ep, av, op,
+				     efa_test_rtm_txe_type(family), total_len,
+				     buf);
 	if (!txe) {
 		out->ret = -FI_ENOMEM;
 		return;
 	}
 	if (family == EFA_TEST_RTM_FAM_RUNTREAD)
-		txe->bytes_runt = EFA_TEST_RTM_RUNT_LEN;
+		efa_proto_ope_sender(txe)->bytes_runt = EFA_TEST_RTM_RUNT_LEN;
 
 	pkt_entry = efa_proto_pke_alloc(efa_proto_ep, efa_proto_ep->efa_tx_pkt_pool,
 				      EFA_PROTO_PKE_FROM_EFA_TX_POOL);
@@ -992,17 +1012,21 @@ void efa_test_rtm_sent_build(struct fid_ep *ep, struct fid_av *av,
 	memset(out, 0, sizeof(*out));
 
 	txe = efa_test_rtm_alloc_txe(efa_proto_ep, av, fi_op,
+				     efa_test_rtm_txe_type(family),
 				     EFA_TEST_RTM_LONG_LEN, buf);
 	if (!txe)
 		return;
 	peer = txe->peer;
 	if (family == EFA_TEST_RTM_FAM_RUNTREAD)
-		txe->bytes_runt = EFA_TEST_RTM_RUNT_LEN;
+		efa_proto_ope_sender(txe)->bytes_runt = EFA_TEST_RTM_RUNT_LEN;
 	/* A boundary completion writes to the CQ only when completion is
 	 * requested; ask for it so the test can observe the SEND completion. */
 	txe->fi_flags |= FI_COMPLETION;
-	txe->bytes_sent = bytes_already;
-	txe->bytes_acked = bytes_already;
+	/* an eager txe sends in one packet and tracks no send progress */
+	if (efa_proto_ope_has_sender(txe)) {
+		efa_proto_ope_sender(txe)->bytes_sent = bytes_already;
+		efa_proto_ope_sender(txe)->bytes_acked = bytes_already;
+	}
 
 	pkt_entry = efa_proto_pke_alloc(efa_proto_ep, efa_proto_ep->efa_tx_pkt_pool,
 				      EFA_PROTO_PKE_FROM_EFA_TX_POOL);
@@ -1056,8 +1080,10 @@ void efa_test_rtm_sent_build(struct fid_ep *ep, struct fid_av *av,
 			break;
 		}
 		/* sent handlers never free the txe; just read the counters. */
-		out->bytes_sent = txe->bytes_sent;
-		out->bytes_acked = txe->bytes_acked;
+		if (efa_proto_ope_has_sender(txe)) {
+			out->bytes_sent = efa_proto_ope_sender(txe)->bytes_sent;
+			out->bytes_acked = efa_proto_ope_sender(txe)->bytes_acked;
+		}
 		out->num_read_msg_in_flight =
 			ofi_atomic_get64(&domain->num_read_msg_in_flight) - read_in_flight_before;
 		out->num_runt_bytes_in_flight = peer->num_runt_bytes_in_flight;
@@ -1075,7 +1101,7 @@ void efa_test_rtm_sent_build(struct fid_ep *ep, struct fid_av *av,
 	/* The runtread completion handler will assert that this is >= payload_size */
 	if (family == EFA_TEST_RTM_FAM_RUNTREAD) {
 		peer->num_runt_bytes_in_flight = payload_size;
-		txe->bytes_runt_in_flight = payload_size;
+		efa_proto_ope_sender(txe)->bytes_runt_in_flight = payload_size;
 	}
 
 	switch (family) {
@@ -1118,7 +1144,8 @@ void efa_test_rtm_sent_build(struct fid_ep *ep, struct fid_av *av,
 				     NULL) != -FI_EAGAIN);
 	out->num_runt_bytes_in_flight = peer->num_runt_bytes_in_flight;
 	if (out->txe_on_ope_list) {
-		out->bytes_acked = txe->bytes_acked;
+		if (efa_proto_ope_has_sender(txe))
+			out->bytes_acked = efa_proto_ope_sender(txe)->bytes_acked;
 		if (!pkt_entry_released)
 			efa_proto_pke_release_tx(pkt_entry);
 		efa_proto_txe_release(txe);
@@ -1156,8 +1183,8 @@ void efa_test_selects_copy_method(struct fid_ep *ep, struct fid_av *av,
 		mr.hmem_data = (void *) (uintptr_t) EFA_TEST_COPY_HMEM_HANDLE;
 	}
 
-	txe = efa_test_rtm_alloc_txe(efa_proto_ep, av, ofi_op_msg, total_len,
-				     buf);
+	txe = efa_test_rtm_alloc_txe(efa_proto_ep, av, ofi_op_msg,
+				     EFA_PROTO_TXE_LONGCTS_MSG, total_len, buf);
 	if (!txe) {
 		out->ret = -FI_ENOMEM;
 		return;
@@ -1243,7 +1270,8 @@ void efa_test_copy_two_iovs(struct fid_ep *ep, struct fid_av *av,
 		out->ret = -FI_ENOMEM;
 		return;
 	}
-	efa_proto_txe_construct(txe, efa_proto_ep, peer, &msg, ofi_op_msg, 0, 0);
+	efa_test_txe_construct(txe, efa_proto_ep, peer, &msg, ofi_op_msg,
+			       EFA_PROTO_TXE_LONGCTS_MSG, 0, 0);
 	txe->desc[0] = (iovs == EFA_TEST_COPY_IOVS_HOST_THEN_CUDA) ? NULL : &mr0;
 	txe->desc[1] = (iovs == EFA_TEST_COPY_IOVS_ONE_GDRCOPY_MR) ? &mr0 : &mr1;
 
@@ -1305,7 +1333,7 @@ int efa_test_flushes_when_queue_full(struct fid_ep *ep, size_t num_pkts,
 	mr.efa_mr.iface = FI_HMEM_ROCR;
 	mr.device = EFA_TEST_COPY_HMEM_DEVICE;
 
-	rxe = efa_proto_ep_alloc_rxe(efa_proto_ep, NULL, ofi_op_msg);
+	rxe = efa_proto_ep_alloc_rxe(efa_proto_ep, NULL, ofi_op_msg, EFA_PROTO_RXE_MSG_READ);
 	if (!rxe)
 		return -FI_ENOMEM;
 	rxe->iov_count = 1;
@@ -1332,9 +1360,9 @@ int efa_test_flushes_when_queue_full(struct fid_ep *ep, size_t num_pkts,
 
 		steps[i].ret = efa_proto_pke_copy_payload_to_ope(pke, rxe);
 		steps[i].queued_copy_num = efa_proto_ep->queued_copy_num;
-		steps[i].bytes_copied = rxe->bytes_copied;
+		steps[i].bytes_copied = efa_proto_ope_receiver(rxe)->bytes_copied;
 		steps[i].bytes_queued_blocking_copy =
-			rxe->bytes_queued_blocking_copy;
+			efa_proto_ope_receiver(rxe)->bytes_queued_blocking_copy;
 		steps[i].rx_pkts_released =
 			efa_proto_ep->efa_rx_pkts_to_post - to_post_before;
 	}
@@ -1412,10 +1440,10 @@ int efa_test_av_remove_releases_unexp_pkt(
 	rxe = container_of(ep->base_ep.ope_list.prev, struct efa_proto_ope,
 			   ep_entry);
 	out->was_unexpected =
-		rxe->state == EFA_PROTO_RXE_UNEXP && rxe->unexp_pkt &&
-		(copy_unexp ? rxe->unexp_pkt->alloc_type ==
+		rxe->state == EFA_PROTO_RXE_UNEXP && efa_proto_rxe_msg(rxe)->unexp_pkt &&
+		(copy_unexp ? efa_proto_rxe_msg(rxe)->unexp_pkt->alloc_type ==
 				      EFA_PROTO_PKE_FROM_UNEXP_POOL
-			    : rxe->unexp_pkt == pke);
+			    : efa_proto_rxe_msg(rxe)->unexp_pkt == pke);
 
 	out->unexp_pool_outstanding_queued =
 		efa_test_ep_unexp_pool_outstanding(ep_fid);

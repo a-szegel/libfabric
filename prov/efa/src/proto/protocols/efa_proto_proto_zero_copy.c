@@ -15,7 +15,24 @@
  * it is not checked for all other message operations.
  */
 
+/**
+ * @brief Fill the txe of a zero copy message
+ */
+static void efa_proto_proto_zero_copy_fill_txe(struct efa_proto_ope *txe,
+					       struct efa_proto_ep *ep,
+					       struct efa_proto_peer *peer,
+					       const struct fi_msg *msg,
+					       uint32_t op, uint64_t fi_flags,
+					       uint32_t internal_flags)
+{
+	efa_proto_txe_construct_common(txe, ep, peer, msg, op,
+				     EFA_PROTO_TXE_ZERO_COPY_MSG, fi_flags,
+				     internal_flags);
+}
+
 EFA_PROTO_PROTO_DEF(zero_copy,
+	.txe_type = EFA_PROTO_TXE_ZERO_COPY_MSG,
+	.fill_txe = &efa_proto_proto_zero_copy_fill_txe,
 	.wants_mr = false,
 	.release_txe_on_error = true,
 	.construct_tx_pkes = &efa_proto_proto_zero_copy_construct_tx_pkes,
@@ -28,7 +45,7 @@ void efa_proto_proto_zero_copy_reselect_queued_before_handshake(
 	assert(txe->peer->flags & EFA_PROTO_PEER_HANDSHAKE_RECEIVED);
 
 	if (efa_proto_peer_expects_zero_hdr_data_transfer(txe->peer))
-		txe->proto = &efa_proto_proto_zero_copy;
+		efa_proto_txe_set_proto(txe, &efa_proto_proto_zero_copy);
 }
 
 /* TX path callbacks */

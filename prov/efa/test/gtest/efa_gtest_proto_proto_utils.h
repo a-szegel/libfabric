@@ -469,12 +469,15 @@ struct efa_test_proto_rma_handshake_result {
 	ssize_t ret;
 	size_t queued_cnt_before;
 	int queued_before;
+	int type_waits;
 	int proto_null_before;
 	size_t queued_cnt_after;
 	int queued_list_empty_after;
 	int proto_chosen;
 	int req_pkt_type;
 	int expected_req_pkt_type;
+	int type_after;
+	int expected_type;
 };
 
 /**
@@ -487,6 +490,25 @@ int efa_test_rma_chooses_protocol_after_handshake(
 	struct fid_ep *ep, struct fid_av *av, struct fid_cq *cq,
 	struct fid_domain *domain, bool read,
 	struct efa_test_proto_rma_handshake_result *out);
+
+struct efa_test_proto_rma_device_read_result {
+	ssize_t ret;
+	int queued_before;
+	int queued_list_empty_after;
+	int device_read;
+	int no_local_read_pkt;
+};
+
+/**
+ * @brief Post a 64 byte read to a peer whose handshake has not arrived, into
+ * a txe slot filled with nonzero bytes, then deliver a handshake that allows
+ * a device read and progress the endpoint's queues. The caller must arm
+ * efa_qp_post_send and efa_qp_post_read.
+ */
+int efa_test_rma_device_read_after_handshake(
+	struct fid_ep *ep, struct fid_av *av, struct fid_cq *cq,
+	struct fid_domain *domain,
+	struct efa_test_proto_rma_device_read_result *out);
 
 struct efa_test_proto_rma_choice_error_result {
 	ssize_t ret;
@@ -502,6 +524,24 @@ struct efa_test_proto_rma_choice_error_result {
 int efa_test_rma_choice_error_frees_txe(
 	struct fid_ep *ep, struct fid_av *av, struct fid_domain *domain,
 	bool read, struct efa_test_proto_rma_choice_error_result *out);
+
+struct efa_test_proto_rtw_read_nack_result {
+	size_t ope_list_after_nack_post;
+	size_t ope_list_after_nack_send;
+	int nack_is_read_nack;
+	uint32_t nack_send_id;
+};
+
+/**
+ * @brief Receive a LONGREAD RTW for a target buffer the device cannot reach
+ * peer to peer, so the receiver posts a READ_NACK, then complete the NACK's
+ * send. The caller must arm efa_qp_post_send and save the posted wr_id into
+ * @p wr_id.
+ */
+int efa_test_longread_write_read_nack_releases_rxe(
+	struct fid_ep *ep, struct fid_av *av, struct fid_domain *domain,
+	const uintptr_t *wr_id,
+	struct efa_test_proto_rtw_read_nack_result *out);
 
 #ifdef __cplusplus
 }

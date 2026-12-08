@@ -13,9 +13,9 @@
 struct efa_proto_atomic_proto;
 
 /**
- * @brief EFA proto operation entry (ope) type
+ * @brief Whether an ope is the TX or the RX side of a transfer
  */
-enum efa_proto_ope_type {
+enum efa_proto_ope_side {
 	EFA_PROTO_TXE = 1, /**< this ope is for an TX operation */
 	EFA_PROTO_RXE,     /**< this ope is for an RX operation */
 };
@@ -25,7 +25,41 @@ enum efa_proto_ope_type {
  * (emitter_ope_type), so they are wire format and may never change.
  */
 static_assert(EFA_PROTO_TXE == 1 && EFA_PROTO_RXE == 2,
-	      "efa_proto_ope_type values are serialized in efa_proto_peer_error_hdr");
+	      "efa_proto_ope_side values are serialized in efa_proto_peer_error_hdr");
+
+/**
+ * @brief An ope's type: whether it is a txe or an rxe, and which fields it uses
+ *
+ * A txe's type names its protocol. Protocols whose rxes use the same fields
+ * share an rxe type. Every txe type comes before every rxe type.
+ */
+enum efa_proto_ope_type {
+	/* txe types; efa_proto_ope_is_txe() relies on them coming first */
+	EFA_PROTO_TXE_EAGER_MSG = 1,	/**< eager message */
+	EFA_PROTO_TXE_ZERO_COPY_MSG,	/**< zero copy message */
+	EFA_PROTO_TXE_MEDIUM_MSG,		/**< medium message */
+	EFA_PROTO_TXE_LONGCTS_MSG,	/**< long CTS message */
+	EFA_PROTO_TXE_LONGREAD_MSG,	/**< long read message */
+	EFA_PROTO_TXE_RUNTREAD_MSG,	/**< runt read message */
+	EFA_PROTO_TXE_RMA_BEFORE_HANDSHAKE, /**< RMA waiting for the peer's handshake */
+	EFA_PROTO_TXE_EAGER_WRITE,	/**< emulated eager write */
+	EFA_PROTO_TXE_LONGCTS_WRITE,	/**< emulated long CTS write */
+	EFA_PROTO_TXE_LONGREAD_WRITE,	/**< emulated long read write */
+	EFA_PROTO_TXE_SHORT_RTR,		/**< emulated short read */
+	EFA_PROTO_TXE_LONGCTS_RTR,	/**< emulated long CTS read */
+	EFA_PROTO_TXE_DEVICE_WRITE,	/**< RDMA write */
+	EFA_PROTO_TXE_DEVICE_READ,	/**< RDMA read, local read */
+	EFA_PROTO_TXE_HANDSHAKE,		/**< HANDSHAKE packet */
+	EFA_PROTO_TXE_ATOMIC,		/**< write, fetch and compare atomic */
+
+	/* rxe types; efa_proto_ope_is_rxe() relies on them coming last */
+	EFA_PROTO_RXE_MSG,		/**< eager, medium, long CTS */
+	EFA_PROTO_RXE_MSG_READ,		/**< long read, runt read */
+	EFA_PROTO_RXE_WRITE,		/**< eager write, long CTS write */
+	EFA_PROTO_RXE_WRITE_READ,		/**< long read write */
+	EFA_PROTO_RXE_READ_RSP,		/**< short RTR, long CTS RTR responder */
+	EFA_PROTO_RXE_ATOMIC,		/**< atomic responder */
+};
 
 /**
  * @brief EFA proto operation entry (ope)'s state
@@ -75,6 +109,35 @@ enum efa_proto_cuda_copy_method {
 };
 
 /**
+ * @brief progress of an ope that sends the data of a transfer
+ */
+struct efa_proto_ope_sender {
+	/** bytes the receiver allows to be sent */
+	int64_t window;
+	uint64_t bytes_sent;
+	uint64_t bytes_acked;
+	/** bytes sent in the REQ packets of a runt read */
+	uint64_t bytes_runt;
+	/** runt bytes sent and not yet completed */
+	uint64_t bytes_runt_in_flight;
+};
+
+/**
+ * @brief progress of an ope that receives the data of a transfer
+ */
+struct efa_proto_ope_receiver {
+	/** bytes the receiver allowed the sender to send */
+	int64_t window;
+	uint64_t bytes_received;
+	uint64_t bytes_received_via_mulreq;
+	uint64_t bytes_copied;
+	uint64_t bytes_queued_blocking_copy;
+	enum efa_proto_cuda_copy_method cuda_copy_method;
+	/** error from posting the next CTS of an rxe, or zero */
+	int cts_post_err;
+};
+
+/**
  * @brief EFA proto operation entry (ope)
  *
  */
@@ -94,20 +157,14 @@ struct efa_proto_ope {
 	struct efa_proto_ep *ep;
 	struct efa_proto_peer *peer;
 	struct efa_proto_proto *proto; /**< protocol selected for the operation; NULL when it uses none */
-	const struct efa_proto_atomic_proto *atomic_proto;
 
 	uint32_t tx_id;
 	uint32_t rx_id;
 	uint32_t op;
 
-	struct efa_proto_atomic_hdr atomic_hdr;
-	struct efa_proto_atomic_ex atomic_ex;
-
 	uint32_t msg_id;
 
 	uint64_t tag;
-
-	int64_t window;
 
 	uint64_t total_len;
 
@@ -138,9 +195,6 @@ struct efa_proto_ope {
 	uint32_t desc_gen[EFA_PROTO_IOV_LIMIT];
 	struct fid_mr *mr[EFA_PROTO_IOV_LIMIT];
 
-	size_t rma_iov_count;
-	struct fi_rma_iov rma_iov[EFA_PROTO_IOV_LIMIT];
-
 	struct fi_cq_tagged_entry cq_entry;
 
 	/* entry is linked with ope_longcts_send_list in efa_proto_ep */
@@ -162,50 +216,12 @@ struct efa_proto_ope {
 	/* linked with tx/rxe_list in rdm_peer */
 	struct dlist_entry peer_entry;
 
-	uint64_t bytes_runt;
-	uint64_t bytes_runt_in_flight;
-
-	/* the following variables are for RX operation only */
-	uint64_t bytes_received;
-	uint64_t bytes_received_via_mulreq;
-	uint64_t bytes_copied;
-	uint64_t bytes_queued_blocking_copy;
-
 #if ENABLE_DEBUG
 	/* linked with ope_recv_list in efa_proto_ep */
 	struct dlist_entry pending_recv_entry;
 #endif
 
 	size_t efa_outstanding_tx_ops;
-
-	struct efa_proto_pke *unexp_pkt;
-	char *atomrsp_data;
-	enum efa_proto_cuda_copy_method cuda_copy_method;
-	/* Pending error from posting the next CTS, or zero. */
-	int cts_post_err;
-	/* the rxe_map that the rxe is ever inserted */
-	struct efa_proto_rxe_map *rxe_map;
-	/* end of RX related variables */
-	/* the following variables are for TX operation only */
-	uint64_t bytes_acked;
-	uint64_t bytes_sent;
-	/* end of TX only variables */
-
-	uint64_t bytes_read_completed;
-	uint64_t bytes_read_submitted;
-	uint64_t bytes_read_total_len;
-	uint64_t bytes_read_offset;
-
-	/* counters for rma writes */
-	uint64_t bytes_write_completed;
-	uint64_t bytes_write_submitted;
-	uint64_t bytes_write_total_len;
-
-	/* used by peer SRX ops */
-	struct fi_peer_rx_entry *peer_rxe;
-
-	/** the source packet entry of a local read operation */
-	struct efa_proto_pke *local_read_pkt_entry;
 
 	/**
 	 * @brief The REQ packet type selected for this ope.
@@ -222,6 +238,498 @@ struct efa_proto_ope {
 	 */
 	int peer_error_prov_errno;
 };
+
+static_assert(EFA_PROTO_TXE_ATOMIC + 1 == EFA_PROTO_RXE_MSG,
+	      "every txe type comes before every rxe type");
+
+/**
+ * @brief Whether an ope is a txe
+ */
+static inline bool efa_proto_ope_is_txe(const struct efa_proto_ope *ope)
+{
+	return ope->type <= EFA_PROTO_TXE_ATOMIC;
+}
+
+/**
+ * @brief Whether an ope is an rxe
+ */
+static inline bool efa_proto_ope_is_rxe(const struct efa_proto_ope *ope)
+{
+	return ope->type >= EFA_PROTO_RXE_MSG;
+}
+
+/**
+ * @brief Which side of a transfer an ope is on
+ */
+static inline enum efa_proto_ope_side efa_proto_ope_side(const struct efa_proto_ope *ope)
+{
+	return efa_proto_ope_is_txe(ope) ? EFA_PROTO_TXE : EFA_PROTO_RXE;
+}
+
+/**
+ * @brief the remote memory an ope writes, reads or applies an atomic to
+ */
+struct efa_proto_ope_rma {
+	size_t rma_iov_count;
+	struct fi_rma_iov rma_iov[EFA_PROTO_IOV_LIMIT];
+};
+
+/**
+ * @brief progress of the RDMA reads an ope posts
+ */
+struct efa_proto_ope_read {
+	uint64_t bytes_read_completed;
+	uint64_t bytes_read_submitted;
+	uint64_t bytes_read_total_len;
+	uint64_t bytes_read_offset;
+};
+
+/**
+ * @brief progress of the RDMA writes a txe posts
+ */
+struct efa_proto_ope_write {
+	uint64_t bytes_write_completed;
+	uint64_t bytes_write_submitted;
+	uint64_t bytes_write_total_len;
+};
+
+/*
+ * Each TX protocol has its own txe struct, which embeds struct efa_proto_ope as
+ * its first member and adds only the groups that protocol uses.
+ *
+ * An RMA txe fills its remote iovs before its protocol is chosen, so every RMA
+ * and atomic txe starts with the rma group, and takes its protocol's type in
+ * place once the protocol is chosen.
+ */
+
+/** @brief txe of an eager message (EFA_PROTO_TXE_EAGER_MSG) */
+struct efa_proto_txe_eager_msg {
+	struct efa_proto_ope base;
+};
+
+/** @brief txe of a zero copy message (EFA_PROTO_TXE_ZERO_COPY_MSG) */
+struct efa_proto_txe_zero_copy_msg {
+	struct efa_proto_ope base;
+};
+
+/** @brief txe of a medium message (EFA_PROTO_TXE_MEDIUM_MSG) */
+struct efa_proto_txe_medium_msg {
+	struct efa_proto_ope base;
+	struct efa_proto_ope_sender sender;
+};
+
+/** @brief txe of a long CTS message (EFA_PROTO_TXE_LONGCTS_MSG) */
+struct efa_proto_txe_longcts_msg {
+	struct efa_proto_ope base;
+	struct efa_proto_ope_sender sender;
+};
+
+/** @brief txe of a long read message (EFA_PROTO_TXE_LONGREAD_MSG) */
+struct efa_proto_txe_longread_msg {
+	struct efa_proto_ope base;
+	struct efa_proto_ope_sender sender;
+};
+
+/** @brief txe of a runt read message (EFA_PROTO_TXE_RUNTREAD_MSG) */
+struct efa_proto_txe_runtread_msg {
+	struct efa_proto_ope base;
+	struct efa_proto_ope_sender sender;
+};
+
+/**
+ * @brief The start of every RMA and atomic txe, and the txe of an RMA waiting
+ * for the peer's handshake (EFA_PROTO_TXE_RMA_BEFORE_HANDSHAKE)
+ */
+struct efa_proto_txe_rma {
+	struct efa_proto_ope base;
+	struct efa_proto_ope_rma rma;
+};
+
+/** @brief txe of an emulated eager write (EFA_PROTO_TXE_EAGER_WRITE) */
+struct efa_proto_txe_eager_write {
+	struct efa_proto_ope base;
+	struct efa_proto_ope_rma rma;
+};
+
+/** @brief txe of an emulated long CTS write (EFA_PROTO_TXE_LONGCTS_WRITE) */
+struct efa_proto_txe_longcts_write {
+	struct efa_proto_ope base;
+	struct efa_proto_ope_rma rma;
+	struct efa_proto_ope_sender sender;
+};
+
+/** @brief txe of an emulated long read write (EFA_PROTO_TXE_LONGREAD_WRITE) */
+struct efa_proto_txe_longread_write {
+	struct efa_proto_ope base;
+	struct efa_proto_ope_rma rma;
+	struct efa_proto_ope_sender sender;
+};
+
+/** @brief txe of an emulated short read (EFA_PROTO_TXE_SHORT_RTR) */
+struct efa_proto_txe_short_rtr {
+	struct efa_proto_ope base;
+	struct efa_proto_ope_rma rma;
+	struct efa_proto_ope_receiver receiver;
+};
+
+/** @brief txe of an emulated long CTS read (EFA_PROTO_TXE_LONGCTS_RTR) */
+struct efa_proto_txe_longcts_rtr {
+	struct efa_proto_ope base;
+	struct efa_proto_ope_rma rma;
+	struct efa_proto_ope_receiver receiver;
+};
+
+/** @brief txe of an RDMA write (EFA_PROTO_TXE_DEVICE_WRITE) */
+struct efa_proto_txe_device_write {
+	struct efa_proto_ope base;
+	struct efa_proto_ope_rma rma;
+	struct efa_proto_ope_write write;
+};
+
+/** @brief txe of an RDMA read or a local read (EFA_PROTO_TXE_DEVICE_READ) */
+struct efa_proto_txe_device_read {
+	struct efa_proto_ope base;
+	struct efa_proto_ope_rma rma;
+	struct efa_proto_ope_read read;
+	/** the source packet entry of a local read */
+	struct efa_proto_pke *local_read_pkt_entry;
+};
+
+/** @brief txe of an atomic operation (EFA_PROTO_TXE_ATOMIC) */
+struct efa_proto_txe_atomic {
+	struct efa_proto_ope base;
+	struct efa_proto_ope_rma rma;
+	struct efa_proto_atomic_hdr atomic_hdr;
+	const struct efa_proto_atomic_proto *atomic_proto;
+	/** only fetch and compare atomics use this */
+	struct efa_proto_atomic_ex atomic_ex;
+};
+
+#define EFA_PROTO_TXE_ASSERT_RMA_FIRST(type)					\
+	static_assert(offsetof(type, rma) == offsetof(struct efa_proto_txe_rma, rma), \
+		      #type " must start with the rma group")
+EFA_PROTO_TXE_ASSERT_RMA_FIRST(struct efa_proto_txe_eager_write);
+EFA_PROTO_TXE_ASSERT_RMA_FIRST(struct efa_proto_txe_longcts_write);
+EFA_PROTO_TXE_ASSERT_RMA_FIRST(struct efa_proto_txe_longread_write);
+EFA_PROTO_TXE_ASSERT_RMA_FIRST(struct efa_proto_txe_short_rtr);
+EFA_PROTO_TXE_ASSERT_RMA_FIRST(struct efa_proto_txe_longcts_rtr);
+EFA_PROTO_TXE_ASSERT_RMA_FIRST(struct efa_proto_txe_device_write);
+EFA_PROTO_TXE_ASSERT_RMA_FIRST(struct efa_proto_txe_device_read);
+EFA_PROTO_TXE_ASSERT_RMA_FIRST(struct efa_proto_txe_atomic);
+
+/**
+ * @brief rxe of a message (EFA_PROTO_RXE_MSG and EFA_PROTO_RXE_MSG_READ)
+ *
+ * Only EFA_PROTO_RXE_MSG_READ uses the rma and read groups.
+ */
+struct efa_proto_rxe_msg {
+	struct efa_proto_ope base;
+	struct efa_proto_ope_receiver receiver;
+	/** unexpected packets held until the message is matched */
+	struct efa_proto_pke *unexp_pkt;
+	/** used by peer SRX ops */
+	struct fi_peer_rx_entry *peer_rxe;
+	/** the rxe_map this rxe was inserted into */
+	struct efa_proto_rxe_map *rxe_map;
+	/** bytes the sender sent in the REQ packets of a runt read */
+	uint64_t bytes_runt;
+	struct efa_proto_ope_rma rma;
+	struct efa_proto_ope_read read;
+};
+
+/**
+ * @brief rxe of an emulated write (EFA_PROTO_RXE_WRITE and
+ * EFA_PROTO_RXE_WRITE_READ)
+ *
+ * Only EFA_PROTO_RXE_WRITE_READ uses the rma and read groups.
+ */
+struct efa_proto_rxe_write {
+	struct efa_proto_ope base;
+	struct efa_proto_ope_receiver receiver;
+	struct efa_proto_ope_rma rma;
+	struct efa_proto_ope_read read;
+};
+
+/**
+ * @brief rxe of an emulated read responder (EFA_PROTO_RXE_READ_RSP)
+ */
+struct efa_proto_rxe_read_rsp {
+	struct efa_proto_ope base;
+	struct efa_proto_ope_sender sender;
+};
+
+/**
+ * @brief rxe of an atomic responder (EFA_PROTO_RXE_ATOMIC)
+ */
+struct efa_proto_rxe_atomic {
+	struct efa_proto_ope base;
+	struct efa_proto_atomic_hdr atomic_hdr;
+	char *atomrsp_data;
+};
+
+/**
+ * @brief An entry of the txe pool, which holds a txe of any type.
+ */
+union efa_proto_txe_slot {
+	struct efa_proto_ope base;
+	struct efa_proto_txe_eager_msg eager_msg;
+	struct efa_proto_txe_zero_copy_msg zero_copy_msg;
+	struct efa_proto_txe_medium_msg medium_msg;
+	struct efa_proto_txe_longcts_msg longcts_msg;
+	struct efa_proto_txe_longread_msg longread_msg;
+	struct efa_proto_txe_runtread_msg runtread_msg;
+	struct efa_proto_txe_rma rma;
+	struct efa_proto_txe_eager_write eager_write;
+	struct efa_proto_txe_longcts_write longcts_write;
+	struct efa_proto_txe_longread_write longread_write;
+	struct efa_proto_txe_short_rtr short_rtr;
+	struct efa_proto_txe_longcts_rtr longcts_rtr;
+	struct efa_proto_txe_device_write device_write;
+	struct efa_proto_txe_device_read device_read;
+	struct efa_proto_txe_atomic atomic;
+};
+
+/**
+ * @brief An entry of the rxe pool, which holds an rxe of any type.
+ */
+union efa_proto_rxe_slot {
+	struct efa_proto_ope base;
+	struct efa_proto_rxe_msg msg;
+	struct efa_proto_rxe_write write;
+	struct efa_proto_rxe_read_rsp read_rsp;
+	struct efa_proto_rxe_atomic atomic;
+};
+
+/*
+ * An rxe that tracks send or receive progress keeps it right after the
+ * header, so efa_proto_ep_alloc_rxe() clears that space whatever the type.
+ */
+static_assert(offsetof(struct efa_proto_rxe_msg, receiver) ==
+	      sizeof(struct efa_proto_ope),
+	      "a message rxe must keep its receive progress after the header");
+static_assert(offsetof(struct efa_proto_rxe_write, receiver) ==
+	      sizeof(struct efa_proto_ope),
+	      "a write rxe must keep its receive progress after the header");
+static_assert(offsetof(struct efa_proto_rxe_read_rsp, sender) ==
+	      sizeof(struct efa_proto_ope),
+	      "a read responder must keep its send progress after the header");
+static_assert(sizeof(struct efa_proto_ope_sender) <=
+	      sizeof(struct efa_proto_ope_receiver),
+	      "clearing the receive progress also clears the send progress");
+
+static inline struct efa_proto_txe_atomic *efa_proto_txe_atomic(struct efa_proto_ope *txe)
+{
+	assert(txe->type == EFA_PROTO_TXE_ATOMIC);
+	return (struct efa_proto_txe_atomic *) txe;
+}
+
+static inline struct efa_proto_rxe_atomic *efa_proto_rxe_atomic(struct efa_proto_ope *rxe)
+{
+	assert(rxe->type == EFA_PROTO_RXE_ATOMIC);
+	return (struct efa_proto_rxe_atomic *) rxe;
+}
+
+/**
+ * @brief Whether a txe is an RMA txe
+ */
+static inline bool efa_proto_txe_is_rma(const struct efa_proto_ope *txe)
+{
+	return txe->type >= EFA_PROTO_TXE_RMA_BEFORE_HANDSHAKE &&
+	       txe->type <= EFA_PROTO_TXE_DEVICE_READ;
+}
+
+/**
+ * @brief The rma group every RMA and atomic txe starts with
+ */
+static inline struct efa_proto_txe_rma *efa_proto_txe_rma(struct efa_proto_ope *txe)
+{
+	assert(efa_proto_txe_is_rma(txe) || txe->type == EFA_PROTO_TXE_ATOMIC);
+	return (struct efa_proto_txe_rma *) txe;
+}
+
+static inline struct efa_proto_txe_device_read *efa_proto_txe_device_read(struct efa_proto_ope *txe)
+{
+	assert(txe->type == EFA_PROTO_TXE_DEVICE_READ);
+	return (struct efa_proto_txe_device_read *) txe;
+}
+
+/**
+ * @brief Whether an rxe is a message rxe
+ */
+static inline bool efa_proto_rxe_is_msg(const struct efa_proto_ope *rxe)
+{
+	return rxe->type == EFA_PROTO_RXE_MSG ||
+	       rxe->type == EFA_PROTO_RXE_MSG_READ;
+}
+
+static inline struct efa_proto_rxe_msg *efa_proto_rxe_msg(struct efa_proto_ope *rxe)
+{
+	assert(efa_proto_rxe_is_msg(rxe));
+	return (struct efa_proto_rxe_msg *) rxe;
+}
+
+static inline struct efa_proto_rxe_write *efa_proto_rxe_write(struct efa_proto_ope *rxe)
+{
+	assert(rxe->type == EFA_PROTO_RXE_WRITE ||
+	       rxe->type == EFA_PROTO_RXE_WRITE_READ);
+	return (struct efa_proto_rxe_write *) rxe;
+}
+
+static inline struct efa_proto_rxe_read_rsp *efa_proto_rxe_read_rsp(struct efa_proto_ope *rxe)
+{
+	assert(rxe->type == EFA_PROTO_RXE_READ_RSP);
+	return (struct efa_proto_rxe_read_rsp *) rxe;
+}
+
+/**
+ * @brief Whether an ope has the rma group.
+ */
+static inline bool efa_proto_ope_has_rma(const struct efa_proto_ope *ope)
+{
+	return efa_proto_txe_is_rma(ope) ||
+	       ope->type == EFA_PROTO_TXE_ATOMIC ||
+	       ope->type == EFA_PROTO_RXE_MSG_READ ||
+	       ope->type == EFA_PROTO_RXE_WRITE_READ;
+}
+
+/**
+ * @brief The remote memory of an RMA or atomic txe, or of an rxe that reads
+ * its data from the sender.
+ */
+static inline struct efa_proto_ope_rma *efa_proto_ope_rma(struct efa_proto_ope *ope)
+{
+	switch (ope->type) {
+	case EFA_PROTO_RXE_MSG_READ:
+		return &efa_proto_rxe_msg(ope)->rma;
+	case EFA_PROTO_RXE_WRITE_READ:
+		return &efa_proto_rxe_write(ope)->rma;
+	default:
+		return &efa_proto_txe_rma(ope)->rma;
+	}
+}
+
+/**
+ * @brief The RDMA read progress of a device read txe, or of an rxe that reads
+ * its data from the sender.
+ */
+static inline struct efa_proto_ope_read *efa_proto_ope_read(struct efa_proto_ope *ope)
+{
+	switch (ope->type) {
+	case EFA_PROTO_RXE_MSG_READ:
+		return &efa_proto_rxe_msg(ope)->read;
+	case EFA_PROTO_RXE_WRITE_READ:
+		return &efa_proto_rxe_write(ope)->read;
+	default:
+		return &efa_proto_txe_device_read(ope)->read;
+	}
+}
+
+/**
+ * @brief Whether an ope tracks send progress.
+ */
+static inline bool efa_proto_ope_has_sender(const struct efa_proto_ope *ope)
+{
+	switch (ope->type) {
+	case EFA_PROTO_TXE_MEDIUM_MSG:
+	case EFA_PROTO_TXE_LONGCTS_MSG:
+	case EFA_PROTO_TXE_LONGREAD_MSG:
+	case EFA_PROTO_TXE_RUNTREAD_MSG:
+	case EFA_PROTO_TXE_LONGCTS_WRITE:
+	case EFA_PROTO_TXE_LONGREAD_WRITE:
+	case EFA_PROTO_RXE_READ_RSP:
+		return true;
+	default:
+		return false;
+	}
+}
+
+/**
+ * @brief Whether an ope has the receiver group.
+ */
+static inline bool efa_proto_ope_has_receiver(const struct efa_proto_ope *ope)
+{
+	switch (ope->type) {
+	case EFA_PROTO_TXE_SHORT_RTR:
+	case EFA_PROTO_TXE_LONGCTS_RTR:
+	case EFA_PROTO_RXE_MSG:
+	case EFA_PROTO_RXE_MSG_READ:
+	case EFA_PROTO_RXE_WRITE:
+	case EFA_PROTO_RXE_WRITE_READ:
+		return true;
+	default:
+		return false;
+	}
+}
+
+/**
+ * @brief The send progress of an ope that sends a transfer's data.
+ */
+static inline struct efa_proto_ope_sender *efa_proto_ope_sender(struct efa_proto_ope *ope)
+{
+	switch (ope->type) {
+	case EFA_PROTO_TXE_LONGCTS_MSG:
+		return &((struct efa_proto_txe_longcts_msg *) ope)->sender;
+	case EFA_PROTO_TXE_MEDIUM_MSG:
+		return &((struct efa_proto_txe_medium_msg *) ope)->sender;
+	case EFA_PROTO_TXE_LONGREAD_MSG:
+		return &((struct efa_proto_txe_longread_msg *) ope)->sender;
+	case EFA_PROTO_TXE_RUNTREAD_MSG:
+		return &((struct efa_proto_txe_runtread_msg *) ope)->sender;
+	case EFA_PROTO_TXE_LONGCTS_WRITE:
+		return &((struct efa_proto_txe_longcts_write *) ope)->sender;
+	case EFA_PROTO_TXE_LONGREAD_WRITE:
+		return &((struct efa_proto_txe_longread_write *) ope)->sender;
+	default:
+		return &efa_proto_rxe_read_rsp(ope)->sender;
+	}
+}
+
+/**
+ * @brief The receive progress of an ope that receives a transfer's data.
+ */
+static inline struct efa_proto_ope_receiver *efa_proto_ope_receiver(struct efa_proto_ope *ope)
+{
+	switch (ope->type) {
+	case EFA_PROTO_RXE_MSG:
+	case EFA_PROTO_RXE_MSG_READ:
+		return &efa_proto_rxe_msg(ope)->receiver;
+	case EFA_PROTO_RXE_WRITE:
+	case EFA_PROTO_RXE_WRITE_READ:
+		return &efa_proto_rxe_write(ope)->receiver;
+	case EFA_PROTO_TXE_SHORT_RTR:
+		return &((struct efa_proto_txe_short_rtr *) ope)->receiver;
+	default:
+		assert(ope->type == EFA_PROTO_TXE_LONGCTS_RTR);
+		return &((struct efa_proto_txe_longcts_rtr *) ope)->receiver;
+	}
+}
+
+/**
+ * @brief The error from posting an rxe's next CTS, or zero.
+ */
+static inline int efa_proto_rxe_cts_post_err(struct efa_proto_ope *rxe)
+{
+	assert(efa_proto_ope_is_rxe(rxe));
+	switch (rxe->type) {
+	case EFA_PROTO_RXE_MSG:
+	case EFA_PROTO_RXE_MSG_READ:
+		return efa_proto_rxe_msg(rxe)->receiver.cts_post_err;
+	case EFA_PROTO_RXE_WRITE:
+	case EFA_PROTO_RXE_WRITE_READ:
+		return efa_proto_rxe_write(rxe)->receiver.cts_post_err;
+	default:
+		return 0;
+	}
+}
+
+/**
+ * @brief The RDMA write progress of a device write txe.
+ */
+static inline struct efa_proto_ope_write *efa_proto_txe_write(struct efa_proto_ope *txe)
+{
+	assert(txe->type == EFA_PROTO_TXE_DEVICE_WRITE);
+	return &((struct efa_proto_txe_device_write *) txe)->write;
+}
 
 /* Every bit set is reserved as an ope id that is never legal, so a peer-owned
  * id that has not been learned yet cannot be mistaken for a pool index. */
@@ -310,18 +818,20 @@ static inline uint32_t efa_proto_ope_get_ope_id(struct efa_proto_ope *ope)
 {
 	size_t index = ofi_buf_index(ope);
 
+	/* the type picks the id's side, so it must be set first */
+	assert(ope->type);
 	/* each index must fit the id field that will carry it */
-	if (ope->type == EFA_PROTO_RXE) {
+	if (efa_proto_ope_is_rxe(ope)) {
 		assert(index <= EFA_PROTO_OPE_ID_MASK);
 		return (uint32_t) index;	/* the clear tag marks it rxe */
 	}
 
-	assert(ope->type == EFA_PROTO_TXE);
 	assert(index <= EFA_PROTO_TXE_ID_INDEX_MASK);
 	return EFA_PROTO_OPE_ID_TAG |
 	       ((uint32_t) ope->gen << EFA_PROTO_TXE_ID_GEN_SHIFT) |
 	       (uint32_t) index;
 }
+
 /**
  * @brief Initialize the txe fields that every TX path needs.
  *
@@ -335,14 +845,16 @@ void efa_proto_txe_construct_common(struct efa_proto_ope *txe,
 				  struct efa_proto_ep *ep,
 				  struct efa_proto_peer *peer,
 				  const struct fi_msg *msg,
-				  uint32_t op, uint64_t fi_flags,
+				  uint32_t op, enum efa_proto_ope_type type,
+				  uint64_t fi_flags,
 				  uint32_t internal_flags);
 
 void efa_proto_txe_construct(struct efa_proto_ope *txe,
 			   struct efa_proto_ep *ep,
 		      	   struct efa_proto_peer *peer,
 			   const struct fi_msg *msg,
-			   uint32_t op, uint64_t fi_flags,
+			   uint32_t op, enum efa_proto_ope_type type,
+			   uint64_t fi_flags,
 			   uint32_t internal_flags);
 
 void efa_proto_txe_release(struct efa_proto_ope *txe);
@@ -354,6 +866,8 @@ void efa_proto_rxe_release(struct efa_proto_ope *rxe);
 void efa_proto_rxe_release_control_error_if_drained(struct efa_proto_ope *rxe, int pkt_type);
 
 void efa_proto_rxe_release_internal(struct efa_proto_ope *rxe);
+
+enum efa_proto_ope_type efa_proto_pke_rtm_rxe_type(struct efa_proto_pke *pkt_entry);
 
 /* The follow flags are applied to the internal_flags field
  * of an efa_proto_ope*/
@@ -615,9 +1129,10 @@ static inline bool efa_proto_ope_drained(struct efa_proto_ope *ope)
  * @brief Whether all of an ope's data is acked, none of its packets are in
  * flight, and none of its work is queued to be sent.
  */
-static inline bool efa_proto_ope_send_done(struct efa_proto_ope *ope)
+static inline bool efa_proto_ope_send_done(struct efa_proto_ope *ope,
+					 const struct efa_proto_ope_sender *sender)
 {
-	return ope->total_len == ope->bytes_acked &&
+	return ope->total_len == sender->bytes_acked &&
 	       efa_proto_ope_drained(ope);
 }
 

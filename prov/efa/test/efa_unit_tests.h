@@ -27,6 +27,22 @@
 #include "protocols/efa_proto_proto_short_rtr.h"
 #include "protocols/efa_proto_proto_longcts_rtr.h"
 
+/* the type an rxe of this op is allocated with in a test */
+static inline uint8_t efa_test_rxe_type_of_op(uint32_t op)
+{
+	switch (op) {
+	case ofi_op_msg:
+	case ofi_op_tagged:
+		return EFA_PROTO_RXE_MSG_READ;
+	case ofi_op_write:
+		return EFA_PROTO_RXE_WRITE_READ;
+	case ofi_op_read_rsp:
+		return EFA_PROTO_RXE_READ_RSP;
+	default:
+		return EFA_PROTO_RXE_ATOMIC;
+	}
+}
+
 /**
  * Maximum value of hardware completion counters on the EFA device.
  * Used to mock hardware counter support in unit tests.
@@ -121,6 +137,17 @@ void efa_unit_test_construct_handshake_pkt_for_receive(struct efa_proto_pke *pkt
 
 struct efa_proto_ope *efa_unit_test_alloc_txe(struct efa_resource *resource, uint32_t op);
 
+void efa_unit_test_txe_construct(struct efa_proto_ope *txe,
+				 struct efa_proto_ep *ep,
+				 struct efa_proto_peer *peer,
+				 const struct fi_msg *msg, uint32_t op,
+				 enum efa_proto_ope_type type,
+				 uint64_t fi_flags, uint32_t internal_flags);
+
+struct efa_proto_ope *efa_unit_test_alloc_txe_of_type(struct efa_resource *resource,
+						 uint32_t op,
+						 enum efa_proto_ope_type type);
+
 struct efa_proto_ope *efa_unit_test_alloc_rxe(struct efa_resource *resource, uint32_t op);
 
 void efa_unit_test_set_pke_handler(struct efa_proto_pke *pkt_entry);
@@ -185,6 +212,7 @@ void test_efa_proto_ep_pkt_pool_page_alignment(void **state);
 void test_efa_proto_ep_write_queue_before_handshake(void **state);
 void test_efa_proto_ep_read_queue_before_handshake(void **state);
 void test_efa_proto_ep_trigger_handshake(void **state);
+void test_efa_proto_ep_trigger_handshake_reused_slot(void **state);
 void test_efa_proto_txe_construct_splits_internal_flags(void **state);
 void test_efa_proto_read_copy_pkt_pool_128_alignment(void **state);
 void test_efa_proto_ep_send_with_shm_no_copy(void **state);
@@ -595,6 +623,9 @@ void test_efa_proto_pke_init_peer_error_for_ope_ope_index(void **state);
 void test_efa_proto_pke_init_peer_error_for_ope_unlearned_op_id(void **state);
 void test_efa_proto_pke_handle_cts_recv_grants_window(void **state);
 void test_efa_proto_pke_handle_cts_recv_drops_stale_id(void **state);
+void test_efa_proto_pke_drop_pkt_for_ope_without_progress(void **state);
+void test_efa_proto_pke_drop_atomrsp_for_non_atomic_txe(void **state);
+void test_efa_proto_pke_drop_atomrsp_for_write_atomic_txe(void **state);
 void test_efa_proto_pke_handle_late_longcts_drains_txe(void **state);
 void test_efa_proto_pke_init_peer_error_for_ope_medium_msg_id(void **state);
 void test_efa_proto_pke_init_peer_error_for_ope_runtread(void **state);
@@ -847,13 +878,13 @@ int efa_unit_test_get_dlist_length(struct dlist_entry *head)
 
 /*
  * efa-proto tx and rx entries are tracked on the shared base_ep.ope_list,
- * differentiated by efa_proto_ope::type. These helpers count / fetch entries
- * of a given type (EFA_PROTO_TXE or EFA_PROTO_RXE) so tests can reason about
+ * differentiated by efa_proto_ope_side(). These helpers count / fetch entries
+ * of a given side (EFA_PROTO_TXE or EFA_PROTO_RXE) so tests can reason about
  * tx and rx entries independently.
  */
 static inline
 int efa_unit_test_get_ope_list_length(struct efa_proto_ep *ep,
-				      enum efa_proto_ope_type type)
+				      enum efa_proto_ope_side side)
 {
 	int i = 0;
 	struct dlist_entry *item;
@@ -861,7 +892,7 @@ int efa_unit_test_get_ope_list_length(struct efa_proto_ep *ep,
 
 	dlist_foreach(&ep->base_ep.ope_list, item) {
 		ope = container_of(item, struct efa_proto_ope, ep_entry);
-		if (ope->type == type)
+		if (efa_proto_ope_side(ope) == side)
 			i++;
 	}
 
@@ -870,14 +901,14 @@ int efa_unit_test_get_ope_list_length(struct efa_proto_ep *ep,
 
 static inline
 struct efa_proto_ope *efa_unit_test_get_first_ope(struct efa_proto_ep *ep,
-						enum efa_proto_ope_type type)
+						enum efa_proto_ope_side side)
 {
 	struct dlist_entry *item;
 	struct efa_proto_ope *ope;
 
 	dlist_foreach(&ep->base_ep.ope_list, item) {
 		ope = container_of(item, struct efa_proto_ope, ep_entry);
-		if (ope->type == type)
+		if (efa_proto_ope_side(ope) == side)
 			return ope;
 	}
 
