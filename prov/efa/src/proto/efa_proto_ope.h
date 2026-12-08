@@ -456,8 +456,16 @@ EFA_ASSERT_FIELD_MAX_CACHELINES(struct efa_proto_txe_rma, rma, 2);
 /** @brief txe of an emulated eager write (EFA_PROTO_TXE_EAGER_WRITE) */
 struct efa_proto_txe_eager_write {
 	struct efa_proto_ope base;
+	/* --- cacheline 5 boundary (320 bytes) --- */
 	struct efa_proto_ope_rma rma;
 };
+
+#if !ENABLE_DEBUG
+EFA_ASSERT_FIELD_STARTS_CACHELINE(struct efa_proto_txe_eager_write, base);
+EFA_ASSERT_FIELD_MAX_CACHELINES(struct efa_proto_txe_eager_write, base, 5);
+EFA_ASSERT_FIELD_STARTS_CACHELINE(struct efa_proto_txe_eager_write, rma);
+EFA_ASSERT_FIELD_MAX_CACHELINES(struct efa_proto_txe_eager_write, rma, 2);
+#endif
 
 /** @brief txe of an emulated long CTS write (EFA_PROTO_TXE_LONGCTS_WRITE) */
 struct efa_proto_txe_longcts_write {
