@@ -368,6 +368,11 @@ struct efa_proto_txe_eager_msg {
 	struct efa_proto_ope base;
 };
 
+#if !ENABLE_DEBUG
+EFA_ASSERT_FIELD_STARTS_CACHELINE(struct efa_proto_txe_eager_msg, base);
+EFA_ASSERT_FIELD_MAX_CACHELINES(struct efa_proto_txe_eager_msg, base, 5);
+#endif
+
 /** @brief txe of a zero copy message (EFA_PROTO_TXE_ZERO_COPY_MSG) */
 struct efa_proto_txe_zero_copy_msg {
 	struct efa_proto_ope base;
