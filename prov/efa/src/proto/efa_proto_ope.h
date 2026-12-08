@@ -426,8 +426,15 @@ EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_txe_longread_msg, sender, 5);
 /** @brief txe of a runt read message (EFA_PROTO_TXE_RUNTREAD_MSG) */
 struct efa_proto_txe_runtread_msg {
 	struct efa_proto_ope base;
+	/* --- cacheline 5 boundary (320 bytes) --- */
 	struct efa_proto_ope_sender sender;
 };
+
+#if !ENABLE_DEBUG
+EFA_ASSERT_FIELD_STARTS_CACHELINE(struct efa_proto_txe_runtread_msg, base);
+EFA_ASSERT_FIELD_MAX_CACHELINES(struct efa_proto_txe_runtread_msg, base, 5);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_txe_runtread_msg, sender, 5);
+#endif
 
 /**
  * @brief The start of every RMA and atomic txe, and the txe of an RMA waiting
