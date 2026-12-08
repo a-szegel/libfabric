@@ -503,6 +503,24 @@ int efa_test_rma_choice_error_frees_txe(
 	struct fid_ep *ep, struct fid_av *av, struct fid_domain *domain,
 	bool read, struct efa_test_proto_rma_choice_error_result *out);
 
+struct efa_test_proto_rma_choice_mr_result {
+	int cache_available;
+	ssize_t ret;
+	size_t lru_before;
+	size_t lru_after;
+	size_t ope_list_after;
+};
+
+/**
+ * @brief Post a 64 byte RMA write without a descriptor whose protocol cannot
+ * be chosen after choosing registered its buffer: long read write registers
+ * it before its size bound rejects the write, and the bounds rule out eager
+ * and long CTS write. The caller saves and restores the protocol globals.
+ */
+int efa_test_rma_choice_error_releases_mr(
+	struct fid_ep *ep, struct fid_av *av, struct fid_domain *domain,
+	struct efa_test_proto_rma_choice_mr_result *out);
+
 #ifdef __cplusplus
 }
 #endif
