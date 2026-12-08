@@ -479,6 +479,9 @@ struct efa_proto_ope *efa_unit_test_alloc_txe_of_type(struct efa_resource *resou
 		return NULL;
 
 	efa_proto_txe_construct(txe, efa_proto_ep, peer, &msg, op, type, 0, 0);
+	/* the caller sets the remote iovs it needs */
+	if (efa_proto_ope_has_rma(txe))
+		efa_proto_ope_rma(txe)->rma_iov_count = 0;
 	return txe;
 }
 

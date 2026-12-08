@@ -205,6 +205,7 @@ void test_efa_proto_ep_pkt_pool_page_alignment(void **state);
 void test_efa_proto_ep_write_queue_before_handshake(void **state);
 void test_efa_proto_ep_read_queue_before_handshake(void **state);
 void test_efa_proto_ep_trigger_handshake(void **state);
+void test_efa_proto_ep_trigger_handshake_reused_slot(void **state);
 void test_efa_proto_txe_construct_splits_internal_flags(void **state);
 void test_efa_proto_read_copy_pkt_pool_128_alignment(void **state);
 void test_efa_proto_ep_send_with_shm_no_copy(void **state);

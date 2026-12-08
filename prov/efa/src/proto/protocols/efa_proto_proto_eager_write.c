@@ -48,7 +48,7 @@ ssize_t efa_proto_proto_eager_write_init_rtw(struct efa_proto_pke *pkt_entry,
 	assert(txe->op == ofi_op_write);
 
 	rtw_hdr = (struct efa_proto_eager_rtw_hdr *)pkt_entry->wiredata;
-	rtw_hdr->rma_iov_count = txe->rma_iov_count;
+	rtw_hdr->rma_iov_count = efa_proto_txe_rma(txe)->rma.rma_iov_count;
 	efa_proto_pke_init_req_hdr_common(pkt_entry, EFA_PROTO_EAGER_RTW_PKT, txe);
 	pkt_entry->handle_pke =
 		&efa_proto_proto_eager_write_handle_rtw_send_completion;
@@ -78,7 +78,7 @@ static ssize_t efa_proto_proto_eager_write_init_dc_rtw(struct efa_proto_pke *pkt
 
 	txe->internal_flags |= EFA_PROTO_TXE_DELIVERY_COMPLETE_REQUESTED;
 	dc_eager_rtw_hdr = (struct efa_proto_dc_eager_rtw_hdr *)pkt_entry->wiredata;
-	dc_eager_rtw_hdr->rma_iov_count = txe->rma_iov_count;
+	dc_eager_rtw_hdr->rma_iov_count = efa_proto_txe_rma(txe)->rma.rma_iov_count;
 	efa_proto_pke_init_req_hdr_common(pkt_entry, EFA_PROTO_DC_EAGER_RTW_PKT, txe);
 	pkt_entry->handle_pke =
 		&efa_proto_proto_eager_write_handle_rtw_send_completion;
@@ -245,7 +245,7 @@ static bool efa_proto_proto_eager_write_can_use(struct efa_proto_proto *proto,
 		return false;
 
 	max_data_offset = efa_proto_pkt_type_get_req_hdr_size(
-		req_pkt_type, header_flags, txe->rma_iov_count);
+		req_pkt_type, header_flags, efa_proto_txe_rma(txe)->rma.rma_iov_count);
 	max_rtw_data_capacity = txe->ep->mtu_size - max_data_offset;
 
 	return txe->total_len <= max_rtw_data_capacity;

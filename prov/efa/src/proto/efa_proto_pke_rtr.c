@@ -25,18 +25,20 @@ void efa_proto_pke_init_rtr_common(struct efa_proto_pke *pkt_entry,
 {
 	struct efa_proto_rtr_hdr *rtr_hdr;
 	int i;
+	struct efa_proto_ope_rma *rma;
 
 	assert(txe->op == ofi_op_read_req);
 	rtr_hdr = (struct efa_proto_rtr_hdr *)pkt_entry->wiredata;
-	rtr_hdr->rma_iov_count = txe->rma_iov_count;
+	rma = efa_proto_ope_rma(txe);
+	rtr_hdr->rma_iov_count = rma->rma_iov_count;
 	efa_proto_pke_init_req_hdr_common(pkt_entry, pkt_type, txe);
 	rtr_hdr->msg_length = txe->total_len;
 	rtr_hdr->recv_id = txe->tx_id;
 	rtr_hdr->recv_length = window;
-	for (i = 0; i < txe->rma_iov_count; ++i) {
-		rtr_hdr->rma_iov[i].addr = txe->rma_iov[i].addr;
-		rtr_hdr->rma_iov[i].len = txe->rma_iov[i].len;
-		rtr_hdr->rma_iov[i].key = txe->rma_iov[i].key;
+	for (i = 0; i < rma->rma_iov_count; ++i) {
+		rtr_hdr->rma_iov[i].addr = rma->rma_iov[i].addr;
+		rtr_hdr->rma_iov[i].len = rma->rma_iov[i].len;
+		rtr_hdr->rma_iov[i].key = rma->rma_iov[i].key;
 	}
 
 	pkt_entry->pkt_size = efa_proto_pke_get_req_hdr_size(pkt_entry);

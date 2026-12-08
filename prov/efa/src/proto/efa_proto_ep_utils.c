@@ -293,7 +293,8 @@ struct efa_proto_ope *efa_proto_ep_alloc_rxe(struct efa_proto_ep *ep,
 	rxe->peer_rxe = NULL;
 	rxe->unexp_pkt = NULL;
 	rxe->rxe_map = NULL;
-	rxe->bytes_read_total_len = 0;
+	if (type == EFA_PROTO_RXE_MSG_READ)
+		efa_proto_ope_read(rxe)->bytes_read_total_len = 0;
 
 	switch (op) {
 	case ofi_op_tagged:
@@ -695,6 +696,8 @@ static ssize_t efa_proto_ep_handshake_common(struct efa_proto_ep *ep, struct efa
 
 	if (trigger_mode) {
 		txe->msg_id = -1;
+		/* the trigger writes nothing, so it names no remote iovs */
+		efa_proto_ope_rma(txe)->rma_iov_count = 0;
 		err = efa_proto_proto_eager_write_init_rtw(pkt_entry, txe);
 		efa_proto_tracepoint(trigger_handshake_begin, 0, 0, txe->msg_id,
 				   (size_t) txe->cq_entry.op_context, txe->total_len);
