@@ -613,6 +613,7 @@ EFA_PROTO_TXE_ASSERT_RMA_FIRST(struct efa_proto_txe_atomic);
  */
 struct efa_proto_rxe_msg {
 	struct efa_proto_ope base;
+	/* --- cacheline 5 boundary (320 bytes) --- */
 	/* what matching reads, and the progress of a read based receive */
 	/** unexpected packets held until the message is matched */
 	struct efa_proto_pke *unexp_pkt;
@@ -623,10 +624,23 @@ struct efa_proto_rxe_msg {
 	/** bytes the sender sent in the REQ packets of a runt read */
 	uint64_t bytes_runt;
 	struct efa_proto_ope_read read;
+	/* --- cacheline 6 boundary (384 bytes) --- */
 	/* what receiving the data reads */
 	struct efa_proto_ope_receiver receiver;
 	struct efa_proto_ope_rma rma;
 };
+
+#if !ENABLE_DEBUG
+EFA_ASSERT_FIELD_STARTS_CACHELINE(struct efa_proto_rxe_msg, base);
+EFA_ASSERT_FIELD_MAX_CACHELINES(struct efa_proto_rxe_msg, base, 5);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_rxe_msg, unexp_pkt, 5);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_rxe_msg, peer_rxe, 5);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_rxe_msg, rxe_map, 5);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_rxe_msg, bytes_runt, 5);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_rxe_msg, read, 5);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_rxe_msg, receiver, 6);
+EFA_ASSERT_FIELD_MAX_CACHELINES(struct efa_proto_rxe_msg, rma, 3);
+#endif
 
 /**
  * @brief rxe of an emulated write (EFA_PROTO_RXE_WRITE and
