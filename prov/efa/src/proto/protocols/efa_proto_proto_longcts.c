@@ -164,8 +164,24 @@ static bool efa_proto_proto_longcts_set_bounds(struct efa_proto_proto *proto,
 	return true;
 }
 
+/**
+ * @brief Fill the txe of a long CTS message
+ */
+static void efa_proto_proto_longcts_fill_txe(struct efa_proto_ope *txe,
+					     struct efa_proto_ep *ep,
+					     struct efa_proto_peer *peer,
+					     const struct fi_msg *msg,
+					     uint32_t op, uint64_t fi_flags,
+					     uint32_t internal_flags)
+{
+	efa_proto_txe_construct_common(txe, ep, peer, msg, op,
+				     EFA_PROTO_TXE_LONGCTS_MSG, fi_flags,
+				     internal_flags);
+}
+
 EFA_PROTO_PROTO_DEF(longcts,
 	.txe_type = EFA_PROTO_TXE_LONGCTS_MSG,
+	.fill_txe = &efa_proto_proto_longcts_fill_txe,
 	.wants_mr = true,
 	.set_bounds = &efa_proto_proto_longcts_set_bounds,
 	.release_txe_on_error = true,

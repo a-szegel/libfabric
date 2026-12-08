@@ -105,8 +105,14 @@ static void efa_proto_rma_txe_fill(struct efa_proto_ope *txe,
 				 uint32_t op, uint64_t fi_flags,
 				 uint32_t internal_flags)
 {
-	efa_proto_txe_construct_common(txe, ep, peer, msg, op, txe->type,
-				     fi_flags, internal_flags);
+	/* a device RMA, or one waiting for the handshake, has no protocol */
+	if (txe->proto)
+		txe->proto->fill_txe(txe, ep, peer, msg, op, fi_flags,
+				     internal_flags);
+	else
+		efa_proto_txe_construct_common(txe, ep, peer, msg, op,
+					     txe->type, fi_flags,
+					     internal_flags);
 	/* efa_proto_txe_construct_common() clears the remote iov count */
 	txe->rma_iov_count = msg_rma->rma_iov_count;
 }
