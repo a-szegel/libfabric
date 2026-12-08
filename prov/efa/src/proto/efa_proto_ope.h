@@ -193,9 +193,11 @@ struct efa_proto_ope {
 	uint64_t fi_flags;
 	uint64_t total_len;
 
+	/* --- cacheline 1 boundary (64 bytes) --- */
 	/* Line 1: the local buffers a send or a receive reads. */
 	struct iovec iov[EFA_PROTO_IOV_LIMIT];
 
+	/* --- cacheline 2 boundary (128 bytes) --- */
 	/* Line 2: what posting a packet reads besides the buffers. */
 	void *desc[EFA_PROTO_IOV_LIMIT];
 	/**
@@ -217,11 +219,13 @@ struct efa_proto_ope {
 	 */
 	int peer_error_prov_errno;
 
+	/* --- cacheline 3 boundary (192 bytes) --- */
 	/* Line 3: the completion entry and the endpoint's ope list. */
 	struct fi_cq_tagged_entry cq_entry;
 	/* ep_entry is linked to base_ep.ope_list */
 	struct dlist_entry ep_entry;
 
+	/* --- cacheline 4 boundary (256 bytes) --- */
 	/* Line 4: what releasing an ope reads, and the lists an ope is on only
 	 * while it is queued, acked or sending long CTS data. */
 	/* linked with tx/rxe_list in rdm_peer */
@@ -246,6 +250,36 @@ struct efa_proto_ope {
 	struct dlist_entry pending_recv_entry;
 #endif
 };
+
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, type, 0);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, gen, 0);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, state, 0);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, op, 0);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, req_pkt_type, 0);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, iov_count, 0);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, queued_ctrl_type, 0);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, mr_owned, 0);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, internal_flags, 0);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, tx_id, 0);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, rx_id, 0);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, msg_id, 0);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, ep, 0);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, peer, 0);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, proto, 0);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, fi_flags, 0);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, total_len, 0);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, iov, 1);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, desc, 2);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, desc_gen, 2);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, tag, 2);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, efa_outstanding_tx_ops, 2);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, cq_entry, 3);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, ep_entry, 3);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, peer_entry, 4);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, queued_pkts, 4);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, queued_entry, 4);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, entry, 4);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, ack_list_entry, 4);
 
 #if !ENABLE_DEBUG
 static_assert(sizeof(struct efa_proto_ope) == 320,
