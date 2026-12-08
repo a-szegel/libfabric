@@ -379,6 +379,11 @@ struct efa_proto_txe_zero_copy_msg {
 	struct efa_proto_ope base;
 };
 
+#if !ENABLE_DEBUG
+EFA_ASSERT_FIELD_STARTS_CACHELINE(struct efa_proto_txe_zero_copy_msg, base);
+EFA_ASSERT_FIELD_MAX_CACHELINES(struct efa_proto_txe_zero_copy_msg, base, 5);
+#endif
+
 /** @brief txe of a medium message (EFA_PROTO_TXE_MEDIUM_MSG) */
 struct efa_proto_txe_medium_msg {
 	struct efa_proto_ope base;
