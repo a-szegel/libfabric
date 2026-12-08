@@ -575,12 +575,24 @@ EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_txe_device_read, local_read_pkt_e
 /** @brief txe of an atomic operation (EFA_PROTO_TXE_ATOMIC) */
 struct efa_proto_txe_atomic {
 	struct efa_proto_ope base;
+	/* --- cacheline 5 boundary (320 bytes) --- */
 	struct efa_proto_ope_rma rma;
+	/* --- cacheline 6 boundary (384 bytes) was 40 bytes ago --- */
 	struct efa_proto_atomic_hdr atomic_hdr;
 	const struct efa_proto_atomic_proto *atomic_proto;
 	/** only fetch and compare atomics use this */
 	struct efa_proto_atomic_ex atomic_ex;
 };
+
+#if !ENABLE_DEBUG
+EFA_ASSERT_FIELD_STARTS_CACHELINE(struct efa_proto_txe_atomic, base);
+EFA_ASSERT_FIELD_MAX_CACHELINES(struct efa_proto_txe_atomic, base, 5);
+EFA_ASSERT_FIELD_STARTS_CACHELINE(struct efa_proto_txe_atomic, rma);
+EFA_ASSERT_FIELD_MAX_CACHELINES(struct efa_proto_txe_atomic, rma, 2);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_txe_atomic, atomic_hdr, 6);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_txe_atomic, atomic_proto, 6);
+EFA_ASSERT_FIELD_MAX_CACHELINES(struct efa_proto_txe_atomic, atomic_ex, 5);
+#endif
 
 #define EFA_PROTO_TXE_ASSERT_RMA_FIRST(type)					\
 	static_assert(offsetof(type, rma) == offsetof(struct efa_proto_txe_rma, rma), \
