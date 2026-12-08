@@ -1900,3 +1900,71 @@ out:
 	efa_test_proto_teardown_buf(&ctx);
 	return err;
 }
+
+/* MR cache entries that no operation holds */
+static size_t efa_test_proto_lru_len(struct ofi_mr_cache *cache)
+{
+	struct dlist_entry *item;
+	size_t n = 0;
+
+	dlist_foreach(&cache->lru_list, item)
+		n++;
+	return n;
+}
+
+int efa_test_rma_choice_error_releases_mr(
+	struct fid_ep *ep, struct fid_av *av, struct fid_domain *domain,
+	struct efa_test_proto_rma_choice_mr_result *out)
+{
+	struct efa_test_proto_ctx ctx = {0};
+	struct efa_proto_domain *proto_domain;
+	bool saved_homogeneous_peers;
+	struct fi_rma_iov rma_iov;
+	struct fi_msg_rma msg = {0};
+	struct iovec iov;
+	int err;
+
+	memset(out, 0, sizeof(*out));
+
+	err = efa_test_proto_setup(ep, av, domain, 0, 0, 64, &ctx);
+	if (err)
+		return err;
+
+	proto_domain = efa_proto_ep_proto_domain(ctx.ep);
+	out->cache_available = efa_is_cache_available(proto_domain);
+	if (!out->cache_available)
+		goto out;
+
+	/* no device write, so only the emulated write protocols can carry it */
+	ctx.peer->extra_info[0] = 0;
+	saved_homogeneous_peers = ctx.ep->homogeneous_peers;
+	ctx.ep->homogeneous_peers = false;
+
+	/*
+	 * Long read write registers the buffer, then needs a peer that can
+	 * read; the bounds rule out the other two.
+	 */
+	efa_proto_proto_eager_write.max_size[FI_HMEM_SYSTEM] = 0;
+	efa_proto_proto_longcts_write.min_size[FI_HMEM_SYSTEM] = ctx.len + 1;
+
+	iov.iov_base = ctx.buf;
+	iov.iov_len = ctx.len;
+	rma_iov.addr = 0x10000;
+	rma_iov.len = ctx.len;
+	rma_iov.key = 0x1234;
+	msg.msg_iov = &iov;
+	msg.desc = NULL;
+	msg.iov_count = 1;
+	msg.addr = ctx.peer_addr;
+	msg.rma_iov = &rma_iov;
+	msg.rma_iov_count = 1;
+
+	out->lru_before = efa_test_proto_lru_len(proto_domain->cache);
+	out->ret = fi_writemsg(ep, &msg, 0);
+	out->lru_after = efa_test_proto_lru_len(proto_domain->cache);
+	out->ope_list_after = efa_test_proto_ope_list_count(ctx.ep);
+	ctx.ep->homogeneous_peers = saved_homogeneous_peers;
+out:
+	efa_test_proto_teardown_buf(&ctx);
+	return err;
+}

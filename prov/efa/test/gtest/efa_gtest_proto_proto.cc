@@ -1022,6 +1022,23 @@ TEST_P(EfaProtoProtoRmaChoiceTest, rma_choice_error_frees_txe)
 	EXPECT_EQ(res.ope_list_after, 0u);
 }
 
+TEST_F(EfaProtoProtoRmaChoiceTest, rma_choice_error_releases_mr)
+{
+	struct efa_test_proto_rma_choice_mr_result res = {};
+
+	efa_test_proto_save_globals();
+	ASSERT_EQ(efa_test_rma_choice_error_releases_mr(resource.ep, resource.av,
+							 resource.domain, &res),
+		  0);
+	efa_test_proto_restore_globals();
+	if (!res.cache_available)
+		GTEST_SKIP() << "the domain has no MR cache";
+	EXPECT_EQ(res.ret, -FI_EOPNOTSUPP);
+	/* the registration was handed back to the cache, not leaked */
+	EXPECT_EQ(res.lru_after, res.lru_before + 1);
+	EXPECT_EQ(res.ope_list_after, 0u);
+}
+
 INSTANTIATE_TEST_SUITE_P(, EfaProtoProtoRmaChoiceTest, testing::Bool(),
 			 [](const testing::TestParamInfo<bool> &info) {
 				 return std::string(info.param ? "read" : "write");
