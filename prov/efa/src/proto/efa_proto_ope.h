@@ -650,10 +650,20 @@ EFA_ASSERT_FIELD_MAX_CACHELINES(struct efa_proto_rxe_msg, rma, 3);
  */
 struct efa_proto_rxe_write {
 	struct efa_proto_ope base;
+	/* --- cacheline 5 boundary (320 bytes) --- */
 	struct efa_proto_ope_receiver receiver;
 	struct efa_proto_ope_rma rma;
+	/* --- cacheline 7 boundary (448 bytes) was 24 bytes ago --- */
 	struct efa_proto_ope_read read;
 };
+
+#if !ENABLE_DEBUG
+EFA_ASSERT_FIELD_STARTS_CACHELINE(struct efa_proto_rxe_write, base);
+EFA_ASSERT_FIELD_MAX_CACHELINES(struct efa_proto_rxe_write, base, 5);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_rxe_write, receiver, 5);
+EFA_ASSERT_FIELD_MAX_CACHELINES(struct efa_proto_rxe_write, rma, 3);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_rxe_write, read, 7);
+#endif
 
 /**
  * @brief rxe of an emulated read responder (EFA_PROTO_RXE_READ_RSP)
