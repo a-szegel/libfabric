@@ -295,7 +295,7 @@ int efa_test_queue_ope_with_flag(struct fid_ep *ep_fid, struct fid_av *av_fid,
 	qop->txe = ofi_buf_alloc(ep->base_ep.txe_pool);
 	if (!qop->txe)
 		return -FI_ENOMEM;
-	efa_proto_txe_construct(qop->txe, ep, qop->peer, &msg, op, type, 0, 0);
+	efa_test_txe_construct(qop->txe, ep, qop->peer, &msg, op, type, 0, 0);
 
 	switch (flag_kind) {
 	case EFA_TEST_QUEUED_FLAG_RNR:
@@ -617,8 +617,8 @@ int efa_test_fail_cts_replenishment(struct fid_ep *ep_fid, struct fid_av *av,
 		goto unlock;
 	}
 
-	rxe->bytes_received = seg_size;
-	rxe->bytes_copied = seg_size;
+	efa_proto_ope_receiver(rxe)->bytes_received = seg_size;
+	efa_proto_ope_receiver(rxe)->bytes_copied = seg_size;
 	ep->max_data_payload_size = seg_size;
 	efa_env.tx_min_credits = 1;
 	ret = efa_proto_ope_post_send_or_queue(rxe, EFA_PROTO_CTS_PKT);

@@ -2234,7 +2234,7 @@ void test_efa_proto_mr_gen_check_cancels_longcts_ope(void **state)
 
 	/* Verify ope is on the longcts list */
 	assert_int_equal(txe->state, EFA_PROTO_OPE_SEND);
-	assert_true(txe->window > 0);
+	assert_true(efa_proto_ope_sender(txe)->window > 0);
 	assert_false(dlist_empty(&efa_proto_ep->ope_longcts_send_list));
 	assert_true(efa_proto_ep->needs_progress);
 	assert_false(dlist_empty(&efa_proto_cq->progress_ep_list));

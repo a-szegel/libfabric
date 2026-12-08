@@ -451,6 +451,25 @@ static enum efa_proto_ope_type efa_test_txe_type_of_op(uint32_t op)
 	}
 }
 
+/**
+ * @brief Construct a txe of any type in a pool entry cleared past its header
+ *
+ * A protocol's fill clears only that protocol's fields, so a test that builds
+ * a protocol's txe without the protocol starts from a cleared entry instead.
+ */
+void efa_unit_test_txe_construct(struct efa_proto_ope *txe,
+				 struct efa_proto_ep *ep,
+				 struct efa_proto_peer *peer,
+				 const struct fi_msg *msg, uint32_t op,
+				 enum efa_proto_ope_type type,
+				 uint64_t fi_flags, uint32_t internal_flags)
+{
+	memset((char *) txe + sizeof(struct efa_proto_ope), 0,
+	       sizeof(union efa_proto_txe_slot) - sizeof(struct efa_proto_ope));
+	efa_proto_txe_construct(txe, ep, peer, msg, op, type, fi_flags,
+			      internal_flags);
+}
+
 struct efa_proto_ope *efa_unit_test_alloc_txe_of_type(struct efa_resource *resource,
 						 uint32_t op,
 						 enum efa_proto_ope_type type)
@@ -478,7 +497,8 @@ struct efa_proto_ope *efa_unit_test_alloc_txe_of_type(struct efa_resource *resou
 	if (!txe)
 		return NULL;
 
-	efa_proto_txe_construct(txe, efa_proto_ep, peer, &msg, op, type, 0, 0);
+	efa_unit_test_txe_construct(txe, efa_proto_ep, peer, &msg, op, type,
+				    0, 0);
 	/* the caller sets the remote iovs it needs */
 	if (efa_proto_ope_has_rma(txe))
 		efa_proto_ope_rma(txe)->rma_iov_count = 0;

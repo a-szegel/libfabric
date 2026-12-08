@@ -97,6 +97,30 @@ static void efa_proto_rma_txe_init(struct efa_proto_ep *ep,
 	       sizeof(struct fi_rma_iov) * msg_rma->rma_iov_count);
 }
 
+/*
+ * An RMA waiting for the handshake takes its protocol's type in place once
+ * the handshake arrives, so its fill clears the space after its rma group,
+ * where every emulated RMA protocol keeps its send or receive progress.
+ */
+#define EFA_PROTO_RMA_PROGRESS_OFFSET			\
+	(offsetof(struct efa_proto_txe_rma, rma) +	\
+	 sizeof(struct efa_proto_ope_rma))
+static_assert(offsetof(struct efa_proto_txe_longcts_write, sender) ==
+	      EFA_PROTO_RMA_PROGRESS_OFFSET,
+	      "long CTS write progress must follow the rma group");
+static_assert(offsetof(struct efa_proto_txe_longread_write, sender) ==
+	      EFA_PROTO_RMA_PROGRESS_OFFSET,
+	      "long read write progress must follow the rma group");
+static_assert(offsetof(struct efa_proto_txe_short_rtr, receiver) ==
+	      EFA_PROTO_RMA_PROGRESS_OFFSET,
+	      "short read progress must follow the rma group");
+static_assert(offsetof(struct efa_proto_txe_longcts_rtr, receiver) ==
+	      EFA_PROTO_RMA_PROGRESS_OFFSET,
+	      "long CTS read progress must follow the rma group");
+static_assert(sizeof(struct efa_proto_ope_sender) <=
+	      sizeof(struct efa_proto_ope_receiver),
+	      "clearing the receive progress also clears the send progress");
+
 /**
  * @brief Construct the txe of an RMA whose protocol is chosen, or that waits
  * for the peer's handshake to choose it
@@ -108,14 +132,18 @@ static void efa_proto_rma_txe_fill(struct efa_proto_ope *txe,
 				 uint32_t op, uint64_t fi_flags,
 				 uint32_t internal_flags)
 {
-	/* a device RMA, or one waiting for the handshake, has no protocol */
-	if (txe->proto)
+	if (txe->proto) {
 		txe->proto->fill_txe(txe, ep, peer, msg, op, fi_flags,
 				     internal_flags);
-	else
-		efa_proto_txe_construct_common(txe, ep, peer, msg, op,
-					     txe->type, fi_flags,
-					     internal_flags);
+		return;
+	}
+
+	/* a device RMA, or one waiting for the handshake, has no protocol */
+	if (txe->type == EFA_PROTO_TXE_RMA_BEFORE_HANDSHAKE)
+		memset((char *) txe + EFA_PROTO_RMA_PROGRESS_OFFSET, 0,
+		       sizeof(struct efa_proto_ope_receiver));
+	efa_proto_txe_construct_common(txe, ep, peer, msg, op, txe->type,
+				     fi_flags, internal_flags);
 }
 
 struct efa_proto_ope *

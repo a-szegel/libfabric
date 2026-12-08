@@ -431,7 +431,7 @@ int efa_test_proto_medium_construct_repost(
 	 */
 	if (!err && !second->ret) {
 		txe->proto->handle_tx_pkes_posted(ctx.ep, txe);
-		second->bytes_sent = txe->bytes_sent;
+		second->bytes_sent = efa_proto_ope_sender(txe)->bytes_sent;
 	}
 
 	if (first->txe_filled)
@@ -498,7 +498,7 @@ int efa_test_proto_medium_completion(
 	out->ope_list_after_send = efa_test_proto_ope_list_count(ctx.ep);
 
 	txe = pkes[0]->ope;
-	if (!txe || txe->bytes_acked != 0) {
+	if (!txe || efa_proto_ope_sender(txe)->bytes_acked != 0) {
 		err = -FI_EINVAL;
 		goto out;
 	}
@@ -515,7 +515,7 @@ int efa_test_proto_medium_completion(
 		 * it only while a packet still holds a reference.
 		 */
 		out->bytes_acked_after[i] =
-			(i + 1 < out->pke_cnt) ? txe->bytes_acked : 0;
+			(i + 1 < out->pke_cnt) ? efa_proto_ope_sender(txe)->bytes_acked : 0;
 		out->ope_list_after[i] = efa_test_proto_ope_list_count(ctx.ep);
 	}
 
@@ -878,8 +878,10 @@ int efa_test_proto_bounds_select(struct fid_ep *ep, struct fid_av *av, struct fi
 	if (write) {
 		/* efa_proto_rma_choose_write_protocol() picks an emulated write
 		 * protocol for a txe, so build one first */
-		efa_proto_txe_construct(txe, ctx.ep, ctx.peer, &msg, ofi_op_write,
-				      EFA_PROTO_TXE_RMA_BEFORE_HANDSHAKE, flags, 0);
+		efa_test_txe_construct(txe, ctx.ep, ctx.peer, &msg,
+				       ofi_op_write,
+				       EFA_PROTO_TXE_RMA_BEFORE_HANDSHAKE,
+				       flags, 0);
 		efa_proto_ope_rma(txe)->rma_iov_count = 1;
 		efa_proto_ope_rma(txe)->rma_iov[0].len = len;
 		efa_proto_proto_select_emulated_write_protocol(ctx.ep, ctx.peer, txe, false, &proto);
@@ -1180,10 +1182,10 @@ int efa_test_runtread_construct_is_repeatable(
 				ctx.ep->send_pkt_entry_vec[i])->seg_offset;
 	efa_test_proto_release_send_pkes(ctx.ep);
 	out->first_req_pkt_type = txe->req_pkt_type;
-	out->first_bytes_runt = txe->bytes_runt;
+	out->first_bytes_runt = efa_proto_ope_sender(txe)->bytes_runt;
 
 	txe->proto->handle_tx_pkes_posted(ctx.ep, txe);
-	out->bytes_sent_after_first_hook = txe->bytes_sent;
+	out->bytes_sent_after_first_hook = efa_proto_ope_sender(txe)->bytes_sent;
 	out->read_msg_counted_after_first_hook =
 		!!(txe->internal_flags & EFA_PROTO_TXE_READ_MSG_COUNTED);
 	out->read_msg_in_flight_after_first_hook =
@@ -1196,14 +1198,14 @@ int efa_test_runtread_construct_is_repeatable(
 
 	out->second_pke_cnt = ctx.ep->send_pkt_entry_vec_size;
 	out->second_req_pkt_type = txe->req_pkt_type;
-	out->second_bytes_runt = txe->bytes_runt;
+	out->second_bytes_runt = efa_proto_ope_sender(txe)->bytes_runt;
 	for (i = 0; i < out->second_pke_cnt && i < EFA_TEST_PROTO_MAX_PKES; ++i)
 		out->second_seg_offsets[i] =
 			efa_proto_pke_get_runtread_rtm_base_hdr(
 				ctx.ep->send_pkt_entry_vec[i])->seg_offset;
 
 	txe->proto->handle_tx_pkes_posted(ctx.ep, txe);
-	out->bytes_sent_after_second_hook = txe->bytes_sent;
+	out->bytes_sent_after_second_hook = efa_proto_ope_sender(txe)->bytes_sent;
 	out->read_msg_in_flight_after_second_hook =
 		efa_test_proto_read_msg_in_flight(ctx.ep);
 
@@ -1320,7 +1322,7 @@ int efa_test_longcts_construct_is_repeatable(
 	out->first_payload_size = ctx.ep->send_pkt_entry_vec[0]->payload_size;
 
 	txe->proto->handle_tx_pkes_posted(ctx.ep, txe);
-	out->bytes_sent_after_first_hook = txe->bytes_sent;
+	out->bytes_sent_after_first_hook = efa_proto_ope_sender(txe)->bytes_sent;
 	efa_test_proto_release_send_pkes(ctx.ep);
 
 	out->second_ret = txe->proto->construct_tx_pkes(ctx.ep, txe,
@@ -1335,7 +1337,7 @@ int efa_test_longcts_construct_is_repeatable(
 					 ctx.ep->send_pkt_entry_vec[0])->msg_length;
 
 	txe->proto->handle_tx_pkes_posted(ctx.ep, txe);
-	out->bytes_sent_after_second_hook = txe->bytes_sent;
+	out->bytes_sent_after_second_hook = efa_proto_ope_sender(txe)->bytes_sent;
 
 	efa_test_proto_release_send_pkes(ctx.ep);
 out:
@@ -1478,8 +1480,8 @@ int efa_test_longcts_read_nack_continues_in_api_path(
 					    EFA_PROTO_LONGREAD_MSGRTM_PKT;
 	out->read_msg_counted_before =
 		!!(txe->internal_flags & EFA_PROTO_TXE_READ_MSG_COUNTED);
-	out->bytes_sent_before = txe->bytes_sent;
-	out->bytes_runt = txe->bytes_runt;
+	out->bytes_sent_before = efa_proto_ope_sender(txe)->bytes_sent;
+	out->bytes_runt = efa_proto_ope_sender(txe)->bytes_runt;
 	out->total_len = txe->total_len;
 
 	nack_pke = efa_proto_pke_alloc(ctx.ep, ctx.ep->efa_rx_pkt_pool,
@@ -1536,7 +1538,7 @@ int efa_test_longcts_read_nack_continues_in_api_path(
 			       &efa_proto_proto_longcts_handle_req_send_completion;
 	out->req_ope_set = req_pke->ope == txe;
 	out->req_payload_size = req_pke->payload_size;
-	out->bytes_sent_after = txe->bytes_sent;
+	out->bytes_sent_after = efa_proto_ope_sender(txe)->bytes_sent;
 
 	rtm_hdr = efa_proto_pke_get_rtm_base_hdr(req_pke);
 	out->hdr_type = rtm_hdr->type;
@@ -1708,8 +1710,8 @@ int efa_test_longcts_read_nack_req_completes_txe_last(
 		efa_test_proto_teardown_buf(&ctx);
 		return -FI_ENOMEM;
 	}
-	efa_proto_txe_construct(txe, ctx.ep, ctx.peer, &msg, ofi_op_msg,
-			      EFA_PROTO_TXE_LONGCTS_MSG, 0, 0);
+	efa_test_txe_construct(txe, ctx.ep, ctx.peer, &msg, ofi_op_msg,
+			       EFA_PROTO_TXE_LONGCTS_MSG, 0, 0);
 	txe->fi_flags |= FI_COMPLETION;
 	txe->internal_flags |= EFA_PROTO_OPE_READ_NACK;
 	txe->req_pkt_type = EFA_PROTO_LONGCTS_MSGRTM_PKT;
@@ -1753,7 +1755,7 @@ int efa_test_longcts_read_nack_req_completes_txe_last(
 	data_hdr->type = EFA_PROTO_CTSDATA_PKT;
 	data_hdr->seg_length = txe->total_len;
 
-	txe->bytes_sent = txe->total_len;
+	efa_proto_ope_sender(txe)->bytes_sent = txe->total_len;
 	txe->efa_outstanding_tx_ops = 1;
 	efa_proto_proto_ctsdata_handle_send_completion(data_pke);
 

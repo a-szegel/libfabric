@@ -137,6 +137,13 @@ void efa_unit_test_construct_handshake_pkt_for_receive(struct efa_proto_pke *pkt
 
 struct efa_proto_ope *efa_unit_test_alloc_txe(struct efa_resource *resource, uint32_t op);
 
+void efa_unit_test_txe_construct(struct efa_proto_ope *txe,
+				 struct efa_proto_ep *ep,
+				 struct efa_proto_peer *peer,
+				 const struct fi_msg *msg, uint32_t op,
+				 enum efa_proto_ope_type type,
+				 uint64_t fi_flags, uint32_t internal_flags);
+
 struct efa_proto_ope *efa_unit_test_alloc_txe_of_type(struct efa_resource *resource,
 						 uint32_t op,
 						 enum efa_proto_ope_type type);
@@ -616,6 +623,7 @@ void test_efa_proto_pke_init_peer_error_for_ope_ope_index(void **state);
 void test_efa_proto_pke_init_peer_error_for_ope_unlearned_op_id(void **state);
 void test_efa_proto_pke_handle_cts_recv_grants_window(void **state);
 void test_efa_proto_pke_handle_cts_recv_drops_stale_id(void **state);
+void test_efa_proto_pke_drop_pkt_for_ope_without_progress(void **state);
 void test_efa_proto_pke_drop_atomrsp_for_non_atomic_txe(void **state);
 void test_efa_proto_pke_drop_atomrsp_for_write_atomic_txe(void **state);
 void test_efa_proto_pke_handle_late_longcts_drains_txe(void **state);
@@ -870,8 +878,8 @@ int efa_unit_test_get_dlist_length(struct dlist_entry *head)
 
 /*
  * efa-proto tx and rx entries are tracked on the shared base_ep.ope_list,
- * differentiated by efa_proto_ope::type. These helpers count / fetch entries
- * of a given type (EFA_PROTO_TXE or EFA_PROTO_RXE) so tests can reason about
+ * differentiated by efa_proto_ope_side(). These helpers count / fetch entries
+ * of a given side (EFA_PROTO_TXE or EFA_PROTO_RXE) so tests can reason about
  * tx and rx entries independently.
  */
 static inline

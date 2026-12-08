@@ -25,6 +25,21 @@ extern "C" {
 #endif
 
 struct efa_ep_addr;
+struct efa_proto_ep;
+struct efa_proto_ope;
+struct efa_proto_peer;
+
+/**
+ * @brief Construct a txe of any type in a pool entry cleared past its header
+ *
+ * A protocol's fill clears only that protocol's fields, so a test that builds
+ * a protocol's txe without the protocol starts from a cleared entry instead.
+ * type is an enum efa_proto_ope_type.
+ */
+void efa_test_txe_construct(struct efa_proto_ope *txe, struct efa_proto_ep *ep,
+			    struct efa_proto_peer *peer,
+			    const struct fi_msg *msg, uint32_t op, int type,
+			    uint64_t fi_flags, uint32_t internal_flags);
 
 /**
  * @brief Fabricate a unique peer address from the ep's own address, perturbed

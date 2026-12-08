@@ -56,6 +56,8 @@ static void efa_proto_proto_short_rtr_fill_txe(struct efa_proto_ope *txe,
 	efa_proto_txe_construct_common(txe, ep, peer, msg, op,
 				     EFA_PROTO_TXE_SHORT_RTR, fi_flags,
 				     internal_flags);
+	memset(&((struct efa_proto_txe_short_rtr *) txe)->receiver, 0,
+	       sizeof(struct efa_proto_ope_receiver));
 }
 
 EFA_PROTO_PROTO_DEF(short_rtr,

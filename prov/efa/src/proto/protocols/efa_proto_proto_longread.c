@@ -110,6 +110,8 @@ static void efa_proto_proto_longread_fill_txe(struct efa_proto_ope *txe,
 	efa_proto_txe_construct_common(txe, ep, peer, msg, op,
 				     EFA_PROTO_TXE_LONGREAD_MSG, fi_flags,
 				     internal_flags);
+	memset(&((struct efa_proto_txe_longread_msg *) txe)->sender, 0,
+	       sizeof(struct efa_proto_ope_sender));
 }
 
 EFA_PROTO_PROTO_DEF(longread,

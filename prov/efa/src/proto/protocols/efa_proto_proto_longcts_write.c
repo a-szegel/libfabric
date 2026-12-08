@@ -113,11 +113,13 @@ static ssize_t efa_proto_proto_longcts_write_init_dc_rtw(struct efa_proto_pke *p
  */
 static void efa_proto_proto_longcts_write_handle_rtw_send_completion(struct efa_proto_pke *pkt_entry)
 {
+	struct efa_proto_ope_sender *sender;
 	struct efa_proto_ope *txe;
 
 	txe = pkt_entry->ope;
-	txe->bytes_acked += pkt_entry->payload_size;
-	if (efa_proto_ope_send_done(txe))
+	sender = efa_proto_ope_sender(txe);
+	sender->bytes_acked += pkt_entry->payload_size;
+	if (efa_proto_ope_send_done(txe, sender))
 		efa_proto_ope_handle_send_completed(txe);
 }
 
@@ -158,9 +160,11 @@ static void efa_proto_proto_longcts_write_handle_tx_pkes_posted(struct efa_proto
 							      struct efa_proto_ope *txe)
 {
 	struct efa_proto_pke *pkt_entry = ep->send_pkt_entry_vec[0];
+	struct efa_proto_ope_sender *sender;
 
-	txe->bytes_sent += pkt_entry->payload_size;
-	assert(txe->bytes_sent < txe->total_len);
+	sender = efa_proto_ope_sender(txe);
+	sender->bytes_sent += pkt_entry->payload_size;
+	assert(sender->bytes_sent < txe->total_len);
 	if (efa_is_cache_available(efa_proto_ep_proto_domain(ep)))
 		efa_proto_ope_try_fill_desc(txe, 0, FI_SEND);
 }
@@ -254,6 +258,8 @@ static void efa_proto_proto_longcts_write_fill_txe(struct efa_proto_ope *txe,
 	efa_proto_txe_construct_common(txe, ep, peer, msg, op,
 				     EFA_PROTO_TXE_LONGCTS_WRITE, fi_flags,
 				     internal_flags);
+	memset(&((struct efa_proto_txe_longcts_write *) txe)->sender, 0,
+	       sizeof(struct efa_proto_ope_sender));
 }
 
 EFA_PROTO_PROTO_DEF(longcts_write,
@@ -324,7 +330,7 @@ void efa_proto_proto_longcts_write_handle_rtw_recv(struct efa_proto_pke *pkt_ent
 	rxe->cq_entry.buf = rxe->iov[0].iov_base;
 	rxe->total_len = rxe->cq_entry.len;
 
-	rxe->bytes_received += pkt_entry->payload_size;
+	efa_proto_ope_receiver(rxe)->bytes_received += pkt_entry->payload_size;
 	if (pkt_entry->payload_size >= rxe->total_len) {
 		EFA_WARN(FI_LOG_CQ, "Long RTW size mismatch! payload_size: %ld total_len: %ld, pkt type %d, send_id %u\n",
 			 pkt_entry->payload_size, rxe->total_len,
