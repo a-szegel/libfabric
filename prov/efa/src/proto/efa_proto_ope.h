@@ -685,9 +685,17 @@ EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_rxe_read_rsp, sender, 5);
  */
 struct efa_proto_rxe_atomic {
 	struct efa_proto_ope base;
+	/* --- cacheline 5 boundary (320 bytes) --- */
 	struct efa_proto_atomic_hdr atomic_hdr;
 	char *atomrsp_data;
 };
+
+#if !ENABLE_DEBUG
+EFA_ASSERT_FIELD_STARTS_CACHELINE(struct efa_proto_rxe_atomic, base);
+EFA_ASSERT_FIELD_MAX_CACHELINES(struct efa_proto_rxe_atomic, base, 5);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_rxe_atomic, atomic_hdr, 5);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_rxe_atomic, atomrsp_data, 5);
+#endif
 
 /*
  * Cache line budgets. An eager or zero copy message txe is the header, 5 cache
