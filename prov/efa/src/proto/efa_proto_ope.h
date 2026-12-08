@@ -670,8 +670,15 @@ EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_rxe_write, read, 7);
  */
 struct efa_proto_rxe_read_rsp {
 	struct efa_proto_ope base;
+	/* --- cacheline 5 boundary (320 bytes) --- */
 	struct efa_proto_ope_sender sender;
 };
+
+#if !ENABLE_DEBUG
+EFA_ASSERT_FIELD_STARTS_CACHELINE(struct efa_proto_rxe_read_rsp, base);
+EFA_ASSERT_FIELD_MAX_CACHELINES(struct efa_proto_rxe_read_rsp, base, 5);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_rxe_read_rsp, sender, 5);
+#endif
 
 /**
  * @brief rxe of an atomic responder (EFA_PROTO_RXE_ATOMIC)
