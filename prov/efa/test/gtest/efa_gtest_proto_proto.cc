@@ -6,6 +6,7 @@
 #include "efa_gtest_common_mocks.h"
 #include "efa_gtest_common_resource.h"
 #include "efa_gtest_proto_proto_utils.h"
+#include "efa_gtest_proto_mr_utils.h"
 #include <gtest/gtest.h>
 #include <rdma/fi_errno.h>
 #include <string>
@@ -1001,12 +1002,37 @@ TEST_P(EfaProtoProtoRmaChoiceTest, rma_chooses_protocol_after_handshake)
 	ASSERT_EQ(res.ret, 0);
 	ASSERT_TRUE(res.queued_before);
 	EXPECT_EQ(res.queued_cnt_before, 1u);
+	EXPECT_TRUE(res.type_waits);
 	EXPECT_TRUE(res.proto_null_before);
 
 	EXPECT_EQ(res.queued_cnt_after, 0u);
 	EXPECT_TRUE(res.queued_list_empty_after);
 	EXPECT_TRUE(res.proto_chosen);
+	EXPECT_EQ(res.type_after, res.expected_type);
 	EXPECT_EQ(res.req_pkt_type, res.expected_req_pkt_type);
+}
+
+TEST_F(EfaProtoProtoRmaChoiceTest, device_read_after_handshake_has_no_local_read_pkt)
+{
+	struct efa_test_proto_rma_device_read_result res = {};
+
+	if (!efa_test_device_supports_rdma_read())
+		GTEST_SKIP() << "device does not support RDMA read";
+
+	efa_test_proto_save_globals();
+	EFA_EXPECT_CALL(mock_efa, efa_qp_post_send).WillRepeatedly(Return(0));
+	EFA_EXPECT_CALL(mock_efa, efa_qp_post_read).WillRepeatedly(Return(0));
+
+	ASSERT_EQ(efa_test_rma_device_read_after_handshake(
+			  resource.ep, resource.av, resource.cq,
+			  resource.domain, &res),
+		  0);
+	efa_test_proto_restore_globals();
+	ASSERT_EQ(res.ret, 0);
+	ASSERT_TRUE(res.queued_before);
+	EXPECT_TRUE(res.queued_list_empty_after);
+	ASSERT_TRUE(res.device_read);
+	EXPECT_TRUE(res.no_local_read_pkt);
 }
 
 TEST_P(EfaProtoProtoRmaChoiceTest, rma_choice_error_frees_txe)
@@ -1019,6 +1045,55 @@ TEST_P(EfaProtoProtoRmaChoiceTest, rma_choice_error_frees_txe)
 		  0);
 	EXPECT_EQ(res.ret, res.expected_ret);
 	EXPECT_TRUE(res.slot_returned);
+	EXPECT_EQ(res.ope_list_after, 0u);
+}
+
+/* A domain with an MR cache, so choosing a protocol can register a buffer. */
+class EfaProtoProtoRmaChoiceMrTest : public Test
+{
+	protected:
+	struct efa_resource resource = {};
+	StrictMock<MockEfa> mock_efa;
+	bool saved = false;
+
+	void SetUp() override
+	{
+		struct fi_info *hints;
+
+		hints = efa_test_alloc_default_hints(FI_EP_RDM, EFA_FABRIC_NAME);
+		ASSERT_NE(hints, nullptr);
+		/* a domain that needs local MRs has no MR cache */
+		hints->domain_attr->mr_mode &= ~FI_MR_LOCAL;
+		ASSERT_NO_FATAL_FAILURE(efa_test_resource_getinfo(&resource, hints));
+		efa_test_mr_monitor_save();
+		saved = true;
+		ASSERT_NO_FATAL_FAILURE(efa_test_resource_open(&resource));
+		ASSERT_EQ(fi_enable(resource.ep), 0);
+		MockEfa::set(&mock_efa);
+	}
+
+	void TearDown() override
+	{
+		MockEfa::set(nullptr);
+		efa_test_resource_destruct(&resource);
+		if (saved)
+			efa_test_mr_monitor_restore();
+	}
+};
+
+TEST_F(EfaProtoProtoRmaChoiceMrTest, rma_choice_error_releases_mr)
+{
+	struct efa_test_proto_rma_choice_mr_result res = {};
+
+	efa_test_proto_save_globals();
+	ASSERT_EQ(efa_test_rma_choice_error_releases_mr(resource.ep, resource.av,
+							 resource.domain, &res),
+		  0);
+	efa_test_proto_restore_globals();
+	ASSERT_TRUE(res.cache_available);
+	EXPECT_EQ(res.ret, -FI_EOPNOTSUPP);
+	/* the registration was handed back to the cache, not leaked */
+	EXPECT_EQ(res.lru_after, res.lru_before + 1);
 	EXPECT_EQ(res.ope_list_after, 0u);
 }
 

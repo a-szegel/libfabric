@@ -120,7 +120,7 @@ uint16_t efa_test_ctrl_connid_hdr_flag(void);
 /** @brief The EFA_PROTO_CTS_READ_REQ flag bit. */
 uint16_t efa_test_ctrl_cts_read_req_flag(void);
 
-/** @brief enum efa_proto_ope_type values, for the emitter_ope_type assertions. */
+/** @brief enum efa_proto_ope_side values, for the emitter_ope_type assertions. */
 int efa_test_ctrl_ope_type_txe(void);
 int efa_test_ctrl_ope_type_rxe(void);
 

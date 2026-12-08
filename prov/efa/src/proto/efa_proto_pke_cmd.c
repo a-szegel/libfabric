@@ -42,25 +42,27 @@ void efa_proto_pke_handle_data_copied(struct efa_proto_pke *pkt_entry)
 {
 	struct efa_proto_ope *ope;
 	struct efa_proto_ep *ep;
+	struct efa_proto_ope_receiver *receiver;
 
 	ope = pkt_entry->ope;
 	assert(ope);
+	receiver = efa_proto_ope_receiver(ope);
 	ep = pkt_entry->ep;
 	assert(ep);
 
-	ope->bytes_copied += pkt_entry->payload_size;
+	receiver->bytes_copied += pkt_entry->payload_size;
 	efa_proto_tracepoint(rx_pke_proc_matched_msg_end, (size_t) pkt_entry, pkt_entry->payload_size, ope->msg_id, (size_t) ope->cq_entry.op_context, ope->total_len);
 	efa_proto_pke_release_rx(pkt_entry);
 
-	if (ope->type == EFA_PROTO_TXE && ope->state == EFA_PROTO_OPE_ERR) {
+	if (efa_proto_ope_is_txe(ope) && ope->state == EFA_PROTO_OPE_ERR) {
 		efa_proto_txe_release_error_if_drained(ope);
 		return;
 	}
 
-	if (ope->total_len == ope->bytes_copied) {
-		if (ope->cuda_copy_method == EFA_PROTO_CUDA_COPY_BLOCKING) {
+	if (ope->total_len == receiver->bytes_copied) {
+		if (receiver->cuda_copy_method == EFA_PROTO_CUDA_COPY_BLOCKING) {
 			assert(ep->blocking_copy_rxe_num > 0);
-			ope->cuda_copy_method = EFA_PROTO_CUDA_COPY_UNSPEC;
+			receiver->cuda_copy_method = EFA_PROTO_CUDA_COPY_UNSPEC;
 			ep->blocking_copy_rxe_num -= 1;
 		}
 
@@ -71,7 +73,7 @@ void efa_proto_pke_handle_data_copied(struct efa_proto_pke *pkt_entry)
 static bool efa_proto_pke_finish_cts_post_error(struct efa_proto_pke *pkt_entry) {
 	struct efa_proto_ope *ope = pkt_entry->ope;
 
-	if (!ope || ope->type != EFA_PROTO_RXE || !ope->cts_post_err)
+	if (!ope || !efa_proto_ope_is_rxe(ope) || !efa_proto_rxe_cts_post_err(ope))
 		return false;
 
 	efa_proto_pke_release_tx(pkt_entry);
@@ -156,7 +158,7 @@ void efa_proto_pke_handle_tx_error(struct efa_proto_pke *pkt_entry, int prov_err
 		efa_proto_ope_get_ope_id(pkt_entry->ope),
 		efa_strerror(prov_errno), prov_errno);
 
-	switch (pkt_entry->ope->type) {
+	switch (efa_proto_ope_side(pkt_entry->ope)) {
 	case EFA_PROTO_TXE:
 		txe = pkt_entry->ope;
 		if (efa_proto_pkt_type_of(pkt_entry) == EFA_PROTO_HANDSHAKE_PKT) {
@@ -246,10 +248,12 @@ void efa_proto_pke_handle_tx_error(struct efa_proto_pke *pkt_entry, int prov_err
 			}
 		} else {
 			/*
-			 * The handler reports whether peer-abort cleanup owns
-			 * the TXE lifetime after this call.
+			 * Read the type first: efa_proto_txe_handle_error()
+			 * can release a peer-aborting txe. The handler reports
+			 * whether peer-abort cleanup owns the TXE lifetime.
 			 */
-			bool release_atomic_txe = (txe->atomic_proto != NULL);
+			bool release_atomic_txe =
+				(txe->type == EFA_PROTO_TXE_ATOMIC);
 			bool peer_abort_owns_txe = efa_proto_txe_handle_error(txe, err, prov_errno);
 
 			efa_proto_pke_release_tx(pkt_entry);
@@ -378,7 +382,7 @@ void efa_proto_pke_handle_send_completion(struct efa_proto_pke *pkt_entry)
 	if (efa_proto_pke_finish_cts_post_error(pkt_entry))
 		return;
 
-	if (pkt_entry->ope->type == EFA_PROTO_TXE &&
+	if (efa_proto_ope_is_txe(pkt_entry->ope) &&
 	    efa_proto_txe_releases_on_error(pkt_entry->ope)) {
 		struct efa_proto_ope *txe = pkt_entry->ope;
 
@@ -436,9 +440,9 @@ void efa_proto_pke_handle_rx_error(struct efa_proto_pke *pkt_entry, int prov_err
 	}
 
 	efa_proto_pke_assert_ope_valid(pkt_entry);
-	if (pkt_entry->ope->type == EFA_PROTO_TXE) {
+	if (efa_proto_ope_is_txe(pkt_entry->ope)) {
 		efa_proto_txe_handle_error(pkt_entry->ope, err, prov_errno);
-	} else if (pkt_entry->ope->type == EFA_PROTO_RXE) {
+	} else if (efa_proto_ope_is_rxe(pkt_entry->ope)) {
 		efa_proto_rxe_handle_error(pkt_entry->ope, err, prov_errno);
 	} else {
 		EFA_WARN(FI_LOG_CQ, "unknown RDM operation entry type encountered: %d\n",

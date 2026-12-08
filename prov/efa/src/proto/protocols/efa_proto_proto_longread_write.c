@@ -49,21 +49,23 @@ static ssize_t efa_proto_proto_longread_write_init_rtw(struct efa_proto_pke *pkt
 	struct fi_rma_iov *read_iov;
 	size_t hdr_size;
 	int i, err;
+	struct efa_proto_ope_rma *rma;
 
 	assert(txe->op == ofi_op_write);
 
 	rtw_hdr = (struct efa_proto_longread_rtw_hdr *)pkt_entry->wiredata;
-	rtw_hdr->rma_iov_count = txe->rma_iov_count;
+	rma = efa_proto_ope_rma(txe);
+	rtw_hdr->rma_iov_count = rma->rma_iov_count;
 	rtw_hdr->msg_length = txe->total_len;
 	rtw_hdr->send_id = txe->tx_id;
 	rtw_hdr->read_iov_count = txe->iov_count;
 	efa_proto_pke_init_req_hdr_common(pkt_entry, EFA_PROTO_LONGREAD_RTW_PKT, txe);
 
 	rma_iov = rtw_hdr->rma_iov;
-	for (i = 0; i < txe->rma_iov_count; ++i) {
-		rma_iov[i].addr = txe->rma_iov[i].addr;
-		rma_iov[i].len = txe->rma_iov[i].len;
-		rma_iov[i].key = txe->rma_iov[i].key;
+	for (i = 0; i < rma->rma_iov_count; ++i) {
+		rma_iov[i].addr = rma->rma_iov[i].addr;
+		rma_iov[i].len = rma->rma_iov[i].len;
+		rma_iov[i].key = rma->rma_iov[i].key;
 	}
 
 	hdr_size = efa_proto_pke_get_req_hdr_size(pkt_entry);
@@ -180,6 +182,7 @@ static bool efa_proto_proto_longread_write_set_bounds(struct efa_proto_proto *pr
 }
 
 EFA_PROTO_PROTO_DEF(longread_write,
+	.txe_type = EFA_PROTO_TXE_LONGREAD_WRITE,
 	.wants_mr = true,
 	.min_param_name = "inter_min_read_write_size",
 	.set_bounds = &efa_proto_proto_longread_write_set_bounds,
@@ -206,6 +209,7 @@ void efa_proto_proto_longread_write_handle_rtw_recv(struct efa_proto_pke *pkt_en
 	struct fi_rma_iov *read_iov;
 	size_t hdr_size;
 	ssize_t err;
+	struct efa_proto_ope_rma *rma;
 
 	ep = pkt_entry->ep;
 	rxe = efa_proto_pke_alloc_rtw_rxe(pkt_entry);
@@ -247,9 +251,10 @@ void efa_proto_proto_longread_write_handle_rtw_recv(struct efa_proto_pke *pkt_en
 	read_iov = (struct fi_rma_iov *)(pkt_entry->wiredata + hdr_size);
 	rxe->peer = pkt_entry->peer;
 	rxe->tx_id = rtw_hdr->send_id;
-	rxe->rma_iov_count = rtw_hdr->read_iov_count;
-	memcpy(rxe->rma_iov, read_iov,
-	       rxe->rma_iov_count * sizeof(struct fi_rma_iov));
+	rma = efa_proto_ope_rma(rxe);
+	rma->rma_iov_count = rtw_hdr->read_iov_count;
+	memcpy(rma->rma_iov, read_iov,
+	       rma->rma_iov_count * sizeof(struct fi_rma_iov));
 
 	err = efa_proto_pke_post_remote_read_or_nack(rxe->ep, pkt_entry, rxe);
 
@@ -258,7 +263,7 @@ void efa_proto_proto_longread_write_handle_rtw_recv(struct efa_proto_pke *pkt_en
 	if (OFI_UNLIKELY(err)) {
 		EFA_WARN(FI_LOG_CQ,
 			"RDMA post read or queue failed, tx_id %u, rma_iov_count %zu, total_len %" PRIu64 ": %s\n",
-			rxe->tx_id, rxe->rma_iov_count, rxe->total_len,
+			rxe->tx_id, rma->rma_iov_count, rxe->total_len,
 			fi_strerror(-err));
 		efa_base_ep_write_eq_error(&ep->base_ep, err, FI_EFA_ERR_RDMA_READ_POST);
 		efa_proto_rxe_release(rxe);

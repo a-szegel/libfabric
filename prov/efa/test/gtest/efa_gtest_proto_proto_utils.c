@@ -431,7 +431,7 @@ int efa_test_proto_medium_construct_repost(
 	 */
 	if (!err && !second->ret) {
 		txe->proto->handle_tx_pkes_posted(ctx.ep, txe);
-		second->bytes_sent = txe->bytes_sent;
+		second->bytes_sent = efa_proto_ope_sender(txe)->bytes_sent;
 	}
 
 	if (first->txe_filled)
@@ -498,7 +498,7 @@ int efa_test_proto_medium_completion(
 	out->ope_list_after_send = efa_test_proto_ope_list_count(ctx.ep);
 
 	txe = pkes[0]->ope;
-	if (!txe || txe->bytes_acked != 0) {
+	if (!txe || efa_proto_ope_sender(txe)->bytes_acked != 0) {
 		err = -FI_EINVAL;
 		goto out;
 	}
@@ -515,7 +515,7 @@ int efa_test_proto_medium_completion(
 		 * it only while a packet still holds a reference.
 		 */
 		out->bytes_acked_after[i] =
-			(i + 1 < out->pke_cnt) ? txe->bytes_acked : 0;
+			(i + 1 < out->pke_cnt) ? efa_proto_ope_sender(txe)->bytes_acked : 0;
 		out->ope_list_after[i] = efa_test_proto_ope_list_count(ctx.ep);
 	}
 
@@ -878,9 +878,10 @@ int efa_test_proto_bounds_select(struct fid_ep *ep, struct fid_av *av, struct fi
 	if (write) {
 		/* efa_proto_rma_choose_write_protocol() picks an emulated write
 		 * protocol for a txe, so build one first */
-		efa_proto_txe_construct(txe, ctx.ep, ctx.peer, &msg, ofi_op_write, flags, 0);
-		txe->rma_iov_count = 1;
-		txe->rma_iov[0].len = len;
+		efa_proto_txe_construct(txe, ctx.ep, ctx.peer, &msg, ofi_op_write,
+				      EFA_PROTO_TXE_RMA_BEFORE_HANDSHAKE, flags, 0);
+		efa_proto_ope_rma(txe)->rma_iov_count = 1;
+		efa_proto_ope_rma(txe)->rma_iov[0].len = len;
 		efa_proto_proto_select_emulated_write_protocol(ctx.ep, ctx.peer, txe, false, &proto);
 		out->ret = proto ? 0 : -FI_EOPNOTSUPP;
 	} else {
@@ -1179,10 +1180,10 @@ int efa_test_runtread_construct_is_repeatable(
 				ctx.ep->send_pkt_entry_vec[i])->seg_offset;
 	efa_test_proto_release_send_pkes(ctx.ep);
 	out->first_req_pkt_type = txe->req_pkt_type;
-	out->first_bytes_runt = txe->bytes_runt;
+	out->first_bytes_runt = efa_proto_ope_sender(txe)->bytes_runt;
 
 	txe->proto->handle_tx_pkes_posted(ctx.ep, txe);
-	out->bytes_sent_after_first_hook = txe->bytes_sent;
+	out->bytes_sent_after_first_hook = efa_proto_ope_sender(txe)->bytes_sent;
 	out->read_msg_counted_after_first_hook =
 		!!(txe->internal_flags & EFA_PROTO_TXE_READ_MSG_COUNTED);
 	out->read_msg_in_flight_after_first_hook =
@@ -1195,14 +1196,14 @@ int efa_test_runtread_construct_is_repeatable(
 
 	out->second_pke_cnt = ctx.ep->send_pkt_entry_vec_size;
 	out->second_req_pkt_type = txe->req_pkt_type;
-	out->second_bytes_runt = txe->bytes_runt;
+	out->second_bytes_runt = efa_proto_ope_sender(txe)->bytes_runt;
 	for (i = 0; i < out->second_pke_cnt && i < EFA_TEST_PROTO_MAX_PKES; ++i)
 		out->second_seg_offsets[i] =
 			efa_proto_pke_get_runtread_rtm_base_hdr(
 				ctx.ep->send_pkt_entry_vec[i])->seg_offset;
 
 	txe->proto->handle_tx_pkes_posted(ctx.ep, txe);
-	out->bytes_sent_after_second_hook = txe->bytes_sent;
+	out->bytes_sent_after_second_hook = efa_proto_ope_sender(txe)->bytes_sent;
 	out->read_msg_in_flight_after_second_hook =
 		efa_test_proto_read_msg_in_flight(ctx.ep);
 
@@ -1319,7 +1320,7 @@ int efa_test_longcts_construct_is_repeatable(
 	out->first_payload_size = ctx.ep->send_pkt_entry_vec[0]->payload_size;
 
 	txe->proto->handle_tx_pkes_posted(ctx.ep, txe);
-	out->bytes_sent_after_first_hook = txe->bytes_sent;
+	out->bytes_sent_after_first_hook = efa_proto_ope_sender(txe)->bytes_sent;
 	efa_test_proto_release_send_pkes(ctx.ep);
 
 	out->second_ret = txe->proto->construct_tx_pkes(ctx.ep, txe,
@@ -1334,7 +1335,7 @@ int efa_test_longcts_construct_is_repeatable(
 					 ctx.ep->send_pkt_entry_vec[0])->msg_length;
 
 	txe->proto->handle_tx_pkes_posted(ctx.ep, txe);
-	out->bytes_sent_after_second_hook = txe->bytes_sent;
+	out->bytes_sent_after_second_hook = efa_proto_ope_sender(txe)->bytes_sent;
 
 	efa_test_proto_release_send_pkes(ctx.ep);
 out:
@@ -1477,8 +1478,8 @@ int efa_test_longcts_read_nack_continues_in_api_path(
 					    EFA_PROTO_LONGREAD_MSGRTM_PKT;
 	out->read_msg_counted_before =
 		!!(txe->internal_flags & EFA_PROTO_TXE_READ_MSG_COUNTED);
-	out->bytes_sent_before = txe->bytes_sent;
-	out->bytes_runt = txe->bytes_runt;
+	out->bytes_sent_before = efa_proto_ope_sender(txe)->bytes_sent;
+	out->bytes_runt = efa_proto_ope_sender(txe)->bytes_runt;
 	out->total_len = txe->total_len;
 
 	nack_pke = efa_proto_pke_alloc(ctx.ep, ctx.ep->efa_rx_pkt_pool,
@@ -1535,7 +1536,7 @@ int efa_test_longcts_read_nack_continues_in_api_path(
 			       &efa_proto_proto_longcts_handle_req_send_completion;
 	out->req_ope_set = req_pke->ope == txe;
 	out->req_payload_size = req_pke->payload_size;
-	out->bytes_sent_after = txe->bytes_sent;
+	out->bytes_sent_after = efa_proto_ope_sender(txe)->bytes_sent;
 
 	rtm_hdr = efa_proto_pke_get_rtm_base_hdr(req_pke);
 	out->hdr_type = rtm_hdr->type;
@@ -1707,7 +1708,8 @@ int efa_test_longcts_read_nack_req_completes_txe_last(
 		efa_test_proto_teardown_buf(&ctx);
 		return -FI_ENOMEM;
 	}
-	efa_proto_txe_construct(txe, ctx.ep, ctx.peer, &msg, ofi_op_msg, 0, 0);
+	efa_proto_txe_construct(txe, ctx.ep, ctx.peer, &msg, ofi_op_msg,
+			      EFA_PROTO_TXE_LONGCTS_MSG, 0, 0);
 	txe->fi_flags |= FI_COMPLETION;
 	txe->internal_flags |= EFA_PROTO_OPE_READ_NACK;
 	txe->req_pkt_type = EFA_PROTO_LONGCTS_MSGRTM_PKT;
@@ -1751,7 +1753,7 @@ int efa_test_longcts_read_nack_req_completes_txe_last(
 	data_hdr->type = EFA_PROTO_CTSDATA_PKT;
 	data_hdr->seg_length = txe->total_len;
 
-	txe->bytes_sent = txe->total_len;
+	efa_proto_ope_sender(txe)->bytes_sent = txe->total_len;
 	txe->efa_outstanding_tx_ops = 1;
 	efa_proto_proto_ctsdata_handle_send_completion(data_pke);
 
@@ -1813,6 +1815,7 @@ int efa_test_rma_chooses_protocol_after_handshake(
 		goto out;
 	txe = container_of(ctx.ep->ope_queued_list.next, struct efa_proto_ope,
 			   queued_entry);
+	out->type_waits = txe->type == EFA_PROTO_TXE_RMA_BEFORE_HANDSHAKE;
 	out->proto_null_before = txe->proto == NULL;
 
 	ctx.peer->flags |= EFA_PROTO_PEER_HANDSHAKE_RECEIVED;
@@ -1830,8 +1833,72 @@ int efa_test_rma_chooses_protocol_after_handshake(
 	expected_proto = read ? &efa_proto_proto_short_rtr :
 				&efa_proto_proto_eager_write;
 	out->proto_chosen = txe->proto == expected_proto;
+	out->type_after = txe->type;
 	out->req_pkt_type = txe->req_pkt_type;
+	out->expected_type = expected_proto->txe_type;
 	out->expected_req_pkt_type = expected_proto->req_pkt_type;
+out:
+	ctx.ep->homogeneous_peers = saved_homogeneous_peers;
+	efa_test_proto_teardown_buf(&ctx);
+	return err;
+}
+
+int efa_test_rma_device_read_after_handshake(
+	struct fid_ep *ep, struct fid_av *av, struct fid_cq *cq,
+	struct fid_domain *domain,
+	struct efa_test_proto_rma_device_read_result *out)
+{
+	struct efa_test_proto_ctx ctx = {0};
+	bool saved_homogeneous_peers;
+	struct efa_proto_cq *proto_cq;
+	struct efa_proto_ope *txe;
+	int err;
+
+	memset(out, 0, sizeof(*out));
+
+	err = efa_test_proto_setup(ep, av, domain, 1, 0, 64, &ctx);
+	if (err)
+		return err;
+
+	ctx.peer->flags &= ~EFA_PROTO_PEER_HANDSHAKE_RECEIVED;
+	saved_homogeneous_peers = ctx.ep->homogeneous_peers;
+	ctx.ep->homogeneous_peers = false;
+
+	/* the free list is LIFO, so the read gets this slot and its bytes */
+	txe = ofi_buf_alloc(ctx.ep->base_ep.txe_pool);
+	if (!txe) {
+		err = -FI_ENOMEM;
+		goto out;
+	}
+	memset(txe, 0xa5, sizeof(union efa_proto_txe_slot));
+	ofi_buf_free(txe);
+
+	out->ret = fi_read(ep, ctx.buf, ctx.len, fi_mr_desc(ctx.mr),
+			   ctx.peer_addr, 0x10000, 0x1234, NULL);
+	if (out->ret)
+		goto out;
+
+	out->queued_before = !dlist_empty(&ctx.ep->ope_queued_list);
+	if (!out->queued_before)
+		goto out;
+	txe = container_of(ctx.ep->ope_queued_list.next, struct efa_proto_ope,
+			   queued_entry);
+
+	ctx.peer->flags |= EFA_PROTO_PEER_HANDSHAKE_RECEIVED;
+	proto_cq = container_of(cq, struct efa_proto_cq, efa_cq.util_cq.cq_fid);
+	EFA_GENLOCK_LOCK(&proto_cq->progress_ep_list_lock,
+			 efa_progress_ep_list_lock_sym);
+	EFA_GENLOCK_LOCK(&ctx.ep->srx_lock, efa_srx_lock_sym);
+	efa_proto_ep_progress_peers_and_queues(ctx.ep);
+	EFA_GENLOCK_UNLOCK(&ctx.ep->srx_lock, efa_srx_lock_sym);
+	EFA_GENLOCK_UNLOCK(&proto_cq->progress_ep_list_lock,
+			   efa_progress_ep_list_lock_sym);
+
+	out->queued_list_empty_after = dlist_empty(&ctx.ep->ope_queued_list);
+	out->device_read = txe->type == EFA_PROTO_TXE_DEVICE_READ;
+	if (out->device_read)
+		out->no_local_read_pkt =
+			!efa_proto_txe_device_read(txe)->local_read_pkt_entry;
 out:
 	ctx.ep->homogeneous_peers = saved_homogeneous_peers;
 	efa_test_proto_teardown_buf(&ctx);
@@ -1897,6 +1964,74 @@ int efa_test_rma_choice_error_frees_txe(
 out:
 	g_efa_hmem_info[FI_HMEM_CUDA] = saved_cuda_info;
 	ctx.ep->hmem_p2p_opt = saved_p2p_opt;
+	efa_test_proto_teardown_buf(&ctx);
+	return err;
+}
+
+/* MR cache entries that no operation holds */
+static size_t efa_test_proto_lru_len(struct ofi_mr_cache *cache)
+{
+	struct dlist_entry *item;
+	size_t n = 0;
+
+	dlist_foreach(&cache->lru_list, item)
+		n++;
+	return n;
+}
+
+int efa_test_rma_choice_error_releases_mr(
+	struct fid_ep *ep, struct fid_av *av, struct fid_domain *domain,
+	struct efa_test_proto_rma_choice_mr_result *out)
+{
+	struct efa_test_proto_ctx ctx = {0};
+	struct efa_proto_domain *proto_domain;
+	bool saved_homogeneous_peers;
+	struct fi_rma_iov rma_iov;
+	struct fi_msg_rma msg = {0};
+	struct iovec iov;
+	int err;
+
+	memset(out, 0, sizeof(*out));
+
+	err = efa_test_proto_setup(ep, av, domain, 0, 0, 64, &ctx);
+	if (err)
+		return err;
+
+	proto_domain = efa_proto_ep_proto_domain(ctx.ep);
+	out->cache_available = efa_is_cache_available(proto_domain);
+	if (!out->cache_available)
+		goto out;
+
+	/* no device write, so only the emulated write protocols can carry it */
+	ctx.peer->extra_info[0] = 0;
+	saved_homogeneous_peers = ctx.ep->homogeneous_peers;
+	ctx.ep->homogeneous_peers = false;
+
+	/*
+	 * Long read write registers the buffer before its size bound rejects
+	 * a 64 byte write; the bounds rule out the other two.
+	 */
+	efa_proto_proto_eager_write.max_size[FI_HMEM_SYSTEM] = 0;
+	efa_proto_proto_longcts_write.min_size[FI_HMEM_SYSTEM] = ctx.len + 1;
+
+	iov.iov_base = ctx.buf;
+	iov.iov_len = ctx.len;
+	rma_iov.addr = 0x10000;
+	rma_iov.len = ctx.len;
+	rma_iov.key = 0x1234;
+	msg.msg_iov = &iov;
+	msg.desc = NULL;
+	msg.iov_count = 1;
+	msg.addr = ctx.peer_addr;
+	msg.rma_iov = &rma_iov;
+	msg.rma_iov_count = 1;
+
+	out->lru_before = efa_test_proto_lru_len(proto_domain->cache);
+	out->ret = fi_writemsg(ep, &msg, 0);
+	out->lru_after = efa_test_proto_lru_len(proto_domain->cache);
+	out->ope_list_after = efa_test_proto_ope_list_count(ctx.ep);
+	ctx.ep->homogeneous_peers = saved_homogeneous_peers;
+out:
 	efa_test_proto_teardown_buf(&ctx);
 	return err;
 }
