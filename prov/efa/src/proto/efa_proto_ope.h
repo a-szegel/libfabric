@@ -387,8 +387,15 @@ EFA_ASSERT_FIELD_MAX_CACHELINES(struct efa_proto_txe_zero_copy_msg, base, 5);
 /** @brief txe of a medium message (EFA_PROTO_TXE_MEDIUM_MSG) */
 struct efa_proto_txe_medium_msg {
 	struct efa_proto_ope base;
+	/* --- cacheline 5 boundary (320 bytes) --- */
 	struct efa_proto_ope_sender sender;
 };
+
+#if !ENABLE_DEBUG
+EFA_ASSERT_FIELD_STARTS_CACHELINE(struct efa_proto_txe_medium_msg, base);
+EFA_ASSERT_FIELD_MAX_CACHELINES(struct efa_proto_txe_medium_msg, base, 5);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_txe_medium_msg, sender, 5);
+#endif
 
 /** @brief txe of a long CTS message (EFA_PROTO_TXE_LONGCTS_MSG) */
 struct efa_proto_txe_longcts_msg {
