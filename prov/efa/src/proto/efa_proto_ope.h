@@ -555,11 +555,23 @@ EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_txe_device_write, write, 6);
 /** @brief txe of an RDMA read or a local read (EFA_PROTO_TXE_DEVICE_READ) */
 struct efa_proto_txe_device_read {
 	struct efa_proto_ope base;
+	/* --- cacheline 5 boundary (320 bytes) --- */
 	struct efa_proto_ope_rma rma;
+	/* --- cacheline 6 boundary (384 bytes) was 40 bytes ago --- */
 	struct efa_proto_ope_read read;
+	/* --- cacheline 7 boundary (448 bytes) was 8 bytes ago --- */
 	/** the source packet entry of a local read */
 	struct efa_proto_pke *local_read_pkt_entry;
 };
+
+#if !ENABLE_DEBUG
+EFA_ASSERT_FIELD_STARTS_CACHELINE(struct efa_proto_txe_device_read, base);
+EFA_ASSERT_FIELD_MAX_CACHELINES(struct efa_proto_txe_device_read, base, 5);
+EFA_ASSERT_FIELD_STARTS_CACHELINE(struct efa_proto_txe_device_read, rma);
+EFA_ASSERT_FIELD_MAX_CACHELINES(struct efa_proto_txe_device_read, rma, 2);
+EFA_ASSERT_FIELD_MAX_CACHELINES(struct efa_proto_txe_device_read, read, 2);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_txe_device_read, local_read_pkt_entry, 7);
+#endif
 
 /** @brief txe of an atomic operation (EFA_PROTO_TXE_ATOMIC) */
 struct efa_proto_txe_atomic {
