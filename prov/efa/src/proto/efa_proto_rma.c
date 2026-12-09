@@ -95,17 +95,22 @@ static void efa_proto_rma_txe_init(struct efa_proto_ep *ep,
 				 uint32_t op, uint64_t fi_flags,
 				 struct efa_proto_ope *txe)
 {
+	struct efa_proto_ope_rma *rma;
+
 	assert(msg_rma->rma_iov_count > 0);
 	assert(msg_rma->rma_iov);
 
 	efa_proto_proto_txe_init_buffers(ep, msg, txe);
+	txe->type = EFA_PROTO_TXE;
 	txe->peer = peer;
 	txe->op = op;
 	txe->fi_flags = efa_proto_msg_get_tx_flags(ep, fi_flags);
 	txe->proto = &efa_proto_protocol_rma_pending;
 	txe->req_pkt_type = 0;
-	txe->rma_iov_count = msg_rma->rma_iov_count;
-	memcpy(txe->rma_iov, msg_rma->rma_iov,
+	/* the protocol chosen later finds the remote iovs at the same offset */
+	rma = &efa_proto_rma_pending_txe(txe)->rma;
+	rma->rma_iov_count = msg_rma->rma_iov_count;
+	memcpy(rma->rma_iov, msg_rma->rma_iov,
 	       sizeof(struct fi_rma_iov) * msg_rma->rma_iov_count);
 }
 
@@ -117,13 +122,10 @@ static void efa_proto_rma_txe_fill(struct efa_proto_ope *txe,
 				 struct efa_proto_ep *ep,
 				 struct efa_proto_peer *peer,
 				 const struct fi_msg *msg,
-				 const struct fi_msg_rma *msg_rma,
 				 uint32_t op, uint64_t fi_flags,
 				 uint32_t internal_flags)
 {
 	txe->proto->fill_txe(txe, ep, peer, msg, op, fi_flags, internal_flags);
-	/* efa_proto_txe_construct_common() clears the remote iov count */
-	txe->rma_iov_count = msg_rma->rma_iov_count;
 }
 
 struct efa_proto_ope *
@@ -134,6 +136,7 @@ efa_proto_rma_alloc_txe(struct efa_proto_ep *efa_proto_ep,
 		      uint64_t fi_flags,
 		      uint32_t internal_flags)
 {
+	EFA_PROTO_DEVICE_READ_TXE *device_read;
 	struct efa_proto_ope *txe;
 	struct fi_msg msg;
 
@@ -150,9 +153,11 @@ efa_proto_rma_alloc_txe(struct efa_proto_ep *efa_proto_ep,
 
 	assert(msg_rma->rma_iov_count > 0);
 	assert(msg_rma->rma_iov);
-	txe->rma_iov_count = msg_rma->rma_iov_count;
-	memcpy(txe->rma_iov, msg_rma->rma_iov,
+	device_read = efa_proto_txe_reader(txe);
+	device_read->rma.rma_iov_count = msg_rma->rma_iov_count;
+	memcpy(device_read->rma.rma_iov, msg_rma->rma_iov,
 	       sizeof(struct fi_rma_iov) * msg_rma->rma_iov_count);
+	device_read->local_read_pkt_entry = NULL;
 
 	return txe;
 }
@@ -248,6 +253,8 @@ ssize_t efa_proto_rma_choose_read_protocol(struct efa_proto_ep *ep,
 		 * so we do not check it here
 		 */
 		txe->proto = &efa_proto_protocol_device_read;
+		/* only a local read has a source packet */
+		efa_proto_txe_reader(txe)->local_read_pkt_entry = NULL;
 		return 0;
 	} else if (efa_mr_is_neuron(txe->desc[0])) {
 		EFA_WARN(FI_LOG_EP_CTRL, "rdma read is required to post read for AWS trainium memory\n");
@@ -275,16 +282,20 @@ ssize_t efa_proto_rma_choose_read_protocol(struct efa_proto_ep *ep,
  */
 ssize_t efa_proto_rma_post_read(struct efa_proto_ep *ep, struct efa_proto_ope *txe)
 {
+	EFA_PROTO_DEVICE_READ_TXE *device_read;
 	ssize_t ret;
 
 	if (txe->proto != &efa_proto_protocol_device_read)
 		return efa_proto_rma_post_read_proto(ep, txe, txe->proto);
 
-	ret = efa_proto_ope_prepare_to_post_read(txe);
+	device_read = efa_proto_txe_reader(txe);
+	ret = efa_proto_ope_prepare_to_post_read(txe, &device_read->rma,
+						 &device_read->read);
 	if (ret)
 		return ret;
 
-	ret = efa_proto_ope_post_read(txe);
+	ret = efa_proto_ope_post_read(txe, &device_read->rma,
+				      &device_read->read);
 	if (OFI_UNLIKELY(ret)) {
 		if (ret == -FI_ENOBUFS)
 			ret = -FI_EAGAIN;
@@ -298,6 +309,7 @@ ssize_t efa_proto_rma_generic_readmsg(struct efa_proto_ep *efa_proto_ep,
 {
 	ssize_t err;
 	struct efa_proto_ope *txe = NULL;
+	struct efa_proto_ope_read *read;
 	struct efa_proto_peer *peer;
 	struct fi_msg txe_msg;
 	bool needs_handshake;
@@ -351,7 +363,7 @@ ssize_t efa_proto_rma_generic_readmsg(struct efa_proto_ep *efa_proto_ep,
 		}
 	}
 
-	efa_proto_rma_txe_fill(txe, efa_proto_ep, peer, &txe_msg, msg,
+	efa_proto_rma_txe_fill(txe, efa_proto_ep, peer, &txe_msg,
 			     ofi_op_read_req, fi_flags, internal_flags);
 
 	if (OFI_UNLIKELY(needs_handshake))
@@ -373,7 +385,11 @@ out:
 			 * not write a CQ entry (NO_COMPLETION) nor bump the
 			 * counter (NO_COUNTER) for this op.
 			 */
-			txe->bytes_read_total_len = txe->bytes_read_submitted;
+			if (txe->proto == &efa_proto_protocol_device_read) {
+				read = &efa_proto_txe_reader(txe)->read;
+				read->bytes_read_total_len =
+					read->bytes_read_submitted;
+			}
 			txe->internal_flags |= EFA_PROTO_TXE_NO_COMPLETION |
 					       EFA_PROTO_TXE_NO_COUNTER;
 		}
@@ -617,11 +633,16 @@ ssize_t efa_proto_rma_choose_write_protocol(struct efa_proto_ep *ep,
  */
 ssize_t efa_proto_rma_post_write(struct efa_proto_ep *ep, struct efa_proto_ope *txe)
 {
+	EFA_PROTO_DEVICE_WRITE_TXE *device_write;
+
 	if (txe->proto != &efa_proto_protocol_device_write)
 		return efa_proto_rma_post_write_proto(ep, txe, txe->proto);
 
-	efa_proto_ope_prepare_to_post_write(txe);
-	return efa_proto_ope_post_remote_write(txe);
+	device_write = efa_proto_txe_writer(txe);
+	efa_proto_ope_prepare_to_post_write(txe, &device_write->rma,
+					    &device_write->write);
+	return efa_proto_ope_post_remote_write(txe, &device_write->rma,
+					       &device_write->write);
 }
 
 static inline ssize_t efa_proto_rma_generic_writemsg(struct efa_proto_ep *efa_proto_ep,
@@ -630,6 +651,7 @@ static inline ssize_t efa_proto_rma_generic_writemsg(struct efa_proto_ep *efa_pr
 			 uint32_t internal_flags)
 {
 	ssize_t err;
+	struct efa_proto_ope_write *write;
 	struct efa_proto_ope *txe;
 	struct efa_proto_peer *peer;
 	struct fi_msg txe_msg;
@@ -683,7 +705,7 @@ static inline ssize_t efa_proto_rma_generic_writemsg(struct efa_proto_ep *efa_pr
 		}
 	}
 
-	efa_proto_rma_txe_fill(txe, efa_proto_ep, peer, &txe_msg, msg,
+	efa_proto_rma_txe_fill(txe, efa_proto_ep, peer, &txe_msg,
 			     ofi_op_write, fi_flags, internal_flags);
 
 	if (OFI_UNLIKELY(needs_handshake))
@@ -703,7 +725,11 @@ static inline ssize_t efa_proto_rma_generic_writemsg(struct efa_proto_ep *efa_pr
 			 * not write a CQ entry (NO_COMPLETION) nor bump the
 			 * counter (NO_COUNTER) for this op.
 			 */
-			txe->bytes_write_total_len = txe->bytes_write_submitted;
+			if (txe->proto == &efa_proto_protocol_device_write) {
+				write = &efa_proto_txe_writer(txe)->write;
+				write->bytes_write_total_len =
+					write->bytes_write_submitted;
+			}
 			txe->internal_flags |= EFA_PROTO_TXE_NO_COMPLETION |
 					       EFA_PROTO_TXE_NO_COUNTER;
 		}

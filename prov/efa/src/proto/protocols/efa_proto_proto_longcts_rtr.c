@@ -14,6 +14,16 @@
 #include "efa_proto_pkt_type.h"
 #include "efa_proto_protocol.h"
 
+#define EFA_PROTO_LONGCTS_RTR_TXE struct efa_proto_txe_rtr
+
+static inline EFA_PROTO_LONGCTS_RTR_TXE *
+efa_proto_longcts_rtr_txe(struct efa_proto_ope *txe)
+{
+	assert(txe->type == EFA_PROTO_TXE);
+	assert(txe->proto == &efa_proto_protocol_longcts_rtr);
+	return (EFA_PROTO_LONGCTS_RTR_TXE *) txe;
+}
+
 /*
  * List of packet types used by this protocol
  *
@@ -81,6 +91,7 @@ static ssize_t efa_proto_pke_init_longcts_rtr(struct efa_proto_pke *pkt_entry,
 	efa_proto_pke_init_rtr_common(pkt_entry,
 				    EFA_PROTO_LONGCTS_RTR_PKT,
 				    txe,
+				    &efa_proto_longcts_rtr_txe(txe)->rma,
 				    txe->window);
 	return 0;
 }
