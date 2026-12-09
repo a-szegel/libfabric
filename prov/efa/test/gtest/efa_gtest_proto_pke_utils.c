@@ -605,7 +605,7 @@ static struct efa_proto_ope *efa_test_rtm_alloc_txe(
 
 	txe->msg_id = EFA_TEST_RTM_MSG_ID;
 	txe->ope_id = EFA_TEST_RTM_SEND_ID;
-	txe->tag = EFA_TEST_RTM_TAG;
+	txe->cq_entry.tag = EFA_TEST_RTM_TAG;
 	return txe;
 }
 
@@ -650,7 +650,7 @@ static ssize_t efa_test_rtm_init_eager(struct efa_proto_pke *pkt_entry,
 
 	if (EFA_TEST_RTM_IS_TAGGED(variant)) {
 		efa_proto_pke_get_base_hdr(pkt_entry)->flags |= EFA_PROTO_REQ_TAGGED;
-		efa_proto_pke_set_rtm_tag(pkt_entry, txe->tag);
+		efa_proto_pke_set_rtm_tag(pkt_entry, txe->cq_entry.tag);
 	}
 
 	/* Only the DC eager header carries send_id. */
@@ -689,7 +689,7 @@ static ssize_t efa_test_rtm_init_medium(struct efa_proto_pke *pkt_entry,
 
 	if (EFA_TEST_RTM_IS_TAGGED(variant)) {
 		rtm_hdr->flags |= EFA_PROTO_REQ_TAGGED;
-		efa_proto_pke_set_rtm_tag(pkt_entry, txe->tag);
+		efa_proto_pke_set_rtm_tag(pkt_entry, txe->cq_entry.tag);
 	}
 
 	if (EFA_TEST_RTM_IS_DC(variant)) {
@@ -734,7 +734,7 @@ static ssize_t efa_test_rtm_init_longcts(struct efa_proto_pke *pkt_entry,
 
 	if (EFA_TEST_RTM_IS_TAGGED(variant)) {
 		rtm_hdr->hdr.flags |= EFA_PROTO_REQ_TAGGED;
-		efa_proto_pke_set_rtm_tag(pkt_entry, txe->tag);
+		efa_proto_pke_set_rtm_tag(pkt_entry, txe->cq_entry.tag);
 	}
 
 	hdr_size = efa_proto_pke_get_req_hdr_size(pkt_entry);
@@ -767,7 +767,7 @@ static ssize_t efa_test_rtm_init_longread(struct efa_proto_pke *pkt_entry,
 
 	if (EFA_TEST_RTM_IS_TAGGED(variant)) {
 		rtm_hdr->hdr.flags |= EFA_PROTO_REQ_TAGGED;
-		efa_proto_pke_set_rtm_tag(pkt_entry, txe->tag);
+		efa_proto_pke_set_rtm_tag(pkt_entry, txe->cq_entry.tag);
 	}
 
 	hdr_size = efa_proto_pke_get_req_hdr_size(pkt_entry);
@@ -815,7 +815,7 @@ static ssize_t efa_test_rtm_init_runtread(struct efa_proto_pke *pkt_entry,
 
 	if (EFA_TEST_RTM_IS_TAGGED(variant)) {
 		rtm_hdr->hdr.flags |= EFA_PROTO_REQ_TAGGED;
-		efa_proto_pke_set_rtm_tag(pkt_entry, txe->tag);
+		efa_proto_pke_set_rtm_tag(pkt_entry, txe->cq_entry.tag);
 	}
 
 	hdr_size = efa_proto_pke_get_req_hdr_size(pkt_entry);
@@ -1428,6 +1428,7 @@ int efa_test_av_remove_releases_unexp_pkt(
 	struct util_srx_ctx *srx = efa_proto_ep_get_peer_srx_ctx(ep);
 	struct efa_proto_peer *peer = efa_proto_ep_get_peer_explicit(ep, peer_addr);
 	int saved_rx_copy_unexp = efa_env.rx_copy_unexp;
+	struct efa_proto_pke *unexp_pkt;
 	struct efa_proto_pke *pke;
 	struct efa_proto_ope *rxe;
 	ssize_t ret;
@@ -1460,11 +1461,12 @@ int efa_test_av_remove_releases_unexp_pkt(
 	}
 	rxe = container_of(ep->base_ep.ope_list.prev, struct efa_proto_ope,
 			   ep_entry);
+	unexp_pkt = efa_proto_rxe_msg(rxe)->unexp_pkt;
 	out->was_unexpected =
-		rxe->state == EFA_PROTO_RXE_UNEXP && rxe->unexp_pkt &&
-		(copy_unexp ? rxe->unexp_pkt->alloc_type ==
+		rxe->state == EFA_PROTO_RXE_UNEXP && unexp_pkt &&
+		(copy_unexp ? unexp_pkt->alloc_type ==
 				      EFA_PROTO_PKE_FROM_UNEXP_POOL
-			    : rxe->unexp_pkt == pke);
+			    : unexp_pkt == pke);
 
 	out->unexp_pool_outstanding_queued =
 		efa_test_ep_unexp_pool_outstanding(ep_fid);

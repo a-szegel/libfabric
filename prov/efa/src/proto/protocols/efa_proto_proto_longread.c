@@ -11,6 +11,7 @@
 #include "efa_proto_pkt_type.h"
 #include "efa_proto_tracepoint.h"
 
+#define EFA_PROTO_LONGREAD_TXE struct efa_proto_txe_msg
 #define EFA_PROTO_LONGREAD_RXE struct efa_proto_rxe_msg
 
 static inline EFA_PROTO_LONGREAD_RXE *
@@ -63,7 +64,7 @@ efa_proto_proto_longread_handle_matched_rtm(struct efa_proto_pke *pkt_entry)
 
 	ret = efa_proto_pke_post_remote_read_or_nack(rxe->ep, pkt_entry, rxe,
 						     &msg_rxe->rma,
-						     &msg_rxe->read);
+						     &msg_rxe->read, 0);
 	efa_proto_pke_release_rx(pkt_entry);
 	return ret;
 }

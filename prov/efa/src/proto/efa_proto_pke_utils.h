@@ -258,6 +258,7 @@ efa_proto_pke_copy_from_hmem_iov(struct efa_proto_mr *iov_mr, struct efa_proto_p
  * @param[in]	rxe		RX entry
  * @param[in]	rma		the sender's memory the rxe reads
  * @param[in]	read		the read progress of the rxe
+ * @param[in]	offset		bytes of the data the rxe does not read
  *
  * @return 0 on success, or a negative error code.
  */
@@ -266,7 +267,8 @@ efa_proto_pke_post_remote_read_or_nack(struct efa_proto_ep *ep,
 				     struct efa_proto_pke *pkt_entry,
 				     struct efa_proto_ope *rxe,
 				     struct efa_proto_ope_rma *rma,
-				     struct efa_proto_ope_read *read)
+				     struct efa_proto_ope_read *read,
+				     uint64_t offset)
 {
 	int err = 0;
 	int pkt_type;
@@ -279,7 +281,8 @@ efa_proto_pke_post_remote_read_or_nack(struct efa_proto_ep *ep,
 
 	p2p_avail = err;
 	if (p2p_avail) {
-		err = efa_proto_ope_post_remote_read_or_queue(rxe, rma, read);
+		err = efa_proto_ope_post_remote_read_or_queue(rxe, rma, read,
+							      offset);
 	} else {
 		EFA_INFO(FI_LOG_EP_CTRL,
 			 "Receiver sending long read "

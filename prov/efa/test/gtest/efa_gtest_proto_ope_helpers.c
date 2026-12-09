@@ -439,7 +439,7 @@ static int efa_test_alloc_matched_rxe(struct efa_proto_ep *ep, struct fid_av *av
 	}
 
 	rxe->state = EFA_PROTO_RXE_MATCHED;
-	rxe->peer_rxe = peer_rxe;
+	efa_proto_rxe_msg(rxe)->peer_rxe = peer_rxe;
 	rxe->cq_entry.op_context = peer_rxe->context;
 	rxe->cq_entry.flags = FI_RECV | FI_MSG;
 	rxe->cq_entry.len = len;
@@ -730,7 +730,7 @@ int efa_test_post_read_missing_later_desc_posts_nothing(
 	rma->rma_iov[0].len = rxe->total_len;
 	rma->rma_iov[0].key = 0x1234;
 
-	ret = efa_proto_ope_prepare_to_post_read(rxe, rma, read);
+	ret = efa_proto_ope_prepare_to_post_read(rxe, rma, read, 0);
 	if (!ret) {
 		res->ret = efa_proto_ope_post_read(rxe, rma, read);
 		res->second_desc_filled = rxe->desc[1] != NULL;

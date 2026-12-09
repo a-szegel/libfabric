@@ -296,7 +296,7 @@ void efa_proto_proto_longread_write_handle_rtw_recv(struct efa_proto_pke *pkt_en
 
 	err = efa_proto_pke_post_remote_read_or_nack(rxe->ep, pkt_entry, rxe,
 						     &write_rxe->rma,
-						     &write_rxe->read);
+						     &write_rxe->read, 0);
 
 	efa_proto_pke_release_rx(pkt_entry);
 
