@@ -79,7 +79,8 @@ enum efa_proto_cuda_copy_method {
  *
  */
 struct efa_proto_ope {
-	enum efa_proto_ope_type type;
+	/* enum efa_proto_ope_type */
+	uint8_t type;
 	/**
 	 * @brief generation of this pool slot
 	 *
@@ -90,33 +91,16 @@ struct efa_proto_ope {
 	 * use is not debug only, so this must stay correct in release builds.
 	 */
 	uint8_t gen;
-
-	struct efa_proto_ep *ep;
-	struct efa_proto_peer *peer;
-	struct efa_proto_protocol *proto; /**< protocol of the operation */
-	const struct efa_proto_atomic_proto *atomic_proto;
-
-	/** this ope's own id, from efa_proto_ope_get_ope_id() */
-	uint32_t ope_id;
-	/** the id of the peer's ope of the same transfer */
-	uint32_t peer_ope_id;
-	uint32_t op;
-
-	struct efa_proto_atomic_hdr atomic_hdr;
-	struct efa_proto_atomic_ex atomic_ex;
-
-	uint32_t msg_id;
-
-	uint64_t tag;
-
-	int64_t window;
-
-	uint64_t total_len;
-
-	enum efa_proto_ope_state state;
-	int queued_ctrl_type;
-
-	uint64_t fi_flags;
+	/* enum efa_proto_ope_state */
+	uint8_t state;
+	/* ofi_op_* */
+	uint8_t op;
+	/**
+	 * @brief The REQ packet type selected for this ope.
+	 */
+	uint8_t req_pkt_type;
+	uint8_t iov_count;
+	uint8_t queued_ctrl_type;
 
 	/**
 	 * @brief used by EFA provider to check status of an operation entry
@@ -129,7 +113,20 @@ struct efa_proto_ope {
 	 */
 	uint32_t internal_flags;
 
-	size_t iov_count;
+	/** this ope's own id, from efa_proto_ope_get_ope_id() */
+	uint32_t ope_id;
+	/** the id of the peer's ope of the same transfer */
+	uint32_t peer_ope_id;
+	uint32_t msg_id;
+	uint32_t efa_outstanding_tx_ops;
+
+	struct efa_proto_ep *ep;
+	struct efa_proto_peer *peer;
+	struct efa_proto_protocol *proto; /**< protocol of the operation */
+
+	uint64_t fi_flags;
+	uint64_t total_len;
+
 	struct iovec iov[EFA_PROTO_IOV_LIMIT];
 	void *desc[EFA_PROTO_IOV_LIMIT];
 	/**
@@ -140,9 +137,6 @@ struct efa_proto_ope {
 	uint32_t desc_gen[EFA_PROTO_IOV_LIMIT];
 	struct fid_mr *mr[EFA_PROTO_IOV_LIMIT];
 
-	size_t rma_iov_count;
-	struct fi_rma_iov rma_iov[EFA_PROTO_IOV_LIMIT];
-
 	struct fi_cq_tagged_entry cq_entry;
 
 	/* entry is linked with ope_longcts_send_list in efa_proto_ep */
@@ -151,8 +145,8 @@ struct efa_proto_ope {
 	/* ep_entry is linked to base_ep.ope_list */
 	struct dlist_entry ep_entry;
 
-	/* ack_list_entry is linked to ope_posted_ack_list in efa_proto_ep */
-	struct dlist_entry ack_list_entry;
+	/* linked with tx/rxe_list in rdm_peer */
+	struct dlist_entry peer_entry;
 
 	/* queued_entry is linked with ope_queued_list in efa_proto_ep */
 	struct dlist_entry queued_entry;
@@ -160,9 +154,24 @@ struct efa_proto_ope {
 	/* Queued packets due to TX queue full or RNR backoff */
 	struct dlist_entry queued_pkts;
 
+#if ENABLE_DEBUG
+	/* linked with ope_recv_list in efa_proto_ep */
+	struct dlist_entry pending_recv_entry;
+#endif
 
-	/* linked with tx/rxe_list in rdm_peer */
-	struct dlist_entry peer_entry;
+	/* ack_list_entry is linked to ope_posted_ack_list in efa_proto_ep */
+	struct dlist_entry ack_list_entry;
+
+	const struct efa_proto_atomic_proto *atomic_proto;
+	struct efa_proto_atomic_hdr atomic_hdr;
+	struct efa_proto_atomic_ex atomic_ex;
+
+	uint64_t tag;
+
+	int64_t window;
+
+	size_t rma_iov_count;
+	struct fi_rma_iov rma_iov[EFA_PROTO_IOV_LIMIT];
 
 	uint64_t bytes_runt;
 	uint64_t bytes_runt_in_flight;
@@ -172,13 +181,6 @@ struct efa_proto_ope {
 	uint64_t bytes_received_via_mulreq;
 	uint64_t bytes_copied;
 	uint64_t bytes_queued_blocking_copy;
-
-#if ENABLE_DEBUG
-	/* linked with ope_recv_list in efa_proto_ep */
-	struct dlist_entry pending_recv_entry;
-#endif
-
-	size_t efa_outstanding_tx_ops;
 
 	struct efa_proto_pke *unexp_pkt;
 	char *atomrsp_data;
@@ -210,11 +212,6 @@ struct efa_proto_ope {
 	struct efa_proto_pke *local_read_pkt_entry;
 
 	/**
-	 * @brief The REQ packet type selected for this ope.
-	 */
-	uint32_t req_pkt_type;
-
-	/**
 	 * @brief Provider errno to attach when emitting an EFA_PROTO_PEER_ERROR_PKT
 	 *
 	 * Set by efa_proto_rxe_emit_peer_error (LONGREAD direction), by the LONGCTS
@@ -224,6 +221,18 @@ struct efa_proto_ope {
 	 */
 	int peer_error_prov_errno;
 };
+
+static_assert(EFA_PROTO_RXE <= UINT8_MAX,
+	      "every ope side must fit in efa_proto_ope::type");
+static_assert(EFA_PROTO_OPE_ERR <= UINT8_MAX,
+	      "every ope state must fit in efa_proto_ope::state");
+static_assert(ofi_op_max <= UINT8_MAX + 1,
+	      "every ofi_op_* value must fit in efa_proto_ope::op");
+static_assert(EFA_PROTO_EXTRA_REQ_PKT_END <= UINT8_MAX + 1,
+	      "every packet type must fit in efa_proto_ope::req_pkt_type "
+	      "and queued_ctrl_type");
+static_assert(EFA_PROTO_IOV_LIMIT <= UINT8_MAX,
+	      "every iov count must fit in efa_proto_ope::iov_count");
 
 /* Every bit set is reserved as an ope id that is never legal, so a peer-owned
  * id that has not been learned yet cannot be mistaken for a pool index. */
