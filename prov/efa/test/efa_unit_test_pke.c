@@ -1647,3 +1647,124 @@ void test_efa_proto_pke_copy_payload_neuron_rdma_read_error(void **state)
 
 	test_efa_proto_pke_copy_payload_neuron_uses_rdma_read_impl(resource, -FI_ENOMR);
 }
+
+/* Check the EQ error for a packet of a protocol that does not take it */
+static void efa_unit_test_assert_unexpected_pke_eq_error(
+	struct efa_resource *resource)
+{
+	struct fi_eq_err_entry eq_err_entry;
+
+	assert_int_equal(fi_eq_readerr(resource->eq, &eq_err_entry, 0),
+			 sizeof(eq_err_entry));
+	assert_int_equal(eq_err_entry.err, FI_EIO);
+	assert_int_equal(eq_err_entry.prov_errno, FI_EFA_ERR_INVALID_PKT_TYPE);
+}
+
+/**
+ * @brief Verify a packet that names a live ope of a protocol that does not
+ * take it writes an EQ error and is released.
+ *
+ * An eager message txe takes no CTS, and the read responder's rxe of a long
+ * CTS read takes a CTS but no CTSDATA.
+ */
+void test_efa_proto_pke_ope_pkt_of_other_proto_eq_error(void **state)
+{
+	struct efa_resource *resource = *state;
+	struct efa_proto_ope *txe, *rxe;
+	struct efa_proto_ep *ep;
+	size_t before;
+
+	efa_unit_test_resource_construct(resource, FI_EP_RDM, EFA_FABRIC_NAME);
+	ep = container_of(resource->ep, struct efa_proto_ep,
+			  base_ep.util_ep.ep_fid);
+
+	txe = efa_unit_test_alloc_txe(resource, ofi_op_msg);
+	assert_non_null(txe);
+	txe->proto = &efa_proto_protocol_eager;
+	before = ep->efa_rx_pkts_to_post;
+	efa_unit_test_recv_late_longcts_pkt(ep, txe->ope_id, false);
+	assert_int_equal(ep->efa_rx_pkts_to_post, before + 1);
+	efa_unit_test_assert_unexpected_pke_eq_error(resource);
+	assert_int_equal(txe->state, EFA_PROTO_TXE_REQ);
+	assert_true(dlist_empty(&ep->ope_longcts_send_list));
+	efa_proto_txe_release(txe);
+
+	rxe = efa_unit_test_alloc_rxe(resource, ofi_op_read_rsp);
+	assert_non_null(rxe);
+	assert_ptr_equal(rxe->proto, &efa_proto_protocol_longcts_rtr);
+	before = ep->efa_rx_pkts_to_post;
+	efa_unit_test_recv_late_longcts_pkt(ep, rxe->ope_id, true);
+	assert_int_equal(ep->efa_rx_pkts_to_post, before + 1);
+	efa_unit_test_assert_unexpected_pke_eq_error(resource);
+	efa_proto_rxe_release(rxe);
+}
+
+/**
+ * @brief Verify a runt read RTM whose msg_id names the rxe of a medium message
+ * writes an EQ error and leaves the rxe alone, whether the rxe is matched or
+ * still holds unexpected packets.
+ */
+void test_efa_proto_pke_mulreq_rtm_of_other_proto_eq_error(void **state)
+{
+	struct efa_resource *resource = *state;
+	struct efa_proto_pke *pke, *unexp_pke;
+	struct efa_proto_peer *peer;
+	struct efa_proto_ope *rxe;
+	struct efa_proto_ep *ep;
+	size_t before;
+	int i;
+
+	efa_unit_test_resource_construct(resource, FI_EP_RDM, EFA_FABRIC_NAME);
+	ep = container_of(resource->ep, struct efa_proto_ep,
+			  base_ep.util_ep.ep_fid);
+
+	/* inserts the peer */
+	rxe = efa_unit_test_alloc_rxe(resource, ofi_op_msg);
+	assert_non_null(rxe);
+	peer = rxe->peer;
+	efa_proto_rxe_release(rxe);
+
+	for (i = 0; i < 2; i++) {
+		bool matched = i == 0;
+
+		/* the rxe the first medium RTM of msg_id 1 allocated */
+		rxe = efa_proto_ep_alloc_rxe(ep, peer, ofi_op_msg,
+					     &efa_proto_protocol_medium);
+		assert_non_null(rxe);
+		rxe->msg_id = 1;
+		rxe->total_len = 1024;
+		unexp_pke = NULL;
+		if (matched) {
+			rxe->state = EFA_PROTO_RXE_MATCHED;
+		} else {
+			unexp_pke = create_medium_rtm_pkt(ep, 1, 1024, 0, 512);
+			assert_non_null(unexp_pke);
+			rxe->state = EFA_PROTO_RXE_UNEXP;
+			rxe->unexp_pkt = unexp_pke;
+		}
+		efa_proto_rxe_map_insert(&peer->rxe_map, rxe->msg_id, rxe);
+
+		pke = create_runtread_msgrtm_pkt(ep, 1, 1024, 512, 512);
+		assert_non_null(pke);
+		pke->peer = peer;
+		before = ep->efa_rx_pkts_to_post;
+		efa_proto_pke_handle_mulreq_rtm_recv(
+			pke, &efa_proto_protocol_runtread);
+
+		assert_int_equal(ep->efa_rx_pkts_to_post, before + 1);
+		efa_unit_test_assert_unexpected_pke_eq_error(resource);
+		assert_ptr_equal(efa_proto_rxe_map_lookup(&peer->rxe_map, 1),
+				 rxe);
+		assert_ptr_equal(rxe->proto, &efa_proto_protocol_medium);
+		assert_int_equal(rxe->state, matched ? EFA_PROTO_RXE_MATCHED :
+						       EFA_PROTO_RXE_UNEXP);
+		assert_int_equal(rxe->bytes_received, 0);
+		if (unexp_pke) {
+			assert_ptr_equal(rxe->unexp_pkt, unexp_pke);
+			assert_null(unexp_pke->next);
+			rxe->unexp_pkt = NULL;
+			efa_proto_pke_release_rx(unexp_pke);
+		}
+		efa_proto_rxe_release(rxe);
+	}
+}

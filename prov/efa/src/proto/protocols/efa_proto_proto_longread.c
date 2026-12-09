@@ -126,6 +126,8 @@ EFA_PROTO_PROTOCOL_DEF(longread,
 	.req_pkt_type_tagged_dc = EFA_PROTO_LONGREAD_TAGRTM_PKT,
 	.handle_tx_pkes_posted = &efa_proto_proto_longread_handle_tx_pkes_posted,
 	.handle_unexp_pke_match = &efa_proto_proto_longread_handle_matched_rtm,
+	.handle_tx_continuation =
+		&efa_proto_proto_longread_handle_tx_continuation,
 );
 
 /* TX path callbacks */
@@ -234,4 +236,41 @@ int efa_proto_proto_longread_construct_tx_pkes(struct efa_proto_ep *ep,
 err_release_pke:
 	efa_proto_pke_release_tx(pkt_entry);
 	return ret;
+}
+
+/**
+ * @brief Complete a long read message or long read write txe on its EOR
+ *
+ * The receiver has read all of the txe's data, and the txe sends nothing
+ * else, so the EOR completes it.
+ */
+static void efa_proto_proto_longread_handle_eor(struct efa_proto_pke *pkt_entry,
+						struct efa_proto_ope *txe)
+{
+	efa_proto_txe_release_read_msg_slot(txe);
+	efa_proto_txe_report_completion(txe);
+	txe->internal_flags |= EFA_PROTO_TXE_REMOTE_ACK_RECEIVED;
+	if (efa_proto_txe_with_remote_ack_ready_for_release(txe))
+		efa_proto_txe_release(txe);
+
+	efa_proto_pke_release_rx(pkt_entry);
+}
+
+/**
+ * @brief Handle a packet that names a long read message or long read write
+ * txe: an EOR or a READ_NACK
+ */
+void efa_proto_proto_longread_handle_tx_continuation(
+	struct efa_proto_pke *pkt_entry, struct efa_proto_ope *txe)
+{
+	switch (efa_proto_pke_get_base_hdr(pkt_entry)->type) {
+	case EFA_PROTO_EOR_PKT:
+		efa_proto_proto_longread_handle_eor(pkt_entry, txe);
+		return;
+	case EFA_PROTO_READ_NACK_PKT:
+		efa_proto_proto_read_handle_read_nack(pkt_entry, txe);
+		return;
+	default:
+		efa_proto_proto_report_unexpected_pke(pkt_entry, txe);
+	}
 }

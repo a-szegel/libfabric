@@ -15,6 +15,7 @@
 #include "efa_proto_pkt_type.h"
 #include "efa_proto_protocol.h"
 #include "efa_proto_pke_req.h"
+#include "efa_proto_proto_longread.h"
 
 /*
  * List of packet types used by this protocol
@@ -205,6 +206,8 @@ EFA_PROTO_PROTOCOL_DEF(longread_write,
 	.req_pkt_type = EFA_PROTO_LONGREAD_RTW_PKT,
 	.req_pkt_type_dc = EFA_PROTO_LONGREAD_RTW_PKT,
 	.handle_tx_pkes_posted = &efa_proto_proto_handle_tx_pkes_posted_no_op,
+	.handle_tx_continuation =
+		&efa_proto_proto_longread_handle_tx_continuation,
 );
 
 /* RX path functions */
