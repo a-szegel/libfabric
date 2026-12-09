@@ -64,7 +64,6 @@ struct efa_test_proto_construct_result {
 	int txe_filled;
 	int req_pkt_type;
 	size_t total_len;
-	uint64_t bytes_sent;
 	size_t pke_cnt;
 	size_t callbacks_set;
 	size_t ope_backrefs_set;
@@ -82,9 +81,7 @@ int efa_test_proto_medium_construct(struct fid_ep *ep, struct fid_av *av,
 				    struct efa_test_proto_construct_result *out);
 
 /**
- * @brief Construct twice on one txe, as the pre-handshake repost does. The
- * post-send hook runs after the second attempt only, so @p second carries the
- * resulting bytes_sent.
+ * @brief Construct twice on one txe, as the pre-handshake repost does.
  */
 int efa_test_proto_medium_construct_repost(
 	struct fid_ep *ep, struct fid_av *av, struct fid_domain *domain,
@@ -469,7 +466,7 @@ struct efa_test_proto_rma_handshake_result {
 	ssize_t ret;
 	size_t queued_cnt_before;
 	int queued_before;
-	int proto_null_before;
+	int proto_pending_before;
 	size_t queued_cnt_after;
 	int queued_list_empty_after;
 	int proto_chosen;
@@ -488,6 +485,27 @@ int efa_test_rma_chooses_protocol_after_handshake(
 	struct fid_domain *domain, bool read,
 	struct efa_test_proto_rma_handshake_result *out);
 
+struct efa_test_proto_rma_device_read_result {
+	ssize_t ret;
+	int queued_before;
+	int after_rma_cleared;
+	int queued_list_empty_after;
+	int device_read;
+	int no_local_read_pkt;
+};
+
+/**
+ * @brief Post a 64 byte read to a peer whose handshake has not arrived, into
+ * a txe slot filled with nonzero bytes, then deliver a handshake that allows
+ * a device read and progress the endpoint's queues. after_rma_cleared tells
+ * whether the space after the waiting read's rma group was cleared. The
+ * caller must arm efa_qp_post_send and efa_qp_post_read.
+ */
+int efa_test_rma_device_read_after_handshake(
+	struct fid_ep *ep, struct fid_av *av, struct fid_cq *cq,
+	struct fid_domain *domain,
+	struct efa_test_proto_rma_device_read_result *out);
+
 struct efa_test_proto_rma_choice_error_result {
 	ssize_t ret;
 	int expected_ret;
@@ -502,6 +520,24 @@ struct efa_test_proto_rma_choice_error_result {
 int efa_test_rma_choice_error_frees_txe(
 	struct fid_ep *ep, struct fid_av *av, struct fid_domain *domain,
 	bool read, struct efa_test_proto_rma_choice_error_result *out);
+
+struct efa_test_proto_rtw_read_nack_result {
+	size_t ope_list_after_nack_post;
+	size_t ope_list_after_nack_send;
+	int nack_is_read_nack;
+	uint32_t nack_send_id;
+};
+
+/**
+ * @brief Receive a LONGREAD RTW for a target buffer the device cannot reach
+ * peer to peer, so the receiver posts a READ_NACK, then complete the NACK's
+ * send. The caller must arm efa_qp_post_send and save the posted wr_id into
+ * @p wr_id.
+ */
+int efa_test_longread_write_read_nack_releases_rxe(
+	struct fid_ep *ep, struct fid_av *av, struct fid_domain *domain,
+	const uintptr_t *wr_id,
+	struct efa_test_proto_rtw_read_nack_result *out);
 
 #ifdef __cplusplus
 }
