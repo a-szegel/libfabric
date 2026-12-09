@@ -251,8 +251,10 @@ void efa_proto_proto_handle_eor_recv(struct efa_proto_pke *pkt_entry)
 }
 
 /**
- * @brief Continue a read protocol's txe on the long CTS protocol after its
- * receiver sent a READ_NACK
+ * @brief Continue a long read protocol's txe on the long CTS protocol after
+ * its receiver sent a READ_NACK
+ *
+ * A long read sends no data before the READ_NACK.
  */
 void efa_proto_proto_read_handle_read_nack(struct efa_proto_pke *pkt_entry,
 					   struct efa_proto_ope *txe)
@@ -264,7 +266,7 @@ void efa_proto_proto_read_handle_read_nack(struct efa_proto_pke *pkt_entry,
 
 	/* Otherwise the read protocol's last send completion continues it. */
 	if (efa_proto_ope_drained(txe))
-		efa_proto_txe_continue_after_read_nack(txe);
+		efa_proto_txe_continue_after_read_nack(txe, 0, 0);
 }
 
 /**

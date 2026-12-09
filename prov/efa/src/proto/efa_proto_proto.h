@@ -78,6 +78,12 @@ struct efa_proto_protocol {
 	/* Fatal errors can release the TXE after all of its WRs drain. */
 	bool release_txe_on_error;
 
+	/* The side whose ope receives the data into a receiver: EFA_PROTO_RXE
+	 * for a message or write protocol, EFA_PROTO_TXE for an emulated
+	 * read. 0 if no ope of this protocol has one.
+	 */
+	enum efa_proto_ope_type receiver_side;
+
 	/* TX path handlers */
 
 	/* This function determines whether the protocol can be used for a given
@@ -156,6 +162,11 @@ struct efa_proto_protocol {
 	 */
 	void (*release_rxe)(struct efa_proto_ope *rxe);
 
+	/* Returns what only this protocol's txe holds of its peer, when the
+	 * txe is released. NULL if it holds nothing of the peer.
+	 */
+	void (*release_txe)(struct efa_proto_ope *txe);
+
 	/* Send the next batch of data for a flow-controlled transfer (long
 	 * CTS) if its peer has granted more window, or return 0 if it has
 	 * not. Called from the progress engine for an ope on
@@ -176,6 +187,14 @@ static inline bool efa_proto_txe_releases_on_error(const struct efa_proto_ope *t
 	return txe->state == EFA_PROTO_OPE_ERR &&
 	       txe->proto->release_txe_on_error &&
 	       !(txe->internal_flags & EFA_PROTO_OPE_PEER_ABORT_PENDING);
+}
+
+/**
+ * @brief Whether an ope receives its data, and so has a receiver
+ */
+static inline bool efa_proto_ope_has_receiver(const struct efa_proto_ope *ope)
+{
+	return ope->type == ope->proto->receiver_side;
 }
 
 #define EFA_PROTO_PROTOCOL_DEF(_name, ...) \

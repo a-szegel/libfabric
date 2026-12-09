@@ -119,8 +119,6 @@ TEST_F(EfaProtoProtoTest, medium_construct_is_idempotent_on_repost)
 	for (size_t i = 0; i < first.pke_cnt; ++i)
 		EXPECT_EQ(second.seg_offsets[i], first.seg_offsets[i])
 			<< "packet " << i;
-
-	EXPECT_EQ(second.bytes_sent, second.total_len);
 }
 
 struct EfaProtoProtoPlanCase {
@@ -1029,6 +1027,7 @@ TEST_F(EfaProtoProtoRmaChoiceTest,
 	efa_test_proto_restore_globals();
 	ASSERT_EQ(res.ret, 0);
 	ASSERT_TRUE(res.queued_before);
+	EXPECT_TRUE(res.after_rma_cleared);
 	EXPECT_TRUE(res.queued_list_empty_after);
 	ASSERT_TRUE(res.device_read);
 	EXPECT_TRUE(res.no_local_read_pkt);

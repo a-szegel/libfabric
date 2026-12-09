@@ -64,7 +64,6 @@ struct efa_test_proto_construct_result {
 	int txe_filled;
 	int req_pkt_type;
 	size_t total_len;
-	uint64_t bytes_sent;
 	size_t pke_cnt;
 	size_t callbacks_set;
 	size_t ope_backrefs_set;
@@ -82,9 +81,7 @@ int efa_test_proto_medium_construct(struct fid_ep *ep, struct fid_av *av,
 				    struct efa_test_proto_construct_result *out);
 
 /**
- * @brief Construct twice on one txe, as the pre-handshake repost does. The
- * post-send hook runs after the second attempt only, so @p second carries the
- * resulting bytes_sent.
+ * @brief Construct twice on one txe, as the pre-handshake repost does.
  */
 int efa_test_proto_medium_construct_repost(
 	struct fid_ep *ep, struct fid_av *av, struct fid_domain *domain,
@@ -491,6 +488,7 @@ int efa_test_rma_chooses_protocol_after_handshake(
 struct efa_test_proto_rma_device_read_result {
 	ssize_t ret;
 	int queued_before;
+	int after_rma_cleared;
 	int queued_list_empty_after;
 	int device_read;
 	int no_local_read_pkt;
@@ -499,8 +497,9 @@ struct efa_test_proto_rma_device_read_result {
 /**
  * @brief Post a 64 byte read to a peer whose handshake has not arrived, into
  * a txe slot filled with nonzero bytes, then deliver a handshake that allows
- * a device read and progress the endpoint's queues. The caller must arm
- * efa_qp_post_send and efa_qp_post_read.
+ * a device read and progress the endpoint's queues. after_rma_cleared tells
+ * whether the space after the waiting read's rma group was cleared. The
+ * caller must arm efa_qp_post_send and efa_qp_post_read.
  */
 int efa_test_rma_device_read_after_handshake(
 	struct fid_ep *ep, struct fid_av *av, struct fid_cq *cq,

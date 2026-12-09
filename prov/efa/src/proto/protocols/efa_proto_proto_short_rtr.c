@@ -66,6 +66,8 @@ static void efa_proto_proto_short_rtr_fill_txe(struct efa_proto_ope *txe,
 {
 	efa_proto_txe_construct_common(txe, ep, peer, msg, op, fi_flags,
 				     internal_flags);
+	memset(&efa_proto_short_rtr_txe(txe)->receiver, 0,
+	       sizeof(struct efa_proto_ope_receiver));
 }
 
 /**
@@ -74,9 +76,12 @@ static void efa_proto_proto_short_rtr_fill_txe(struct efa_proto_ope *txe,
 static void efa_proto_proto_short_rtr_handle_tx_continuation(
 	struct efa_proto_pke *pkt_entry, struct efa_proto_ope *txe)
 {
+	struct efa_proto_ope_receiver *receiver =
+		&efa_proto_short_rtr_txe(txe)->receiver;
+
 	switch (efa_proto_pke_get_base_hdr(pkt_entry)->type) {
 	case EFA_PROTO_READRSP_PKT:
-		efa_proto_pke_proc_readrsp(pkt_entry, txe);
+		efa_proto_pke_proc_readrsp(pkt_entry, txe, receiver);
 		return;
 	default:
 		efa_proto_proto_report_unexpected_pke(pkt_entry, txe);
@@ -86,6 +91,7 @@ static void efa_proto_proto_short_rtr_handle_tx_continuation(
 EFA_PROTO_PROTOCOL_DEF(short_rtr,
 	.fill_txe = &efa_proto_proto_short_rtr_fill_txe,
 	.release_txe_on_error = true,
+	.receiver_side = EFA_PROTO_TXE,
 	.can_use_protocol = &efa_proto_proto_short_rtr_can_use,
 	.construct_tx_pkes = &efa_proto_proto_short_rtr_construct_tx_pkes,
 	.req_pkt_type = EFA_PROTO_SHORT_RTR_PKT,

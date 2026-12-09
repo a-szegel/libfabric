@@ -130,6 +130,7 @@ EFA_PROTO_PROTOCOL_DEF(longread,
 	.min_param_name = "inter_min_read_message_size",
 	.set_bounds = &efa_proto_proto_longread_set_bounds,
 	.release_txe_on_error = true,
+	.receiver_side = EFA_PROTO_RXE,
 	.can_use_protocol = &efa_proto_proto_longread_can_use_for_send,
 	.construct_tx_pkes = &efa_proto_proto_longread_construct_tx_pkes,
 	/* Long read has no DC variant, so the DC entries reuse the non-DC types. */
@@ -182,7 +183,7 @@ ssize_t efa_proto_proto_longread_handle_rtm_send_completion(
 		efa_proto_txe_progress_peer_abort_if_drained(txe);
 	else if ((txe->internal_flags & EFA_PROTO_OPE_READ_NACK) &&
 		 efa_proto_ope_drained(txe))
-		efa_proto_txe_continue_after_read_nack(txe);
+		efa_proto_txe_continue_after_read_nack(txe, 0, 0);
 
 	efa_proto_pke_release_tx(pkt_entry);
 	return 0;

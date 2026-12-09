@@ -488,6 +488,17 @@ void efa_unit_test_txe_construct(struct efa_proto_ope *txe,
 
 struct efa_proto_ope *efa_unit_test_alloc_txe(struct efa_resource *resource, uint32_t op)
 {
+	return efa_unit_test_alloc_txe_of_proto(
+		resource, op, efa_unit_test_txe_proto_of_op(op));
+}
+
+/**
+ * @brief Allocate a txe of a protocol, in a pool entry cleared past its base
+ */
+struct efa_proto_ope *
+efa_unit_test_alloc_txe_of_proto(struct efa_resource *resource, uint32_t op,
+				 struct efa_proto_protocol *proto)
+{
 	fi_addr_t peer_addr = 0;
 	struct efa_ep_addr raw_addr = {0};
 	size_t raw_addr_len = sizeof(raw_addr);
@@ -511,8 +522,8 @@ struct efa_proto_ope *efa_unit_test_alloc_txe(struct efa_resource *resource, uin
 	if (!txe)
 		return NULL;
 
-	efa_unit_test_txe_construct(txe, efa_proto_ep, peer, &msg, op,
-				    efa_unit_test_txe_proto_of_op(op), 0, 0);
+	efa_unit_test_txe_construct(txe, efa_proto_ep, peer, &msg, op, proto, 0,
+				    0);
 	return txe;
 }
 
@@ -608,7 +619,7 @@ void efa_unit_test_set_pke_handler(struct efa_proto_pke *pkt_entry) {
 			pkt_entry->handle_pke = &efa_proto_proto_longcts_write_handle_send_completion;
 			break;
 		case EFA_PROTO_CTSDATA_PKT:
-			pkt_entry->handle_pke = &efa_proto_proto_ctsdata_handle_send_completion;
+			pkt_entry->handle_pke = &efa_proto_proto_longcts_handle_ctsdata_send_completion;
 			break;
 		case EFA_PROTO_RMA_CONTEXT_PKT:
 			pkt_entry->handle_pke = &efa_proto_pke_handle_rma_completion;

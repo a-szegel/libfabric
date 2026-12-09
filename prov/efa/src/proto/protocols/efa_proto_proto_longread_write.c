@@ -116,7 +116,7 @@ ssize_t efa_proto_proto_longread_write_handle_rtw_send_completion(struct efa_pro
 		efa_proto_txe_progress_peer_abort_if_drained(pkt_entry->ope);
 	else if ((pkt_entry->ope->internal_flags & EFA_PROTO_OPE_READ_NACK) &&
 		 efa_proto_ope_drained(pkt_entry->ope))
-		efa_proto_txe_continue_after_read_nack(pkt_entry->ope);
+		efa_proto_txe_continue_after_read_nack(pkt_entry->ope, 0, 0);
 
 	efa_proto_pke_release_tx(pkt_entry);
 	return 0;
@@ -221,6 +221,7 @@ EFA_PROTO_PROTOCOL_DEF(longread_write,
 	.min_param_name = "inter_min_read_write_size",
 	.set_bounds = &efa_proto_proto_longread_write_set_bounds,
 	.release_txe_on_error = true,
+	.receiver_side = EFA_PROTO_RXE,
 	.can_use_protocol = &efa_proto_proto_longread_write_can_use,
 	.construct_tx_pkes = &efa_proto_proto_longread_write_construct_tx_pkes,
 	.req_pkt_type = EFA_PROTO_LONGREAD_RTW_PKT,
