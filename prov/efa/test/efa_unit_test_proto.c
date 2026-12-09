@@ -1608,7 +1608,7 @@ void test_proto_atomic_write_post_and_complete(void **state)
 	hdr_size = efa_proto_pke_get_req_hdr_size(pke);
 	assert_int_equal(efa_proto_pkt_type_of(pke), EFA_PROTO_WRITE_RTA_PKT);
 	assert_ptr_equal(txe->atomic_proto, &efa_proto_atomic_write_proto);
-	assert_null(txe->proto);
+	assert_ptr_equal(txe->proto, &efa_proto_protocol_atomic);
 	assert_ptr_equal(pke->handle_pke,
 			 txe->atomic_proto->handle_send_completion);
 	assert_int_equal(hdr->atomic_datatype, FI_UINT8);
@@ -2022,7 +2022,7 @@ void test_proto_atomic_fetch_compare_request(void **state) {
 		hdr_size = efa_proto_pke_get_req_hdr_size(pke);
 		assert_int_equal(efa_proto_pkt_type_of(pke), pkt_types[i]);
 		assert_ptr_equal(pke->ope->atomic_proto, protos[i]);
-		assert_null(pke->ope->proto);
+		assert_ptr_equal(pke->ope->proto, &efa_proto_protocol_atomic);
 		assert_ptr_equal(
 			pke->handle_pke,
 			pke->ope->atomic_proto->handle_send_completion);
