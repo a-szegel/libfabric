@@ -159,9 +159,6 @@ struct efa_proto_ope {
 	struct dlist_entry pending_recv_entry;
 #endif
 
-	/* ack_list_entry is linked to ope_posted_ack_list in efa_proto_ep */
-	struct dlist_entry ack_list_entry;
-
 	const struct efa_proto_atomic_proto *atomic_proto;
 	struct efa_proto_atomic_hdr atomic_hdr;
 	struct efa_proto_atomic_ex atomic_ex;
@@ -281,6 +278,28 @@ static_assert(EFA_PROTO_TXE_POOL_SIZE_DEFAULT <= EFA_PROTO_TXE_POOL_MAX_CNT,
 	      "the default txe pool cap must fit in a txe id");
 static_assert(sizeof(((struct efa_proto_ope *) NULL)->gen) == sizeof(uint8_t),
 	      "the generation field must match the width of ope::gen");
+
+/**
+ * @brief The header of every rxe
+ */
+struct efa_proto_rxe {
+	struct efa_proto_ope base;
+	/** linked to ope_posted_ack_list in efa_proto_ep */
+	struct dlist_entry ack_list_entry;
+};
+
+static inline struct efa_proto_rxe *efa_proto_rxe(struct efa_proto_ope *ope)
+{
+	assert(ope->type == EFA_PROTO_RXE);
+	return (struct efa_proto_rxe *) ope;
+}
+
+/**
+ * @brief An entry of the rxe pool, which holds an rxe of any protocol
+ */
+union efa_proto_rxe_slot {
+	struct efa_proto_rxe rxe;
+};
 
 /**
  * @brief whether an ope id names an rxe, which is to say its tag is clear
