@@ -141,33 +141,14 @@ enum context_mode {
 };
 
 struct efa_base_ep {
+	/* cache line 1 start */
+	/* cache line 2-7 starts inside following struct */
+	/* shared fast path fields */
 	struct util_ep util_ep;
 	struct efa_domain *domain;
 	struct efa_qp *qp;
 	struct efa_av *av;
 	struct fi_info *info;
-	enum context_mode context_mode;
-	size_t rnr_retry;
-	struct efa_ep_addr src_addr;
-
-	bool util_ep_initialized;
-	bool efa_qp_enabled;
-	bool is_wr_started;
-
-	struct efa_recv_wr *efa_recv_wr_vec;
-	size_t recv_wr_index;
-
-	size_t max_msg_size;		/**< #FI_OPT_MAX_MSG_SIZE */
-	size_t max_rma_size;		/**< #FI_OPT_MAX_RMA_SIZE */
-	size_t inject_msg_size;		/**< #FI_OPT_INJECT_MSG_SIZE */
-	size_t inject_rma_size;		/**< #FI_OPT_INJECT_RMA_SIZE */
-
-	bool use_unsolicited_write_recv;
-
-	/* Whether completion-action support is enabled on this endpoint
-	 * (via FI_OPT_EFA_COMP_ACTION). Must be set before the endpoint is
-	 * enabled because it governs QP send-queue allocation (wide WQEs). */
-	bool comp_action_enabled;
 
 	/* Pools and list for outstanding operation entries, one pool per
 	 * direction. Each endpoint type fills them with its own entry
@@ -176,11 +157,37 @@ struct efa_base_ep {
 	 * close while an operation that still references the MR is in flight. */
 	struct ofi_bufpool *txe_pool;
 	struct ofi_bufpool *rxe_pool;
+	/* cache line 8 start */
 	struct dlist_entry ope_list;
+	enum context_mode context_mode;
+	/* tx fast path fields */
+	bool is_wr_started;
+
+	/* Whether completion-action support is enabled on this endpoint
+	 * (via FI_OPT_EFA_COMP_ACTION). Must be set before the endpoint is
+	 * enabled because it governs QP send-queue allocation (wide WQEs). */
+	bool comp_action_enabled;
+
+	size_t max_msg_size;		/**< #FI_OPT_MAX_MSG_SIZE */
+	size_t max_rma_size;		/**< #FI_OPT_MAX_RMA_SIZE */
+	size_t inject_msg_size;		/**< #FI_OPT_INJECT_MSG_SIZE */
+	size_t inject_rma_size;		/**< #FI_OPT_INJECT_RMA_SIZE */
+	/* rx fast path fields */
+	struct efa_recv_wr *efa_recv_wr_vec;
+	/* cache line 9 start */
+	size_t recv_wr_index;
+	/* progress fast path fields */
+	bool efa_qp_enabled;
+	/* slow path fields */
+	bool util_ep_initialized;
+	bool use_unsolicited_write_recv;
+	size_t rnr_retry;
+	struct efa_ep_addr src_addr;
 
 	/* XPU resources handed out by fi_ep_export_xpu(), released on close */
 	struct efa_xpu_ep_state *xpu_state;
 
+	/* cache line 10 start */
 	/* entry for efa_domain->base_ep_list */
 	struct dlist_entry base_ep_entry;
 };
