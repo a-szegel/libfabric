@@ -134,7 +134,11 @@ struct efa_data_path_direct_cq {
  */
 struct efa_data_path_direct_rq {
 	/* Mirror of efa_rq in rdma-core/providers/efa/efa.h */
+	/* cache line 1 start */
+	/* cache line 2 starts inside following struct */
+	/* shared fast path fields */
 	struct efa_data_path_direct_wq wq;  /**< Work queue management structure */
+	/* rx fast path fields */
 	uint8_t *buf;                       /**< Hardware receive queue buffer */
 };
 
