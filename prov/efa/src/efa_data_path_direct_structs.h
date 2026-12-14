@@ -45,14 +45,15 @@
  * @struct efa_data_path_direct_wq
  * @brief Direct work queue structure mirroring rdma-core's efa_wq
  *
- * This structure provides direct access to work queue state and is designed
- * to be binary-compatible with rdma-core's internal efa_wq structure.
+ * This structure provides direct access to work queue state.
  * It manages work request IDs, queue indices, and synchronization for
  * both send and receive operations.
  */
 struct efa_data_path_direct_wq {
 	/* Mirror of `struct efa_wq` in rdma-core/providers/efa/efa.h */
 
+	/* cache line 1 start */
+	/* shared fast path fields */
 	/** Array of work request IDs indexed by queue position */
 	uint64_t *wrid;
 
@@ -64,13 +65,13 @@ struct efa_data_path_direct_wq {
 	 */
 	uint32_t *wrid_idx_pool;
 
+	uint32_t *db;                 /**< Hardware doorbell register pointer */
 	uint32_t wqe_cnt;       /**< Total number of work queue entries */
-	uint32_t wqe_size;      /**< Size of each work queue entry in bytes */
 	uint32_t wqe_posted;    /**< Number of work requests posted */
 	uint32_t wqe_completed; /**< Number of work requests completed */
+	int phase;                    /**< Current phase bit for queue wrapping */
 	uint16_t pc;            /**< Producer counter for device queue indexing */
 	uint16_t desc_mask;     /**< Mask for wrapping queue indices */
-	bool req_id_64_bit;	/**< WQ supports 64-bit request IDs */
 
 	/**
 	 * Index of the next entry to use in wrid_idx_pool. This tracks the
@@ -78,19 +79,21 @@ struct efa_data_path_direct_wq {
 	 */
 	uint16_t wrid_idx_pool_next;
 
-	int phase;                    /**< Current phase bit for queue wrapping */
-	struct ofi_genlock *wqlock;   /**< Lock for thread-safe queue operations */
-	uint32_t *db;                 /**< Hardware doorbell register pointer */
-	uint32_t max_batch;           /**< max wqe cnt that can be posted in a batch */
-
 	/**
 	 * Generation-based stale completion detection.
 	 * gen_mask covers the upper bits of req_id above the wrid index.
 	 * shifted_gen is the current QP generation pre-shifted into position.
 	 * Both are uint16_t to match the hardware req_id field width.
 	 */
-	uint16_t gen_mask;
 	uint16_t shifted_gen;
+	bool req_id_64_bit;	/**< WQ supports 64-bit request IDs */
+	/* tx fast path fields */
+	uint32_t wqe_size;      /**< Size of each work queue entry in bytes */
+	uint32_t max_batch;           /**< max wqe cnt that can be posted in a batch */
+	/* cq fast path fields */
+	uint16_t gen_mask;	/**< Generation bits of req_id (see shifted_gen) */
+	/* cache line 2 start */
+	struct ofi_genlock *wqlock;   /**< Lock for thread-safe queue operations */
 };
 
 /**
