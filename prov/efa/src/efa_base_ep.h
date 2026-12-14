@@ -48,17 +48,22 @@
 #define efa_tx_flags(efa_base_ep) ((efa_base_ep)->util_ep.tx_op_flags)
 
 struct efa_qp {
+	/* cache line 1 start */
+	/* shared fast path fields */
 	struct ibv_qp *ibv_qp;
-	struct ibv_qp_ex *ibv_qp_ex;
 	struct efa_base_ep *base_ep;
 	uint32_t qp_num;
-	uint32_t qkey;
 	bool data_path_direct_enabled;
-	uint16_t max_inline_send;
-	uint16_t max_inline_write;
 #if HAVE_EFA_DATA_PATH_DIRECT
+	/* cache line 2-4 starts inside following struct */
 	struct efa_data_path_direct_qp data_path_direct_qp;
 #endif
+	/* tx fast path fields */
+	struct ibv_qp_ex *ibv_qp_ex;
+	uint32_t qkey;
+	uint16_t max_inline_send;
+	uint16_t max_inline_write;
+	/* slow path fields */
 	bool unsolicited_write_recv_enabled;
 };
 
