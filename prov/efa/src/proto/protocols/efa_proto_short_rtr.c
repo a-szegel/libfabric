@@ -67,6 +67,18 @@ static void efa_proto_short_rtr_fill_txe(struct efa_proto_ope *txe,
 {
 	efa_proto_txe_construct_common(txe, ep, peer, msg, op, fi_flags,
 				     internal_flags);
+	memset(&efa_proto_short_rtr_txe(txe)->receiver, 0,
+	       sizeof(struct efa_proto_ope_receiver));
+}
+
+/**
+ * @brief Take a READRSP into an emulated short read's txe
+ */
+static ssize_t
+efa_proto_short_rtr_txe_handle_readrsp(struct efa_proto_pke *pkt_entry)
+{
+	return efa_proto_pke_proc_readrsp(
+		pkt_entry, &efa_proto_short_rtr_txe(pkt_entry->ope)->receiver);
 }
 
 EFA_PROTO_IFACE_DEF(short_rtr,
@@ -78,7 +90,7 @@ EFA_PROTO_IFACE_DEF(short_rtr,
 	.req_pkt_type = EFA_PROTO_SHORT_RTR_PKT,
 	.req_pkt_type_dc = EFA_PROTO_SHORT_RTR_PKT,
 	.handle_tx_pkes_posted = &efa_proto_handle_tx_pkes_posted_no_op,
-	.handle_txe_pke = &efa_proto_pke_proc_readrsp,
+	.handle_txe_pke = &efa_proto_short_rtr_txe_handle_readrsp,
 );
 
 /**
