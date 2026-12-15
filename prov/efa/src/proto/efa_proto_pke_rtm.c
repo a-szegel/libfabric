@@ -101,8 +101,8 @@ void efa_proto_pke_rtm_update_rxe(struct efa_proto_pke *pkt_entry,
 	rxe->msg_id = efa_proto_pke_get_rtm_msg_id(pkt_entry);
 	rxe->total_len = efa_proto_pke_get_rtm_msg_length(pkt_entry);
 	if (rxe->op == ofi_op_tagged) {
-		rxe->tag = efa_proto_pke_get_rtm_tag(pkt_entry);
-		rxe->cq_entry.tag = rxe->tag;
+		efa_proto_rxe_msg(rxe)->tag =
+			efa_proto_pke_get_rtm_tag(pkt_entry);
 	}
 }
 

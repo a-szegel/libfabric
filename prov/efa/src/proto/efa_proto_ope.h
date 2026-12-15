@@ -116,8 +116,6 @@ struct efa_proto_ope {
 	uint32_t msg_id;
 	uint32_t efa_outstanding_tx_ops;
 
-	uint64_t tag;
-
 	uint64_t total_len;
 
 	uint64_t fi_flags;
@@ -143,7 +141,7 @@ struct efa_proto_ope {
 	uint32_t desc_gen[EFA_PROTO_IOV_LIMIT];
 	struct fid_mr *mr[EFA_PROTO_IOV_LIMIT];
 
-	struct fi_cq_tagged_entry cq_entry;
+	struct fi_cq_data_entry cq_entry;
 
 	/* entry is linked with ope_longcts_send_list in efa_proto_ep */
 	struct dlist_entry entry;
@@ -301,6 +299,8 @@ struct efa_proto_ope_receiver {
  */
 struct efa_proto_txe_msg {
 	struct efa_proto_ope base;
+	/** tag of a tagged message */
+	uint64_t tag;
 	/** provider errno the PEER_ERROR packet of an aborted send carries */
 	int peer_error_prov_errno;
 };
@@ -310,6 +310,7 @@ struct efa_proto_txe_msg {
  */
 struct efa_proto_txe_medium_msg {
 	struct efa_proto_ope base;
+	uint64_t tag;
 	int peer_error_prov_errno;
 	uint64_t bytes_acked;
 };
@@ -319,6 +320,7 @@ struct efa_proto_txe_medium_msg {
  */
 struct efa_proto_txe_longcts_msg {
 	struct efa_proto_ope base;
+	uint64_t tag;
 	int peer_error_prov_errno;
 	struct efa_proto_ope_ctsdata_sender sender;
 };
@@ -328,18 +330,21 @@ struct efa_proto_txe_longcts_msg {
  */
 struct efa_proto_txe_runtread_msg {
 	struct efa_proto_ope base;
+	uint64_t tag;
 	int peer_error_prov_errno;
 	struct efa_proto_ope_runt_sender runt;
 };
 
 /*
- * Code that has any message txe, such as the peer abort and READ NACK paths,
- * reaches its PEER_ERROR errno through struct efa_proto_txe_msg, so every
- * message txe struct keeps it at the same offset, and a txe whose message
- * protocol changes in place keeps it.
+ * Code that has any message txe, such as the completion, peer abort and READ
+ * NACK paths, reaches its tag and PEER_ERROR errno through struct
+ * efa_proto_txe_msg, so every message txe struct keeps them at the same
+ * offsets, and a txe whose message protocol changes in place keeps them.
  */
 #define EFA_PROTO_TXE_ASSERT_MSG_OFFSETS(type)				\
-	static_assert(offsetof(type, peer_error_prov_errno) ==		\
+	static_assert(offsetof(type, tag) ==				\
+		      offsetof(struct efa_proto_txe_msg, tag) &&	\
+		      offsetof(type, peer_error_prov_errno) ==		\
 		      offsetof(struct efa_proto_txe_msg,		\
 			       peer_error_prov_errno),			\
 		      #type " must keep the message fields where "	\
@@ -347,9 +352,9 @@ struct efa_proto_txe_runtread_msg {
 EFA_PROTO_TXE_ASSERT_MSG_OFFSETS(struct efa_proto_txe_medium_msg);
 EFA_PROTO_TXE_ASSERT_MSG_OFFSETS(struct efa_proto_txe_longcts_msg);
 EFA_PROTO_TXE_ASSERT_MSG_OFFSETS(struct efa_proto_txe_runtread_msg);
-static_assert(offsetof(struct efa_proto_txe_msg, peer_error_prov_errno) ==
+static_assert(offsetof(struct efa_proto_txe_msg, tag) ==
 	      sizeof(struct efa_proto_ope),
-	      "a message txe must keep its PEER_ERROR errno right after base");
+	      "a message txe must keep its tag right after base");
 
 /*
  * An RMA txe sets its remote iovs before its protocol is chosen, and takes
@@ -461,6 +466,8 @@ struct efa_proto_rxe_msg {
 	struct efa_proto_rxe_map *rxe_map;
 	/** bytes the sender sent in the REQ packets of a runt read */
 	uint64_t bytes_runt;
+	/** tag of a tagged message */
+	uint64_t tag;
 	/** provider errno the PEER_ERROR packet of an aborted read carries */
 	int peer_error_prov_errno;
 };
@@ -572,8 +579,8 @@ efa_proto_txe_rma(struct efa_proto_ope *txe)
 /**
  * @brief The message state of a message txe, whatever its protocol
  *
- * Asserts the txe's op, not its protocol: every message txe keeps
- * peer_error_prov_errno at the same offset.
+ * Asserts the txe's op, not its protocol: every message txe keeps its tag
+ * and peer_error_prov_errno at the same offsets.
  */
 static inline struct efa_proto_txe_msg *
 efa_proto_txe_msg(struct efa_proto_ope *txe)
@@ -600,6 +607,34 @@ efa_proto_rxe_msg(struct efa_proto_ope *rxe)
 {
 	assert(efa_proto_rxe_is_msg(rxe));
 	return (struct efa_proto_rxe_msg *) rxe;
+}
+
+/**
+ * @brief The tag a CQ entry of a txe reports, 0 unless it is a tagged send
+ */
+static inline uint64_t efa_proto_txe_cq_tag(struct efa_proto_ope *txe)
+{
+	assert(txe->type == EFA_PROTO_TXE);
+	return txe->op == ofi_op_tagged ? efa_proto_txe_msg(txe)->tag : 0;
+}
+
+/**
+ * @brief The tag a CQ entry of an rxe reports, 0 unless it is a tagged receive
+ */
+static inline uint64_t efa_proto_rxe_cq_tag(struct efa_proto_ope *rxe)
+{
+	assert(rxe->type == EFA_PROTO_RXE);
+	return rxe->op == ofi_op_tagged ? efa_proto_rxe_msg(rxe)->tag : 0;
+}
+
+/**
+ * @brief The tag a CQ entry of an ope reports, 0 unless it is a tagged message
+ */
+static inline uint64_t efa_proto_ope_cq_tag(struct efa_proto_ope *ope)
+{
+	if (ope->type == EFA_PROTO_TXE)
+		return efa_proto_txe_cq_tag(ope);
+	return efa_proto_rxe_cq_tag(ope);
 }
 
 /**
