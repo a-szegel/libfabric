@@ -81,6 +81,63 @@ enum efa_proto_cuda_copy_method {
  *
  */
 struct efa_proto_ope {
+	struct fi_cq_data_entry cq_entry;
+	uint64_t fi_flags;
+	uint64_t total_len;
+
+	struct iovec iov[EFA_PROTO_IOV_LIMIT];
+	void *desc[EFA_PROTO_IOV_LIMIT];
+	/**
+	 * Snapshots of each desc[i] efa_proto_mr generation counter,
+	 * captured at dispatch time (and re-captured whenever desc[] is
+	 * rewritten). Used by the data path to detect a closed MR.
+	 */
+	uint32_t desc_gen[EFA_PROTO_IOV_LIMIT];
+	struct fid_mr *mr[EFA_PROTO_IOV_LIMIT];
+
+	/* entry is linked with ope_longcts_send_list in efa_proto_ep */
+	struct dlist_entry entry;
+
+	/* ep_entry is linked to base_ep.ope_list */
+	struct dlist_entry ep_entry;
+
+	/* linked with tx/rxe_list in rdm_peer */
+	struct dlist_entry peer_entry;
+
+	/* queued_entry is linked with ope_queued_list in efa_proto_ep */
+	struct dlist_entry queued_entry;
+
+	/* Queued packets due to TX queue full or RNR backoff */
+	struct dlist_entry queued_pkts;
+
+#if ENABLE_DEBUG
+	/* linked with ope_recv_list in efa_proto_ep */
+	struct dlist_entry pending_recv_entry;
+#endif
+
+	struct efa_proto_ep *ep;
+	struct efa_proto_peer *peer;
+	struct efa_proto_iface *proto; /**< protocol of the operation */
+
+	/** this ope's own id, from efa_proto_ope_get_ope_id() */
+	uint32_t local_ope_id;
+	/** the id of the peer's ope of the same transfer */
+	uint32_t remote_ope_id;
+
+	uint32_t msg_id;
+	uint32_t efa_outstanding_tx_ops;
+
+	/**
+	 * @brief used by EFA provider to check status of an operation entry
+	 * @details
+	 * flags whose name started with EFA_PROTO_TXE or EFA_PROTO_RXE are
+	 * applied (such as #EFA_PROTO_TXE_DELIVERY_COMPLETE_REQUESTED)
+	 * on internal_flags, and is not visible from user.
+	 * This flag is different from #cq_entry.flags, which is
+	 * applied to CQ entry's returned to user.
+	 */
+	uint32_t internal_flags;
+
 	/* enum efa_proto_ope_type */
 	uint8_t type;
 	/**
@@ -103,66 +160,6 @@ struct efa_proto_ope {
 	uint8_t req_pkt_type;
 	uint8_t iov_count;
 	uint8_t queued_ctrl_type;
-
-	struct efa_proto_ep *ep;
-	struct efa_proto_peer *peer;
-	struct efa_proto_iface *proto; /**< protocol of the operation */
-
-	/** this ope's own id, from efa_proto_ope_get_ope_id() */
-	uint32_t local_ope_id;
-	/** the id of the peer's ope of the same transfer */
-	uint32_t remote_ope_id;
-
-	uint32_t msg_id;
-	uint32_t efa_outstanding_tx_ops;
-
-	uint64_t total_len;
-
-	uint64_t fi_flags;
-
-	/**
-	 * @brief used by EFA provider to check status of an operation entry
-	 * @details
-	 * flags whose name started with EFA_PROTO_TXE or EFA_PROTO_RXE are
-	 * applied (such as #EFA_PROTO_TXE_DELIVERY_COMPLETE_REQUESTED)
-	 * on internal_flags, and is not visible from user.
-	 * This flag is different from #cq_entry.flags, which is
-	 * applied to CQ entry's returned to user.
-	 */
-	uint32_t internal_flags;
-
-	struct iovec iov[EFA_PROTO_IOV_LIMIT];
-	void *desc[EFA_PROTO_IOV_LIMIT];
-	/**
-	 * Snapshots of each desc[i] efa_proto_mr generation counter,
-	 * captured at dispatch time (and re-captured whenever desc[] is
-	 * rewritten). Used by the data path to detect a closed MR.
-	 */
-	uint32_t desc_gen[EFA_PROTO_IOV_LIMIT];
-	struct fid_mr *mr[EFA_PROTO_IOV_LIMIT];
-
-	struct fi_cq_data_entry cq_entry;
-
-	/* entry is linked with ope_longcts_send_list in efa_proto_ep */
-	struct dlist_entry entry;
-
-	/* ep_entry is linked to base_ep.ope_list */
-	struct dlist_entry ep_entry;
-
-	/* queued_entry is linked with ope_queued_list in efa_proto_ep */
-	struct dlist_entry queued_entry;
-
-	/* Queued packets due to TX queue full or RNR backoff */
-	struct dlist_entry queued_pkts;
-
-
-	/* linked with tx/rxe_list in rdm_peer */
-	struct dlist_entry peer_entry;
-
-#if ENABLE_DEBUG
-	/* linked with ope_recv_list in efa_proto_ep */
-	struct dlist_entry pending_recv_entry;
-#endif
 };
 
 /* Every bit set is reserved as an ope id that is never legal, so a peer-owned
