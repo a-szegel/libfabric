@@ -31,6 +31,9 @@
 #include "protocols/efa_proto_longcts.h"
 #include "protocols/efa_proto_medium.h"
 #include "protocols/efa_proto_rma_pending.h"
+#include "protocols/efa_proto_device_read.h"
+#include "protocols/efa_proto_device_write.h"
+#include "efa_proto_ope_progress.h"
 
 /**
  * Maximum value of hardware completion counters on the EFA device.
@@ -129,6 +132,13 @@ struct efa_proto_ope *efa_unit_test_alloc_txe(struct efa_resource *resource, uin
 struct efa_proto_ope *
 efa_unit_test_alloc_txe_of_proto(struct efa_resource *resource, uint32_t op,
 				 struct efa_proto_iface *proto);
+
+void efa_unit_test_txe_construct(struct efa_proto_ope *txe,
+				 struct efa_proto_ep *ep,
+				 struct efa_proto_peer *peer,
+				 const struct fi_msg *msg, uint32_t op,
+				 struct efa_proto_iface *proto,
+				 uint64_t fi_flags, uint32_t internal_flags);
 
 struct efa_proto_ope *efa_unit_test_alloc_rxe(struct efa_resource *resource, uint32_t op);
 
