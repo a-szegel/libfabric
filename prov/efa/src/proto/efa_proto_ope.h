@@ -153,9 +153,6 @@ struct efa_proto_ope {
 	/* ep_entry is linked to base_ep.ope_list */
 	struct dlist_entry ep_entry;
 
-	/* ack_list_entry is linked to ope_posted_ack_list in efa_proto_ep */
-	struct dlist_entry ack_list_entry;
-
 	/* queued_entry is linked with ope_queued_list in efa_proto_ep */
 	struct dlist_entry queued_entry;
 
@@ -253,6 +250,21 @@ static_assert(EFA_PROTO_TXE_POOL_SIZE_DEFAULT <= EFA_PROTO_TXE_POOL_MAX_CNT,
 	      "the default txe pool cap must fit in a txe id");
 static_assert(sizeof(((struct efa_proto_ope *) NULL)->gen) == sizeof(uint8_t),
 	      "the generation field must match the width of ope::gen");
+
+/**
+ * @brief The header of every rxe
+ */
+struct efa_proto_rxe {
+	struct efa_proto_ope base;
+	/** linked to ope_posted_ack_list in efa_proto_ep */
+	struct dlist_entry ack_list_entry;
+};
+
+static inline struct efa_proto_rxe *efa_proto_rxe(struct efa_proto_ope *ope)
+{
+	assert(ope->type == EFA_PROTO_RXE);
+	return (struct efa_proto_rxe *) ope;
+}
 
 /**
  * @brief The remote memory an ope writes, reads or applies an atomic to
@@ -360,7 +372,7 @@ EFA_PROTO_TXE_ASSERT_RMA_OFFSET(struct efa_proto_txe_atomic);
  * Only an rxe that reads the message from the sender uses rma and read.
  */
 struct efa_proto_rxe_msg {
-	struct efa_proto_ope base;
+	struct efa_proto_rxe hdr;
 	struct efa_proto_ope_rma rma;
 	struct efa_proto_ope_read read;
 };
@@ -371,7 +383,7 @@ struct efa_proto_rxe_msg {
  * Only an rxe that reads the data from the sender uses rma and read.
  */
 struct efa_proto_rxe_write {
-	struct efa_proto_ope base;
+	struct efa_proto_rxe hdr;
 	struct efa_proto_ope_rma rma;
 	struct efa_proto_ope_read read;
 };
@@ -387,7 +399,7 @@ static_assert(offsetof(struct efa_proto_rxe_msg, read) ==
  * @brief The rxe of an atomic's RTA
  */
 struct efa_proto_rxe_atomic {
-	struct efa_proto_ope base;
+	struct efa_proto_rxe hdr;
 	struct efa_proto_atomic_hdr atomic_hdr;
 	/* the response of a fetch or compare atomic */
 	char *atomrsp_data;
@@ -410,7 +422,7 @@ union efa_proto_txe_slot {
  * @brief An entry of the rxe pool, which holds an rxe of any protocol
  */
 union efa_proto_rxe_slot {
-	struct efa_proto_ope rxe;
+	struct efa_proto_rxe rxe;
 	struct efa_proto_rxe_msg msg;
 	struct efa_proto_rxe_write write;
 	struct efa_proto_rxe_atomic atomic;
