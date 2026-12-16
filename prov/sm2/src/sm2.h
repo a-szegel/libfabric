@@ -128,6 +128,11 @@ completions instead of waiting for the application to post the receive buffer.
 #define SM2_CMA_HOST_TO_DEV	(1 << 4)
 #define SM2_CMA_HOST_TO_DEV_ACK (1 << 5)
 
+/* PROTOTYPE (FI_SM2_FBOX): the message was carried in a fast box ring slot,
+ * not in a freestack xfer_entry.  There is nothing to hand back: the receiver
+ * releases the slot by advancing its read offset. */
+#define SM2_FBOX (1 << 6)
+
 /*
  * 	next - fifo linked list next ptr
  * 		This is volatile for a reason, many things touch this
@@ -212,6 +217,19 @@ static inline struct smr_freestack *sm2_freestack(struct sm2_region *smr)
 	return (struct smr_freestack *) ((char *) smr + smr->freestack_offset);
 }
 
+/* PROTOTYPE (FI_SM2_FBOX) */
+static inline struct sm2_fbox_meta *sm2_fbox_meta(struct sm2_region *smr,
+						  int idx)
+{
+	return (struct sm2_fbox_meta *) ((char *) smr + smr->fbox_offset +
+					 (size_t) idx * SM2_FBOX_STRIDE);
+}
+
+static inline uint8_t *sm2_fbox_ring(struct sm2_region *smr, int idx)
+{
+	return (uint8_t *) (sm2_fbox_meta(smr, idx) + 1);
+}
+
 int sm2_fabric(struct fi_fabric_attr *attr, struct fid_fabric **fabric,
 	       void *context);
 
@@ -257,6 +275,26 @@ struct sm2_domain {
 	struct fid_peer_srx *srx;
 };
 
+/* PROTOTYPE (FI_SM2_FBOX): per-peer send state, private to this process.
+ * end and seq are only ever touched by us; start is a cached copy of what the
+ * receiver last published and is refreshed only when we run short of room. */
+struct sm2_fbox_out {
+	uint8_t *ring;
+	struct sm2_fbox_meta *meta;
+	uint64_t start;
+	uint64_t end;
+	uint16_t seq;
+	bool tried;
+};
+
+/* PROTOTYPE (FI_SM2_FBOX): per-box receive state, private to this process. */
+struct sm2_fbox_in {
+	uint8_t *ring;
+	struct sm2_fbox_meta *meta;
+	uint64_t start;
+	uint16_t seq;
+};
+
 struct sm2_ep {
 	struct util_ep util_ep;
 	size_t rx_size;
@@ -268,7 +306,20 @@ struct sm2_ep {
 	struct fid_ep *srx;
 	struct ofi_bufpool *xfer_ctx_pool;
 	int ep_idx;
+	/* PROTOTYPE (FI_SM2_FBOX): proof that the path under test is the path
+	 * that ran.  Plain non-atomic counters on an already dirty line; they
+	 * bias against the fast box, never for it. */
+	uint64_t fbox_sent;
+	uint64_t fbox_recvd;
+	uint64_t fifo_sent;
+	struct sm2_fbox_out fbox_out[SM2_MAX_UNIVERSE_SIZE];
+	struct sm2_fbox_in fbox_in[SM2_FBOX_NUM];
+	int fbox_in_count;
 };
+
+/* PROTOTYPE (FI_SM2_FBOX): set from FI_SM2_FBOX at provider init.  Off by
+ * default, so the unmodified path is what runs unless asked otherwise. */
+extern bool sm2_fbox_enabled;
 
 static inline struct fid_peer_srx *sm2_get_peer_srx(struct sm2_ep *ep)
 {

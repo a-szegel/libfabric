@@ -181,6 +181,9 @@
  * SOFTWARE.
  */
 
+#ifndef _SM2_ATOM_H_
+#define _SM2_ATOM_H_
+
 #include "config.h"
 #include <stdbool.h>
 
@@ -254,3 +257,5 @@ static inline long int atomic_swap_ptr(long int *addr, long int value)
 #else
 #error "No atomics support found for SM2."
 #endif
+
+#endif /* _SM2_ATOM_H_ */
