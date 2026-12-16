@@ -1,5 +1,7 @@
 import pytest
-from default.test_rdm import test_rdm_bw_functional, test_rdm
+from default.test_rdm import test_rdm, \
+    test_rdm_bw_functional, test_rdm_atomic
+from common import perf_progress_model_cli
 from sm2.sm2_common import sm2_run_client_server_test
 
 @pytest.mark.parametrize("iteration_type",
@@ -7,7 +9,8 @@ from sm2.sm2_common import sm2_run_client_server_test
                           pytest.param("standard", marks=pytest.mark.standard)])
 @pytest.mark.pr_ci
 def test_rdm_pingpong(cmdline_args, iteration_type, completion_semantic, memory_type, completion_type):
-    sm2_run_client_server_test(cmdline_args, "fi_rdm_pingpong", iteration_type,
+    command = "fi_rdm_pingpong" + " " + perf_progress_model_cli
+    sm2_run_client_server_test(cmdline_args, command, iteration_type,
                                completion_semantic, memory_type, completion_type=completion_type)
 
 
@@ -16,7 +19,8 @@ def test_rdm_pingpong(cmdline_args, iteration_type, completion_semantic, memory_
                           pytest.param("standard", marks=pytest.mark.standard)])
 @pytest.mark.pr_ci
 def test_rdm_tagged_pingpong(cmdline_args, iteration_type, completion_semantic, memory_type, completion_type):
-    sm2_run_client_server_test(cmdline_args, "fi_rdm_tagged_pingpong", iteration_type,
+    command = "fi_rdm_tagged_pingpong" + " " + perf_progress_model_cli
+    sm2_run_client_server_test(cmdline_args, command, iteration_type,
                                completion_semantic, memory_type, completion_type=completion_type)
 
 
@@ -25,5 +29,14 @@ def test_rdm_tagged_pingpong(cmdline_args, iteration_type, completion_semantic, 
                           pytest.param("standard", marks=pytest.mark.standard)])
 @pytest.mark.pr_ci
 def test_rdm_tagged_bw(cmdline_args, iteration_type, completion_semantic, memory_type, completion_type):
-    sm2_run_client_server_test(cmdline_args, "fi_rdm_tagged_bw", iteration_type,
+    command = "fi_rdm_tagged_bw" + " " + perf_progress_model_cli
+    sm2_run_client_server_test(cmdline_args, command, iteration_type,
                                completion_semantic, memory_type, completion_type=completion_type)
+
+@pytest.mark.pr_ci
+@pytest.mark.functional
+def test_rdm_tagged_peek(cmdline_args):
+    from common import ClientServerTest
+
+    test = ClientServerTest(cmdline_args, "fi_rdm_tagged_peek", timeout=1800)
+    test.run()
