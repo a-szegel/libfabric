@@ -461,7 +461,11 @@ static int sm2_ep_bind(struct fid *ep_fid, struct fid *bfid, uint64_t flags)
 			flags);
 		break;
 	case FI_CLASS_SRX_CTX:
-		ep->srx = container_of(bfid, struct fid_ep, fid);
+		/* What the owner binds is the per-call object sm2 returned
+		 * from sm2_srx_context(); work through the owner's srx
+		 * inside it. */
+		ep->srx = &container_of(bfid, struct sm2_peer_srx,
+					rx_ep.fid)->srx->ep_fid;
 		break;
 	default:
 		FI_WARN(&sm2_prov, FI_LOG_EP_CTRL, "Invalid fid class\n");
@@ -495,18 +499,76 @@ static void sm2_update(struct util_srx_ctx *srx, struct util_rx_entry *rx_entry)
 	// by another provider
 }
 
+static int sm2_srx_close(struct fid *fid)
+{
+	struct sm2_peer_srx *peer_srx =
+		container_of(fid, struct sm2_peer_srx, rx_ep.fid);
+
+	ofi_atomic_dec32(&peer_srx->domain->util_domain.ref);
+	free(peer_srx);
+
+	return FI_SUCCESS;
+}
+
+static struct fi_ops sm2_srx_fi_ops = {
+	.size = sizeof(struct fi_ops),
+	.close = sm2_srx_close,
+	.bind = fi_no_bind,
+	.control = fi_no_control,
+	.ops_open = fi_no_ops_open,
+};
+
+/* The owner drives receives through its own srx, never through this endpoint,
+ * so every op on it is a stub. */
+static struct fi_ops_msg sm2_srx_msg_ops = {
+	.size = sizeof(struct fi_ops_msg),
+	.recv = fi_no_msg_recv,
+	.recvv = fi_no_msg_recvv,
+	.recvmsg = fi_no_msg_recvmsg,
+	.send = fi_no_msg_send,
+	.sendv = fi_no_msg_sendv,
+	.sendmsg = fi_no_msg_sendmsg,
+	.inject = fi_no_msg_inject,
+	.senddata = fi_no_msg_senddata,
+	.injectdata = fi_no_msg_injectdata,
+};
+
+static struct fi_ops_tagged sm2_srx_tagged_ops = {
+	.size = sizeof(struct fi_ops_tagged),
+	.recv = fi_no_tagged_recv,
+	.recvv = fi_no_tagged_recvv,
+	.recvmsg = fi_no_tagged_recvmsg,
+	.send = fi_no_tagged_send,
+	.sendv = fi_no_tagged_sendv,
+	.sendmsg = fi_no_tagged_sendmsg,
+	.inject = fi_no_tagged_inject,
+	.senddata = fi_no_tagged_senddata,
+	.injectdata = fi_no_tagged_injectdata,
+};
+
 int sm2_srx_context(struct fid_domain *domain, struct fi_rx_attr *attr,
 		    struct fid_ep **rx_ep, void *context)
 {
 	struct sm2_domain *sm2_domain;
+	struct sm2_peer_srx *peer_srx;
 
 	sm2_domain =
 		container_of(domain, struct sm2_domain, util_domain.domain_fid);
 
 	if (attr->op_flags & FI_PEER) {
-		sm2_domain->srx =
-			((struct fi_peer_srx_context *) (context))->srx;
-		sm2_domain->srx->peer_ops = &sm2_srx_peer_ops;
+		peer_srx = calloc(1, sizeof(*peer_srx));
+		if (!peer_srx)
+			return -FI_ENOMEM;
+
+		peer_srx->domain = sm2_domain;
+		peer_srx->srx = ((struct fi_peer_srx_context *) context)->srx;
+		peer_srx->srx->peer_ops = &sm2_srx_peer_ops;
+		peer_srx->rx_ep.msg = &sm2_srx_msg_ops;
+		peer_srx->rx_ep.tagged = &sm2_srx_tagged_ops;
+		peer_srx->rx_ep.fid.ops = &sm2_srx_fi_ops;
+		peer_srx->rx_ep.fid.fclass = FI_CLASS_SRX_CTX;
+		*rx_ep = &peer_srx->rx_ep;
+		ofi_atomic_inc32(&sm2_domain->util_domain.ref);
 		return FI_SUCCESS;
 	}
 	FI_WARN(&sm2_prov, FI_LOG_EP_CTRL,

@@ -254,6 +254,13 @@ struct sm2_xfer_ctx {
 struct sm2_domain {
 	struct util_domain util_domain;
 	struct ofi_mr_cache *ipc_cache;
+};
+
+/* One per fi_srx_context(FI_PEER) call. rx_ep is what the owner receives and
+ * binds; srx is the owner's object that sm2 then works through. */
+struct sm2_peer_srx {
+	struct fid_ep rx_ep;
+	struct sm2_domain *domain;
 	struct fid_peer_srx *srx;
 };
 
