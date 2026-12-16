@@ -273,6 +273,12 @@ struct sm2_ep {
 	struct sm2_region *self_region;
 	sm2_gid_t gid;
 	struct fid_ep *srx;
+	/* The owner's srx lock, resolved once at FI_ENABLE when sm2 is a peer
+	 * provider. NULL when sm2 owns the srx, because then the srx lock is
+	 * ep->util_ep.lock and taking it here would double-lock. */
+	void *owner_lock_ctx;
+	void (*owner_lock)(void *lock_ctx);
+	void (*owner_unlock)(void *lock_ctx);
 	struct ofi_bufpool *xfer_ctx_pool;
 	int ep_idx;
 };

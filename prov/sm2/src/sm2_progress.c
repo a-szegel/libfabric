@@ -833,7 +833,19 @@ void sm2_ep_progress(struct util_ep *util_ep)
 	struct sm2_ep *ep;
 
 	ep = container_of(util_ep, struct sm2_ep, util_ep);
+
+	/* When sm2 is a peer provider, the owner's srx lock serializes rx
+	 * matching, and the owner ops called during matching assert the owner
+	 * holds it. Take it outside ep->util_ep.lock, which still covers sm2's
+	 * own state. When sm2 owns the srx the two are the same lock, so
+	 * owner_lock is left NULL to avoid double-locking it. */
+	if (ep->owner_lock)
+		ep->owner_lock(ep->owner_lock_ctx);
+
 	ofi_genlock_lock(&ep->util_ep.lock);
 	sm2_progress_recv(ep);
 	ofi_genlock_unlock(&ep->util_ep.lock);
+
+	if (ep->owner_unlock)
+		ep->owner_unlock(ep->owner_lock_ctx);
 }

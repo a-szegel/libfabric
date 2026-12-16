@@ -478,10 +478,16 @@ static int sm2_ep_bind(struct fid *ep_fid, struct fid *bfid, uint64_t flags)
 static int sm2_discard(struct fi_peer_rx_entry *rx_entry)
 {
 	struct sm2_xfer_ctx *xfer_ctx = rx_entry->peer_context;
+	struct sm2_ep *ep = xfer_ctx->ep;
 
-	ofi_genlock_lock(&xfer_ctx->ep->util_ep.lock);
+	/* The srx owner calls us with its own lock held, so never take it
+	 * here. When sm2 owns the srx that lock is ep->util_ep.lock and we can
+	 * check it. When sm2 is a peer it is the owner's lock, which sm2 has no
+	 * name for, so there is nothing to check. */
+	assert(ep->util_ep.ep_fid.msg == &sm2_no_recv_msg_ops ||
+	       ofi_genlock_held(&ep->util_ep.lock));
+
 	ofi_buf_free(xfer_ctx);
-	ofi_genlock_unlock(&xfer_ctx->ep->util_ep.lock);
 	return FI_SUCCESS;
 }
 
@@ -576,6 +582,35 @@ int sm2_srx_context(struct fid_domain *domain, struct fi_rx_attr *attr,
 	return -FI_EINVAL;
 }
 
+/* Resolve the owner's srx lock once, so that sm2_ep_progress() never has to
+ * walk struct fid_peer_srx on the progress path. Only an owner that provides
+ * all three size-versioned callbacks is used; anything else leaves the cached
+ * triple NULL and must serialize peer progress itself, as fi_peer(3) says. */
+static void sm2_ep_init_owner_lock(struct sm2_ep *ep)
+{
+	const struct fi_ops_srx_owner *ops =
+		ep->srx ? sm2_get_peer_srx(ep)->owner_ops : NULL;
+	void *lock_ctx;
+
+	ep->owner_lock_ctx = NULL;
+	ep->owner_lock = NULL;
+	ep->owner_unlock = NULL;
+
+	if (!ops ||
+	    ops->size < offsetof(struct fi_ops_srx_owner, unlock) +
+			sizeof(ops->unlock) ||
+	    !ops->get_lock_ctx || !ops->lock || !ops->unlock)
+		return;
+
+	lock_ctx = ops->get_lock_ctx(sm2_get_peer_srx(ep));
+	if (!lock_ctx)
+		return;
+
+	ep->owner_lock_ctx = lock_ctx;
+	ep->owner_lock = ops->lock;
+	ep->owner_unlock = ops->unlock;
+}
+
 static int sm2_ep_ctrl(struct fid *fid, int command, void *arg)
 {
 	struct sm2_attr attr;
@@ -596,6 +631,10 @@ static int sm2_ep_ctrl(struct fid *fid, int command, void *arg)
 			return -FI_ENOCQ;
 		if (!ep->util_ep.av)
 			return -FI_ENOAV;
+
+		/* Only an srx bound before FI_ENABLE belongs to an owner. */
+		if (ep->srx)
+			sm2_ep_init_owner_lock(ep);
 
 		attr.name = ep->name;
 		attr.flags = 0;
