@@ -77,9 +77,25 @@
 #define SM2_PREFIX_NS		"fi_ns://"
 #define SM2_VERSION		1
 #define SM2_IOV_LIMIT		4
-#define SM2_INJECT_SIZE		(SM2_XFER_ENTRY_SIZE - sizeof(struct sm2_xfer_hdr))
 
-#define SM2_ATOMIC_INJECT_SIZE	    (SM2_INJECT_SIZE - sizeof(struct sm2_atomic_hdr))
+/*
+ * The largest message the inject protocol can carry, which is also the
+ * threshold sm2_select_proto() compares against: one byte more and the message
+ * goes out over CMA, a syscall per message. It follows the configured entry
+ * size, so it is a variable, set once at init.
+ */
+extern size_t sm2_inject_size;
+
+/*
+ * The atomic entry is laid out at compile time against the smallest entry an
+ * endpoint can be configured with, so that a larger configured entry size
+ * neither moves the compare buffer nor changes the inject size this provider
+ * advertises. The static assert below keeps the layout inside that floor.
+ */
+#define SM2_INJECT_SIZE_MIN                                                    \
+	(SM2_XFER_ENTRY_SIZE_MIN - sizeof(struct sm2_xfer_hdr))
+#define SM2_ATOMIC_INJECT_SIZE                                                 \
+	(SM2_INJECT_SIZE_MIN - sizeof(struct sm2_atomic_hdr))
 #define SM2_ATOMIC_COMP_INJECT_SIZE (SM2_ATOMIC_INJECT_SIZE / 2)
 
 extern struct fi_provider sm2_prov;
@@ -163,9 +179,14 @@ struct sm2_xfer_hdr {
 	sm2_gid_t sender_gid;
 };
 
+/*
+ * user_data is sm2_inject_size bytes long, so an entry is sm2_xfer_entry_size
+ * bytes long. sizeof(struct sm2_xfer_entry) is the header alone: use
+ * sm2_xfer_entry_size whenever a whole entry is meant.
+ */
 struct sm2_xfer_entry {
 	struct sm2_xfer_hdr hdr;
-	uint8_t user_data[SM2_INJECT_SIZE];
+	uint8_t user_data[];
 } __attribute__((packed));
 
 struct sm2_atomic_hdr {
@@ -191,6 +212,11 @@ struct sm2_atomic_entry {
 	struct sm2_atomic_hdr atomic_hdr;
 	struct sm2_atomic_data atomic_data;
 };
+
+#ifdef static_assert
+static_assert(sizeof(struct sm2_atomic_entry) <= SM2_INJECT_SIZE_MIN,
+	      "the atomic entry must fit the smallest configurable xfer entry");
+#endif
 
 struct sm2_cma_data {
 	size_t iov_count;
