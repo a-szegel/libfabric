@@ -95,15 +95,30 @@ struct sm2_ep_allocation_entry {
 	bool startup_ready; /* TODO Do I need to make atomic */
 };
 
+/*
+ * A process joining an existing coordination file was built from some other
+ * version of this library, and the only field it can be sure to find is the
+ * one at offset zero.  file_version must therefore stay the first field, and
+ * any new field must be appended after the existing ones.  Bump SM2_VERSION
+ * whenever this struct or the layout of a peer region changes.
+ */
 struct sm2_coord_file_header {
 	int file_version;
 	pthread_mutex_t write_lock;
-	/* TODO enforce that all procs in the file use this */
+	/* Stride between peer regions.  The creator stamps what its build
+	 * computed; every joining process checks it against its own, because
+	 * two builds with different strides would address, and write into,
+	 * each other's regions. */
 	int64_t ep_region_size;
 
 	ptrdiff_t ep_allocation_offset; /* struct sm2_ep_allocation_entry */
 	ptrdiff_t ep_regions_offset; /* struct ep_region */
 };
+
+#ifdef static_assert
+static_assert(offsetof(struct sm2_coord_file_header, file_version) == 0,
+	      "file_version must be the first field of the coordination file");
+#endif
 
 struct sm2_attr {
 	const char *name;
