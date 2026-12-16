@@ -3056,7 +3056,7 @@ void test_efa_proto_pke_handle_tx_error_longread_tagged_peer_aborts(void **state
 	efa_proto_rxe_msg(rxe)->peer_rxe = peer_rxe;
 	rxe->cq_entry.flags = FI_RECV | FI_TAGGED;
 	rxe->cq_entry.op_context = (void *) 0xa1;
-	rxe->tag = tag_value;
+	efa_proto_rxe_msg(rxe)->tag = tag_value;
 
 	run_longread_read_error(resource, rxe,
 				EFA_IO_COMP_STATUS_REMOTE_ERROR_BAD_ADDRESS);
@@ -4301,7 +4301,7 @@ void test_efa_proto_pke_handle_peer_error_recv_longcts_tagged(void **state)
 	rxe->state = EFA_PROTO_RXE_MATCHED;
 	efa_proto_rxe_msg(rxe)->peer_rxe = peer_rxe;
 	rxe->cq_entry.flags = FI_RECV | FI_TAGGED;
-	rxe->tag = tag_value;
+	efa_proto_rxe_msg(rxe)->tag = tag_value;
 
 	/* Build the inbound PEER_ERROR_PKT pointing at our tagged rxe via recv_id. */
 	pkt_entry = efa_proto_pke_alloc(ep, ep->efa_rx_pkt_pool,
@@ -5525,7 +5525,7 @@ static void run_medium_inbound_peer_abort(struct efa_resource *resource,
 	rxe->state = EFA_PROTO_RXE_MATCHED;
 	efa_proto_rxe_msg(rxe)->peer_rxe = peer_rxe;
 	rxe->msg_id = msg_id;
-	rxe->tag = tag;
+	efa_proto_rxe_msg(rxe)->tag = tag;
 	rxe->cq_entry.flags = (op == ofi_op_tagged) ? (FI_RECV | FI_TAGGED)
 						    : (FI_RECV | FI_MSG);
 	/* A medium message inserts its rxe into the peer's rxe_map
@@ -7111,4 +7111,87 @@ void test_efa_proto_ep_alloc_rxe_clears_msg_state(void **state)
 	assert_int_equal(msg_rxe->bytes_runt, 0);
 
 	efa_proto_rxe_release(rxe);
+}
+
+/**
+ * @brief Pop the oldest entry of a util CQ and return its tag
+ *
+ * @param[in]	cq	the util CQ
+ * @return the tag of the entry
+ */
+static uint64_t efa_unit_test_util_cq_pop_tag(struct util_cq *cq)
+{
+	struct fi_cq_tagged_entry *entry;
+	uint64_t tag;
+
+	assert_false(ofi_cirque_isempty(cq->cirq));
+	entry = ofi_cirque_head(cq->cirq);
+	tag = entry->tag;
+	ofi_cirque_discard(cq->cirq);
+	return tag;
+}
+
+/**
+ * @brief Complete txes and rxes in dirty slots and check that a tagged
+ * message's CQ entry carries its tag and an untagged one's carries 0
+ */
+void test_efa_proto_ope_cq_entry_reports_msg_tag(void **state)
+{
+	struct efa_resource *resource = *state;
+	struct efa_proto_iface *protos[] = {
+		&efa_proto_eager, &efa_proto_medium,
+		&efa_proto_longcts, &efa_proto_longread,
+		&efa_proto_runtread,
+	};
+	uint64_t tag = 0x1234abcd5678ef90;
+	uint32_t ops[] = { ofi_op_tagged, ofi_op_msg };
+	struct efa_proto_ep *efa_proto_ep;
+	union efa_proto_rxe_slot *slot;
+	struct efa_proto_rxe hdr;
+	struct efa_proto_ope *txe;
+	struct efa_proto_ope *rxe;
+	fi_addr_t peer_addr;
+	size_t i, j;
+
+	peer_addr = efa_unit_test_fill_txe_setup(resource);
+	efa_proto_ep = container_of(resource->ep, struct efa_proto_ep,
+				    base_ep.util_ep.ep_fid);
+
+	for (i = 0; i < ARRAY_SIZE(protos); i++) {
+		for (j = 0; j < ARRAY_SIZE(ops); j++) {
+			txe = efa_unit_test_fill_dirty_txe(resource, peer_addr,
+							   protos[i], ops[j],
+							   tag);
+			efa_proto_txe_report_completion(txe);
+			assert_int_equal(efa_unit_test_util_cq_pop_tag(
+					efa_proto_ep->base_ep.util_ep.tx_cq),
+					 ops[j] == ofi_op_tagged ? tag : 0);
+			efa_proto_txe_release(txe);
+		}
+	}
+
+	for (j = 0; j < ARRAY_SIZE(ops); j++) {
+		/* the free list is LIFO, so the next rxe gets this slot's bytes */
+		slot = ofi_buf_alloc(efa_proto_ep->base_ep.rxe_pool);
+		assert_non_null(slot);
+		hdr = slot->rxe;
+		memset(slot, 0xa5, sizeof(*slot));
+		slot->rxe = hdr;
+		ofi_buf_free(slot);
+
+		rxe = efa_unit_test_alloc_rxe(resource, ops[j]);
+		assert_non_null(rxe);
+		if (ops[j] == ofi_op_tagged)
+			efa_proto_rxe_msg(rxe)->tag = tag;
+		rxe->cq_entry.op_context = NULL;
+		rxe->cq_entry.len = 0;
+		rxe->cq_entry.buf = NULL;
+		rxe->cq_entry.data = 0;
+		rxe->total_len = 0;
+		efa_proto_rxe_report_completion(rxe);
+		assert_int_equal(efa_unit_test_util_cq_pop_tag(
+				efa_proto_ep->base_ep.util_ep.rx_cq),
+				 ops[j] == ofi_op_tagged ? tag : 0);
+		efa_proto_rxe_release(rxe);
+	}
 }

@@ -252,10 +252,11 @@ struct efa_proto_ope *efa_proto_ep_alloc_rxe(struct efa_proto_ep *ep,
 	}
 
 	rxe->ep = ep;
+	rxe->type = EFA_PROTO_RXE;
+	rxe->op = op;
 	efa_proto_domain_ope_list_lock(efa_proto_ep_proto_domain(ep));
 	dlist_insert_tail(&rxe->ep_entry, &ep->base_ep.ope_list);
 	efa_proto_domain_ope_list_unlock(efa_proto_ep_proto_domain(ep));
-	rxe->type = EFA_PROTO_RXE;
 	rxe->internal_flags = 0;
 	rxe->req_pkt_type = 0;
 	rxe->proto = proto;
@@ -289,7 +290,6 @@ struct efa_proto_ope *efa_proto_ep_alloc_rxe(struct efa_proto_ep *ep,
 	       sizeof(struct efa_proto_ope_receiver));
 	efa_proto_rxe(rxe)->cts_post_err = 0;
 	rxe->efa_outstanding_tx_ops = 0;
-	rxe->op = op;
 	if (efa_proto_rxe_is_msg(rxe)) {
 		msg_rxe = efa_proto_rxe_msg(rxe);
 		msg_rxe->unexp_pkt = NULL;

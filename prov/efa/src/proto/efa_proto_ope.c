@@ -240,6 +240,7 @@ efa_proto_txe_switch_protocol(struct efa_proto_ope *txe,
 	struct efa_proto_ope_rma old_rma = {0};
 	int old_peer_error_prov_errno = 0;
 	struct efa_proto_ope *new_txe;
+	uint64_t old_tag = 0;
 	struct efa_proto_ope old;
 	struct fi_msg msg = {0};
 	size_t i;
@@ -252,9 +253,11 @@ efa_proto_txe_switch_protocol(struct efa_proto_ope *txe,
 	/* a long read write continues as a long CTS write to the same iovs */
 	if (old.op == ofi_op_write)
 		old_rma = *efa_proto_txe_rma(txe);
-	else
+	else {
+		old_tag = efa_proto_txe_msg(txe)->tag;
 		old_peer_error_prov_errno =
 			efa_proto_txe_msg(txe)->peer_error_prov_errno;
+	}
 
 	/* the new txe owns the MRs, so release must not close them */
 	for (i = 0; i < txe->iov_count; i++)
@@ -281,16 +284,16 @@ efa_proto_txe_switch_protocol(struct efa_proto_ope *txe,
 			old.internal_flags);
 
 	new_txe->fi_flags = old.fi_flags;
-	new_txe->tag = old.tag;
-	new_txe->cq_entry.tag = old.cq_entry.tag;
 	new_txe->state = old.state;
 	new_txe->msg_id = old.msg_id;
 	new_txe->remote_ope_id = old.remote_ope_id;
 	if (old.op == ofi_op_write)
 		*efa_proto_txe_rma(new_txe) = old_rma;
-	else
+	else {
+		efa_proto_txe_msg(new_txe)->tag = old_tag;
 		efa_proto_txe_msg(new_txe)->peer_error_prov_errno =
 			old_peer_error_prov_errno;
+	}
 	new_txe->req_pkt_type = req_pkt_type;
 
 	return new_txe;
@@ -724,7 +727,7 @@ static void efa_proto_rxe_report_error(struct efa_proto_ope *rxe, int err, int p
 		.op_context = was_unexpected ? NULL : rxe->cq_entry.op_context,
 		.buf = rxe->cq_entry.buf,
 		.data = rxe->cq_entry.data,
-		.tag = rxe->cq_entry.tag,
+		.tag = efa_proto_rxe_cq_tag(rxe),
 	};
 	char err_msg[EFA_ERROR_MSG_BUFFER_LENGTH] = {0};
 
@@ -959,7 +962,7 @@ static void efa_proto_txe_write_deferred_peer_abort_completion(struct efa_proto_
 	err_entry.op_context = txe->cq_entry.op_context;
 	err_entry.buf = txe->cq_entry.buf;
 	err_entry.data = txe->cq_entry.data;
-	err_entry.tag = txe->cq_entry.tag;
+	err_entry.tag = efa_proto_txe_cq_tag(txe);
 
 	/* A peer-aborted txe is always a two-sided send (never an emulated RMA
 	 * op), which required a valid peer; a NULL-peer local read never enters
@@ -1256,7 +1259,7 @@ static bool efa_proto_txe_handle_error_impl(struct efa_proto_ope *txe, int err, 
 	err_entry.op_context = txe->cq_entry.op_context;
 	err_entry.buf = txe->cq_entry.buf;
 	err_entry.data = txe->cq_entry.data;
-	err_entry.tag = txe->cq_entry.tag;
+	err_entry.tag = efa_proto_txe_cq_tag(txe);
 	if (OFI_UNLIKELY(efa_proto_write_error_msg(ep, txe->peer, prov_errno,
 	                                         err_msg, &err_entry.err_data_size))) {
 		err_entry.err_data_size = 0;
@@ -1368,7 +1371,7 @@ void efa_proto_rxe_report_completion(struct efa_proto_ope *rxe)
 			 " receiving buffer size: %zu\n",
 			 efa_proto_peer_av_index(rxe->peer),
 			 efa_proto_peer_implicit_fi_addr(rxe->peer),
-			 rxe->local_ope_id, rxe->msg_id, rxe->cq_entry.tag,
+			 rxe->local_ope_id, rxe->msg_id, efa_proto_rxe_cq_tag(rxe),
 			 rxe->total_len, rxe->cq_entry.len);
 
 		ret = ofi_cq_write_error_trunc(ep->base_ep.util_ep.rx_cq,
@@ -1377,7 +1380,7 @@ void efa_proto_rxe_report_completion(struct efa_proto_ope *rxe)
 					       rxe->total_len,
 					       rxe->cq_entry.buf,
 					       rxe->cq_entry.data,
-					       rxe->cq_entry.tag,
+					       efa_proto_rxe_cq_tag(rxe),
 					       rxe->total_len -
 					       rxe->cq_entry.len);
 
@@ -1404,11 +1407,11 @@ void efa_proto_rxe_report_completion(struct efa_proto_ope *rxe)
 			efa_proto_peer_av_index(rxe->peer),
 			efa_proto_peer_implicit_fi_addr(rxe->peer),
 			rxe->local_ope_id,
-			rxe->msg_id, rxe->cq_entry.tag, rxe->total_len);
+			rxe->msg_id, efa_proto_rxe_cq_tag(rxe), rxe->total_len);
 
 		efa_proto_tracepoint(recv_end,
 			    rxe->msg_id, (size_t) rxe->cq_entry.op_context,
-			    rxe->total_len, rxe->cq_entry.tag, efa_proto_peer_av_index(rxe->peer));
+			    rxe->total_len, efa_proto_rxe_cq_tag(rxe), efa_proto_peer_av_index(rxe->peer));
 
 
 		if (ep->base_ep.util_ep.caps & FI_SOURCE)
@@ -1418,7 +1421,7 @@ void efa_proto_rxe_report_completion(struct efa_proto_ope *rxe)
 					       rxe->cq_entry.len,
 					       rxe->cq_entry.buf,
 					       rxe->cq_entry.data,
-					       rxe->cq_entry.tag,
+					       efa_proto_rxe_cq_tag(rxe),
 					       efa_proto_peer_av_index(rxe->peer));
 		else
 			ret = ofi_cq_write(rx_cq,
@@ -1427,7 +1430,7 @@ void efa_proto_rxe_report_completion(struct efa_proto_ope *rxe)
 					   rxe->cq_entry.len,
 					   rxe->cq_entry.buf,
 					   rxe->cq_entry.data,
-					   rxe->cq_entry.tag);
+					   efa_proto_rxe_cq_tag(rxe));
 
 		if (OFI_UNLIKELY(ret)) {
 			EFA_WARN(FI_LOG_CQ,
@@ -1504,11 +1507,11 @@ void efa_proto_txe_report_completion(struct efa_proto_ope *txe)
 		       " tx_id: %" PRIu32 " msg_id: %" PRIu32 " tag: %lx len: %"
 		       PRIu64 "\n",
 		       efa_proto_peer_av_index(txe->peer), txe->local_ope_id,
-		       txe->msg_id, txe->cq_entry.tag, txe->total_len);
+		       txe->msg_id, efa_proto_txe_cq_tag(txe), txe->total_len);
 
 	efa_proto_tracepoint(send_end,
 		    txe->msg_id, (size_t) txe->cq_entry.op_context,
-		    txe->total_len, txe->cq_entry.tag, efa_proto_peer_av_index(txe->peer));
+		    txe->total_len, efa_proto_txe_cq_tag(txe), efa_proto_peer_av_index(txe->peer));
 
 		/* TX completions should not send peer address to util_cq */
 		if (txe->ep->base_ep.util_ep.caps & FI_SOURCE)
@@ -1518,7 +1521,7 @@ void efa_proto_txe_report_completion(struct efa_proto_ope *txe)
 					       txe->cq_entry.len,
 					       txe->cq_entry.buf,
 					       txe->cq_entry.data,
-					       txe->cq_entry.tag,
+					       efa_proto_txe_cq_tag(txe),
 					       FI_ADDR_NOTAVAIL);
 		else
 			ret = ofi_cq_write(tx_cq,
@@ -1527,7 +1530,7 @@ void efa_proto_txe_report_completion(struct efa_proto_ope *txe)
 					   txe->cq_entry.len,
 					   txe->cq_entry.buf,
 					   txe->cq_entry.data,
-					   txe->cq_entry.tag);
+					   efa_proto_txe_cq_tag(txe));
 
 		if (OFI_UNLIKELY(ret)) {
 			EFA_WARN(FI_LOG_CQ,
