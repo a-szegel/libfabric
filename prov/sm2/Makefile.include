@@ -16,6 +16,7 @@ _sm2_files = \
 	prov/sm2/src/sm2_coordination.c \
 	prov/sm2/src/sm2_coordination.h \
 	prov/sm2/src/sm2_fifo.h		\
+	prov/sm2/src/sm2_fbox.h		\
 	prov/sm2/src/sm2_atomic.c
 
 

@@ -41,6 +41,7 @@
 #include "ofi_mem.h"
 #include "ofi_mr.h"
 #include "sm2.h"
+#include "sm2_fbox.h"
 #include "sm2_fifo.h"
 
 pthread_mutex_t sm2_ep_list_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -202,6 +203,18 @@ static ssize_t sm2_do_inject(struct sm2_ep *ep, struct sm2_region *peer_smr,
 
 	assert(total_len <= SM2_INJECT_SIZE);
 
+	/* PROTOTYPE (FI_SM2_FBOX): routed here, after sm2_select_proto has
+	 * already chosen inject.  Trying the fast box before the protocol
+	 * table would hijack CMA and IPC, which genuinely need their return
+	 * leg.  -FI_EAGAIN means the box was full or unavailable, so fall
+	 * through to the normal freestack and FIFO path. */
+	if (sm2_fbox_enabled) {
+		ret = sm2_fbox_send(ep, peer_gid, op, tag, data, op_flags, mr,
+				    iov, iov_count, total_len, context);
+		if (ret != -FI_EAGAIN)
+			return ret;
+	}
+
 	ret = sm2_pop_xfer_entry(ep, &xfer_entry);
 	if (ret)
 		return ret;
@@ -211,6 +224,7 @@ static ssize_t sm2_do_inject(struct sm2_ep *ep, struct sm2_region *peer_smr,
 	sm2_format_inject(xfer_entry, mr, iov, iov_count);
 
 	sm2_fifo_write(ep, peer_gid, xfer_entry);
+	ep->fifo_sent++;
 	return FI_SUCCESS;
 }
 
@@ -353,6 +367,15 @@ static int sm2_ep_close(struct fid *fid)
 {
 	struct sm2_ep *ep =
 		container_of(fid, struct sm2_ep, util_ep.ep_fid.fid);
+
+	/* PROTOTYPE (FI_SM2_FBOX): proof of which path ran. */
+	if (sm2_fbox_enabled)
+		FI_WARN(&sm2_prov, FI_LOG_EP_CTRL,
+			"sm2 fast box PROTOTYPE: fbox_sent=%lu fbox_recvd=%lu "
+			"fifo_inject_sent=%lu\n",
+			(unsigned long) ep->fbox_sent,
+			(unsigned long) ep->fbox_recvd,
+			(unsigned long) ep->fifo_sent);
 
 	cleanup_shm_resources(ep);
 

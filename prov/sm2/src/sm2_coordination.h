@@ -50,6 +50,25 @@
 
 #define SM2_XFER_ENTRY_SIZE   4096
 #define SM2_MAX_UNIVERSE_SIZE 256
+
+/* PROTOTYPE (FI_SM2_FBOX): per-region fast box area.
+ *
+ * The region layout has no allocator and ep_region_size is fixed once by
+ * whichever process creates the coordination file, so the fast boxes are a
+ * fixed array reserved at file creation. They are reserved unconditionally -
+ * only their USE is gated by FI_SM2_FBOX - so that a process with the gate off
+ * computes the same stride as one with it on.
+ *
+ * SM2_FBOX_SIZE is a power of two and must be at least 4x the largest entry a
+ * fast box will carry (btl/sm refuses anything over 25% of the box). The
+ * largest inject message is sizeof(sm2_xfer_hdr) + SM2_INJECT_SIZE = 4096
+ * bytes of data, so 16 KiB covers the whole inject range and the 25% rule
+ * never fires.
+ */
+#define SM2_FBOX_NUM	   8
+#define SM2_FBOX_SIZE	   16384
+#define SM2_FBOX_ALIGNMENT 64
+#define SM2_FBOX_POLL_COUNT 31
 /* TODO: Tune max GDRCopy size for SM2 */
 #define SM2_MAX_GDRCOPY_SIZE 3072
 /* TODO: Make the number of XFER ENTRY's configurable */
@@ -84,6 +103,23 @@ struct sm2_attr {
 	uint16_t flags;
 };
 
+/* PROTOTYPE (FI_SM2_FBOX): one fast box.  Lives in the RECEIVER's region, so
+ * the receiver polls its own memory and the sender writes remotely, the same
+ * direction the FIFO already goes.
+ *
+ * owner_gid_p1 is 0 when unclaimed (the file is zero filled) and gid+1 once a
+ * sender has claimed the box with a compare-exchange.  start is the receiver's
+ * read offset, published as one plain store once per poll batch; the sender
+ * reads it only when it runs short of room.  Both sit on their own cache line
+ * because they are written from opposite sides.
+ */
+struct sm2_fbox_meta {
+	uintptr_t owner_gid_p1;
+	uint8_t pad0[SM2_FBOX_ALIGNMENT - sizeof(uintptr_t)];
+	uint64_t start;
+	uint8_t pad1[SM2_FBOX_ALIGNMENT - sizeof(uint64_t)];
+};
+
 struct sm2_region {
 	uint8_t version;
 	uint8_t resv;
@@ -92,9 +128,15 @@ struct sm2_region {
 	/* offsets from start of sm2_region */
 	ptrdiff_t recv_queue_offset;
 	ptrdiff_t freestack_offset;
+	/* PROTOTYPE (FI_SM2_FBOX) */
+	ptrdiff_t fbox_offset;
 };
 
-size_t sm2_calculate_size_offsets(ptrdiff_t *rq_offset, ptrdiff_t *fs_offset);
+/* PROTOTYPE (FI_SM2_FBOX): bytes used by one fast box, metadata plus ring. */
+#define SM2_FBOX_STRIDE (sizeof(struct sm2_fbox_meta) + SM2_FBOX_SIZE)
+
+size_t sm2_calculate_size_offsets(ptrdiff_t *rq_offset, ptrdiff_t *fs_offset,
+				  ptrdiff_t *fbox_offset);
 int sm2_create(const struct fi_provider *prov, const struct sm2_attr *attr,
 	       struct sm2_mmap *sm2_mmap, sm2_gid_t *gid);
 
