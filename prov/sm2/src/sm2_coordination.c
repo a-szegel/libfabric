@@ -60,18 +60,46 @@ static inline bool pid_lives(int pid)
 	return err == 0;
 }
 
+/*
+ * Refuse an existing coordination file this build cannot share safely.
+ *
+ * The version catches a changed file or region layout.  The region size
+ * catches two builds that agree on the layout but compute a different stride
+ * between peer regions, which would otherwise have them write into each
+ * other's regions with no error anywhere.
+ */
 static inline int
-sm2_mmap_check_version(struct sm2_coord_file_header *tmp_header)
+sm2_mmap_check_compatibility(struct sm2_coord_file_header *tmp_header)
 {
-	if (tmp_header->file_version == SM2_VERSION)
-		return 0;
+	int64_t our_region_size;
 
-	FI_WARN(&sm2_prov, FI_LOG_AV,
-		"Cannot open the sm2 coordination file because the existing "
-		"file with version (%d) is not compatible with this library's "
-		"version (%d).\n Consider removing the existing file: %s\n",
-		tmp_header->file_version, SM2_VERSION, SM2_COORDINATION_FILE);
-	return -FI_EAVAIL;
+	if (tmp_header->file_version != SM2_VERSION) {
+		FI_WARN(&sm2_prov, FI_LOG_AV,
+			"Cannot open the sm2 coordination file because the "
+			"existing file with version (%d) is not compatible "
+			"with this library's version (%d).\n Consider removing "
+			"the existing file: %s\n",
+			tmp_header->file_version, SM2_VERSION,
+			SM2_COORDINATION_FILE);
+		return -FI_EAVAIL;
+	}
+
+	our_region_size = (int64_t) sm2_calculate_size_offsets(NULL, NULL);
+	if (tmp_header->ep_region_size != our_region_size) {
+		FI_WARN(&sm2_prov, FI_LOG_AV,
+			"Cannot open the sm2 coordination file because the "
+			"existing file places peer regions every (%ld) bytes "
+			"but this library computes (%ld) bytes, so the two "
+			"builds would write into each other's regions.\n Every "
+			"sm2 process using the existing file must exit before "
+			"a build with a different region size can run; "
+			"consider removing the existing file: %s\n",
+			(long) tmp_header->ep_region_size,
+			(long) our_region_size, SM2_COORDINATION_FILE);
+		return -FI_EAVAIL;
+	}
+
+	return 0;
 }
 
 /*
@@ -282,7 +310,7 @@ ssize_t sm2_file_open_or_create(struct sm2_mmap *map_shared)
 				close(common_fd);
 				continue;
 			}
-			err = sm2_mmap_check_version(tmp_header);
+			err = sm2_mmap_check_compatibility(tmp_header);
 			if (err)
 				break;
 			assert(map_shared->size >= sizeof(*tmp_header));
