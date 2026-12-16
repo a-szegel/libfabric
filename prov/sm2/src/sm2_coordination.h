@@ -48,12 +48,31 @@
 
 #include <rdma/providers/fi_prov.h>
 
-#define SM2_XFER_ENTRY_SIZE   4096
 #define SM2_MAX_UNIVERSE_SIZE 256
 /* TODO: Tune max GDRCopy size for SM2 */
 #define SM2_MAX_GDRCOPY_SIZE 3072
-/* TODO: Make the number of XFER ENTRY's configurable */
-#define SM2_NUM_XFER_ENTRY_PER_PEER 1024
+
+/*
+ * Size of one transfer entry, and how many of them each peer owns.  Both are
+ * set once at provider init from FI_SM2_XFER_ENTRY_SIZE and
+ * FI_SM2_NUM_XFER_ENTRIES, and are read, never written, after that.  Together
+ * they decide the stride between peer regions, so processes that disagree on
+ * them cannot share a coordination file; sm2_mmap_check_compatibility()
+ * refuses that case.
+ *
+ * The floor exists because the atomic entry's layout is still compile-time
+ * sized against it: an entry smaller than the floor could not hold a
+ * struct sm2_atomic_entry.
+ */
+#define SM2_XFER_ENTRY_SIZE_MIN	    4096
+#define SM2_XFER_ENTRY_SIZE_MAX	    (1 << 20)
+#define SM2_XFER_ENTRY_SIZE_DEFAULT SM2_XFER_ENTRY_SIZE_MIN
+#define SM2_NUM_XFER_ENTRIES_MIN     8
+#define SM2_NUM_XFER_ENTRIES_MAX     (1 << 20)
+#define SM2_NUM_XFER_ENTRIES_DEFAULT 1024
+
+extern size_t sm2_xfer_entry_size;
+extern size_t sm2_num_xfer_entries;
 
 typedef unsigned int sm2_gid_t;
 
