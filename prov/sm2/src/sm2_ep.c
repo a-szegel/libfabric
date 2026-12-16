@@ -356,6 +356,8 @@ static int sm2_ep_close(struct fid *fid)
 
 	cleanup_shm_resources(ep);
 
+	/* An imported srx belongs to the owner; the object sm2_srx_context()
+	 * handed it is released by the owner's fi_close on that endpoint. */
 	if (ep->srx && ep->util_ep.ep_fid.msg != &sm2_no_recv_msg_ops) {
 		ofi_genlock_lock(&ep->util_ep.lock);
 		(void) util_srx_close(&ep->srx->fid);
@@ -617,7 +619,6 @@ static int sm2_ep_ctrl(struct fid *fid, int command, void *arg)
 	struct sm2_domain *domain;
 	struct sm2_ep *ep;
 	struct sm2_av *av;
-	struct fid_peer_srx *srx;
 	int ret;
 	sm2_gid_t self_gid;
 
@@ -666,12 +667,9 @@ static int sm2_ep_ctrl(struct fid *fid, int command, void *arg)
 			if (ret)
 				return ret;
 		} else {
-			srx = calloc(1, sizeof(*srx));
-			srx->peer_ops = &sm2_srx_peer_ops;
-			srx->owner_ops = sm2_get_peer_srx(ep)->owner_ops;
-			srx->ep_fid.fid.context =
-				sm2_get_peer_srx(ep)->ep_fid.fid.context;
-			ep->srx = &srx->ep_fid;
+			/* The owner posts receives on its own srx, so this
+			 * endpoint offers none. sm2_srx_context() already
+			 * installed sm2's peer_ops on the owner's srx. */
 			ep->util_ep.ep_fid.msg = &sm2_no_recv_msg_ops;
 			ep->util_ep.ep_fid.tagged = &sm2_no_recv_tag_ops;
 		}
