@@ -115,7 +115,7 @@ static int sm2_av_insert(struct fid_av *av_fid, const void *addr, size_t count,
 		sm2_av->generation[gid] =
 			sm2_mmap_entry_generation(&sm2_av->mmap, gid);
 
-		if (flags & FI_AV_USER_ID)
+		if ((flags & FI_AV_USER_ID) && fi_addr)
 			sm2_av->reverse_lookup[gid] = fi_addr[i];
 		else
 			sm2_av->reverse_lookup[gid] = util_addr;
