@@ -311,8 +311,16 @@ ssize_t sm2_file_open_or_create(struct sm2_mmap *map_shared)
 				continue;
 			}
 			err = sm2_mmap_check_compatibility(tmp_header);
-			if (err)
-				break;
+			if (err) {
+				/* Refusing the file is final: retrying cannot
+				 * make this build compatible with it. Release
+				 * both maps and report why, rather than
+				 * falling through to the lock warning. */
+				sm2_mmap_cleanup(map_shared);
+				sm2_mmap_cleanup(&map_ours);
+				unlink(template);
+				return err;
+			}
 			assert(map_shared->size >= sizeof(*tmp_header));
 			err = pthread_mutex_trylock(&tmp_header->write_lock);
 			if (err == 0) {
