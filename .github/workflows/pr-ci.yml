@@ -31,6 +31,7 @@ env:
     --enable-rxd
     --enable-rxm
     --enable-shm
+    --enable-sm2
     --enable-tcp
     --enable-udp
     --enable-usnic
