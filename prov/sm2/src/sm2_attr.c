@@ -41,6 +41,7 @@
 	 FI_RMA_EVENT)
 #define SM2_HMEM_TX_CAPS ((SM2_TX_CAPS | FI_HMEM) & ~FI_ATOMICS)
 #define SM2_HMEM_RX_CAPS ((SM2_RX_CAPS | FI_HMEM) & ~FI_ATOMICS)
+#define SM2_DOMAIN_CAPS (FI_LOCAL_COMM | FI_PEER | FI_AV_USER_ID)
 #define SM2_TX_OP_FLAGS                                              \
 	(FI_COMPLETION | FI_INJECT_COMPLETE | FI_TRANSMIT_COMPLETE | \
 	 FI_DELIVERY_COMPLETE)
@@ -112,7 +113,7 @@ struct fi_domain_attr sm2_domain_attr = {
 	.max_ep_tx_ctx = 1,
 	.max_ep_rx_ctx = 1,
 	.mr_iov_limit = SM2_IOV_LIMIT,
-	.caps = FI_LOCAL_COMM,
+	.caps = SM2_DOMAIN_CAPS,
 };
 
 struct fi_domain_attr sm2_hmem_domain_attr = {
@@ -132,7 +133,7 @@ struct fi_domain_attr sm2_hmem_domain_attr = {
 	.max_ep_tx_ctx = 1,
 	.max_ep_rx_ctx = 1,
 	.mr_iov_limit = SM2_IOV_LIMIT,
-	.caps = FI_LOCAL_COMM,
+	.caps = SM2_DOMAIN_CAPS,
 };
 
 struct fi_fabric_attr sm2_fabric_attr = {
@@ -142,7 +143,7 @@ struct fi_fabric_attr sm2_fabric_attr = {
 
 struct fi_info sm2_hmem_info = {
 	.caps = SM2_HMEM_TX_CAPS | SM2_HMEM_RX_CAPS | FI_MULTI_RECV |
-		FI_LOCAL_COMM,
+		SM2_DOMAIN_CAPS,
 	.addr_format = FI_ADDR_STR,
 	.tx_attr = &sm2_hmem_tx_attr,
 	.rx_attr = &sm2_hmem_rx_attr,
@@ -152,7 +153,7 @@ struct fi_info sm2_hmem_info = {
 };
 
 struct fi_info sm2_info = {
-	.caps = SM2_TX_CAPS | SM2_RX_CAPS | FI_MULTI_RECV | FI_LOCAL_COMM,
+	.caps = SM2_TX_CAPS | SM2_RX_CAPS | FI_MULTI_RECV | SM2_DOMAIN_CAPS,
 	.addr_format = FI_ADDR_STR,
 	.tx_attr = &sm2_tx_attr,
 	.rx_attr = &sm2_rx_attr,
