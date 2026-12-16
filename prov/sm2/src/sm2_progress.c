@@ -109,7 +109,7 @@ static int sm2_cma_send_ipc_handle(struct sm2_ep *ep,
 			return ret;
 
 		memcpy(new_xfer_entry, xfer_entry,
-		       sizeof(struct sm2_xfer_entry));
+		       sm2_xfer_entry_size);
 		sm2_fifo_write(ep, sender_gid, new_xfer_entry);
 	} else {
 		sm2_fifo_write(ep, sender_gid, xfer_entry);
@@ -415,7 +415,7 @@ static int sm2_start_common(struct sm2_ep *ep,
 		}
 
 		memcpy(new_xfer_entry, xfer_entry,
-		       sizeof(struct sm2_xfer_entry));
+		       sm2_xfer_entry_size);
 		new_xfer_entry->hdr.proto_flags |= SM2_RETURN;
 		new_xfer_entry->hdr.sender_gid = ep->gid;
 		sm2_fifo_write(ep, xfer_entry->hdr.sender_gid, new_xfer_entry);
@@ -448,7 +448,7 @@ static int sm2_alloc_xfer_entry_ctx(struct sm2_ep *ep,
 		return -FI_ENOMEM;
 	}
 
-	memcpy(&xfer_ctx->xfer_entry, xfer_entry, sizeof(*xfer_entry));
+	memcpy(&xfer_ctx->xfer_entry, xfer_entry, sm2_xfer_entry_size);
 	xfer_ctx->ep = ep;
 
 	rx_entry->msg_size = xfer_entry->hdr.size;
