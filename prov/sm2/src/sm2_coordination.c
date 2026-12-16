@@ -583,7 +583,8 @@ retry_lookup:
 			struct sm2_region *peer_region =
 				sm2_mmap_ep_region(map, item);
 
-			if (entries[item].startup_ready &&
+			if (atomic_load_bool_acquire(
+				    &entries[item].startup_ready) &&
 			    smr_freestack_isfull(sm2_freestack(peer_region))) {
 				/* we found a slot with a dead PID and
 				 * the freestack is full */
@@ -601,13 +602,13 @@ retry_lookup:
 
 found:
 	if (self) {
-		entries[item].startup_ready = 0;
+		atomic_store_bool_release(&entries[item].startup_ready, false);
 		atomic_wmb();
 		entries[item].pid = pid;
 	}
 
 	if (!self && entries[item].pid == 0) {
-		entries[item].startup_ready = 0;
+		atomic_store_bool_release(&entries[item].startup_ready, false);
 		atomic_wmb();
 		entries[item].pid = -pid;
 	}

@@ -123,7 +123,11 @@ struct sm2_mmap {
 struct sm2_ep_allocation_entry {
 	int pid; /* This is for allocation startup */
 	char ep_name[OFI_NAME_MAX];
-	bool startup_ready; /* TODO Do I need to make atomic */
+	/* Published with a release store and read with an acquire load, so
+	 * that a peer reading it true also sees the initialized region.
+	 * Only touch it through atomic_store_bool_release() and
+	 * atomic_load_bool_acquire(). */
+	bool startup_ready;
 	/* Incremented every time this slot's ep_name changes, which is every
 	 * time it changes hands.  A process that mapped a name to this gid
 	 * keeps the value it saw and compares before using the slot, so a slot

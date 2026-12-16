@@ -107,8 +107,8 @@ int sm2_create(const struct fi_provider *prov, const struct sm2_attr *attr,
 	 * this will unblock other processes trying to send to us
 	 */
 	assert(sm2_mmap_entries(sm2_mmap)[*gid].pid == getpid());
-	sm2_mmap_entries(sm2_mmap)[*gid].startup_ready = true;
-	atomic_wmb();
+	atomic_store_bool_release(
+		&sm2_mmap_entries(sm2_mmap)[*gid].startup_ready, true);
 
 	/* Need to unlock coordinator so that others can add themselves to
 	 * header */

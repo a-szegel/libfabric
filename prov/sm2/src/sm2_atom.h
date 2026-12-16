@@ -222,6 +222,14 @@ static inline void atomic_wmb(void)
 	atomic_exchange_explicit((_Atomic uintptr_t *) addr, value, \
 				 memory_order_relaxed)
 
+#define atomic_store_bool_release(addr, value)                  \
+	atomic_store_explicit((_Atomic bool *) (addr), (value), \
+			      memory_order_release)
+
+#define atomic_load_bool_acquire(addr)                      \
+	atomic_load_explicit((_Atomic bool *) (addr), \
+			     memory_order_acquire)
+
 #elif defined(HAVE_BUILTIN_MM_ATOMICS)
 
 static inline void atomic_mb(void)
@@ -250,6 +258,12 @@ static inline long int atomic_swap_ptr(long int *addr, long int value)
 	__atomic_exchange(addr, &value, &oldval, __ATOMIC_RELAXED);
 	return oldval;
 }
+
+#define atomic_store_bool_release(addr, value) \
+	__atomic_store_n((bool *) (addr), (value), __ATOMIC_RELEASE)
+
+#define atomic_load_bool_acquire(addr) \
+	__atomic_load_n((bool *) (addr), __ATOMIC_ACQUIRE)
 
 #else
 #error "No atomics support found for SM2."
