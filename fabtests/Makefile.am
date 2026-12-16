@@ -242,9 +242,12 @@ nobase_dist_config_DATA = \
 	pytest/sm2/test_cq.py \
 	pytest/sm2/test_dom.py \
 	pytest/sm2/test_eq.py \
+	pytest/sm2/test_getinfo.py \
 	pytest/sm2/test_mr.py \
+	pytest/sm2/test_multi_recv.py \
 	pytest/sm2/test_sighandler.py \
-	pytest/sm2/test_ubertest.py
+	pytest/sm2/test_ubertest.py \
+	pytest/sm2/test_unexpected_msg.py
 
 noinst_LTLIBRARIES = libfabtests.la
 
