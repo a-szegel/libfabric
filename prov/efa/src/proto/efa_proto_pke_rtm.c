@@ -101,8 +101,8 @@ void efa_proto_pke_rtm_update_rxe(struct efa_proto_pke *pkt_entry,
 	rxe->msg_id = efa_proto_pke_get_rtm_msg_id(pkt_entry);
 	rxe->total_len = efa_proto_pke_get_rtm_msg_length(pkt_entry);
 	if (rxe->op == ofi_op_tagged) {
-		rxe->tag = efa_proto_pke_get_rtm_tag(pkt_entry);
-		rxe->cq_entry.tag = rxe->tag;
+		efa_proto_rxe_msg(rxe)->tag =
+			efa_proto_pke_get_rtm_tag(pkt_entry);
 	}
 }
 
@@ -203,7 +203,8 @@ efa_proto_pke_proc_msgrtm_with_callback(
 	} else if (rxe->state == EFA_PROTO_RXE_UNEXP) {
 		pkt_entry->handle_pke = handle_unexp_pke_match;
 		peer_srx = util_get_peer_srx(ep->peer_srx_ep);
-		return peer_srx->owner_ops->queue_msg(rxe->peer_rxe);
+		return peer_srx->owner_ops->queue_msg(
+			efa_proto_rxe_msg(rxe)->peer_rxe);
 	}
 
 	return 0;
@@ -274,7 +275,8 @@ efa_proto_pke_proc_tagrtm_with_callback(
 	} else if (rxe->state == EFA_PROTO_RXE_UNEXP) {
 		pkt_entry->handle_pke = handle_unexp_pke_match;
 		peer_srx = util_get_peer_srx(ep->peer_srx_ep);
-		return peer_srx->owner_ops->queue_tag(rxe->peer_rxe);
+		return peer_srx->owner_ops->queue_tag(
+			efa_proto_rxe_msg(rxe)->peer_rxe);
 	}
 
 	return 0;
@@ -352,6 +354,7 @@ efa_proto_pke_handle_existing_mulreq_rxe(struct efa_proto_pke *pkt_entry)
 	struct efa_proto_ope *rxe = efa_proto_rxe_map_lookup(
 		&peer->rxe_map, efa_proto_pke_get_rtm_msg_id(pkt_entry));
 	struct efa_proto_pke *unexp_pkt_entry = NULL;
+	struct efa_proto_rxe_msg *msg_rxe;
 
 	if (!rxe)
 		return false;
@@ -366,9 +369,10 @@ efa_proto_pke_handle_existing_mulreq_rxe(struct efa_proto_pke *pkt_entry)
 		efa_proto_pke_set_ope(pkt_entry, rxe);
 		proto->handle_unexp_pke_match(pkt_entry);
 	} else {
-		assert(rxe->unexp_pkt);
+		msg_rxe = efa_proto_rxe_msg(rxe);
+		assert(msg_rxe->unexp_pkt);
 		unexp_pkt_entry = efa_proto_pke_get_unexp(&pkt_entry);
-		efa_proto_pke_append(rxe->unexp_pkt, unexp_pkt_entry);
+		efa_proto_pke_append(msg_rxe->unexp_pkt, unexp_pkt_entry);
 		efa_proto_pke_set_ope(unexp_pkt_entry, rxe);
 	}
 
@@ -427,8 +431,11 @@ void efa_proto_pke_handle_rta_recv(struct efa_proto_pke *pkt_entry, efa_proto_pk
  * RTM and 2 types of RUNTREAD RTM.
  *
  * @param[in,out]	pkt_entry	packet entry
+ * @param[in,out]	receiver	the receiver of the packet's rxe
  */
-ssize_t efa_proto_pke_proc_matched_mulreq_rtm(struct efa_proto_pke *pkt_entry)
+ssize_t efa_proto_pke_proc_matched_mulreq_rtm(
+	struct efa_proto_pke *pkt_entry,
+	struct efa_proto_ope_receiver *receiver)
 {
 	struct efa_proto_ope *rxe;
 	struct efa_proto_pke *cur, *nxt;
@@ -447,10 +454,10 @@ ssize_t efa_proto_pke_proc_matched_mulreq_rtm(struct efa_proto_pke *pkt_entry)
 		/* efa_proto_pke_copy_payload_to_ope() can release rxe, so
 		 * bytes_received must be calculated before it.
 		 */
-		rxe->bytes_received += cur->payload_size;
-		rxe->bytes_received_via_mulreq += cur->payload_size;
+		receiver->bytes_received += cur->payload_size;
+		receiver->bytes_received_via_mulreq += cur->payload_size;
 		if (efa_proto_ope_mulreq_total_data_size(rxe, pkt_type) ==
-		    rxe->bytes_received_via_mulreq) {
+		    receiver->bytes_received_via_mulreq) {
 			if (rxe->internal_flags & EFA_PROTO_OPE_READ_NACK) {
 				EFA_INFO(FI_LOG_EP_CTRL,
 					 "Receiver sending long read NACK "

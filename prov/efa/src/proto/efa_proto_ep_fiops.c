@@ -906,7 +906,8 @@ static void efa_proto_ep_destroy_buffer_pools(struct efa_proto_ep *efa_proto_ep)
 	while (efa_proto_ep->queued_copy_num > 0) {
 		pkt_entry = efa_proto_ep->queued_copy_vec[0].pkt_entry;
 		assert(pkt_entry->ope);
-		efa_proto_ep_purge_queued_blocking_copy_for_ope(pkt_entry->ope);
+		efa_proto_ep_purge_queued_blocking_copy(
+			pkt_entry->ope, efa_proto_ope_receiver(pkt_entry->ope));
 	}
 
 	dlist_foreach_safe(&efa_proto_ep->rx_posted_buf_list, entry, tmp) {
@@ -1027,7 +1028,8 @@ bool efa_proto_ep_close_should_wait_send(struct efa_proto_ep *efa_proto_ep)
 	assert(EFA_GENLOCK_HELD(&efa_proto_ep->srx_lock, efa_srx_lock_sym));
 
 	dlist_foreach(&efa_proto_ep->ope_posted_ack_list, entry) {
-		ope = container_of(entry, struct efa_proto_ope, ack_list_entry);
+		ope = &container_of(entry, struct efa_proto_rxe,
+				    ack_list_entry)->base;
 		if (ope->peer && !(ope->peer->flags & EFA_PROTO_PEER_UNRESP))
 			return true;
 	}

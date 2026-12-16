@@ -693,18 +693,26 @@ static int efa_proto_mr_reg_impl(struct efa_proto_mr *efa_proto_mr, uint64_t fla
 static void efa_proto_mr_close_check_inflight_ope(struct efa_mr *efa_mr)
 {
 	struct efa_domain *efa_domain = efa_mr->domain;
+	struct fi_cq_tagged_entry cq_entry;
 	struct efa_base_ep *base_ep;
+	struct efa_proto_ope *ope;
 	struct dlist_entry *tmp;
 
 	ofi_genlock_lock(&efa_domain->util_domain.lock);
 	dlist_foreach_container(&efa_domain->base_ep_list, struct efa_base_ep,
 				base_ep, base_ep_entry) {
-		struct efa_proto_ope *ope;
-
 		dlist_foreach_container_safe (
 			&base_ep->ope_list, struct efa_proto_ope,
 			ope, ep_entry, tmp) {
-			efa_mr_close_warn_inflight_ope(ope->desc, ope->iov_count, &ope->cq_entry, efa_mr, base_ep);
+			cq_entry = (struct fi_cq_tagged_entry) {
+				.op_context = ope->cq_entry.op_context,
+				.flags = ope->cq_entry.flags,
+				.len = ope->cq_entry.len,
+				.buf = ope->cq_entry.buf,
+				.data = ope->cq_entry.data,
+				.tag = efa_proto_ope_cq_tag(ope),
+			};
+			efa_mr_close_warn_inflight_ope(ope->desc, ope->iov_count, &cq_entry, efa_mr, base_ep);
 		}
 	}
 	ofi_genlock_unlock(&efa_domain->util_domain.lock);

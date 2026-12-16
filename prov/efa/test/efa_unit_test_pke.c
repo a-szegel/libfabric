@@ -299,8 +299,8 @@ void test_efa_proto_pke_alloc_rtw_rxe(void **state)
 
 	assert_true(rxe->internal_flags & EFA_PROTO_OPE_INTERNAL);
 	assert_ptr_equal(rxe->proto, &efa_proto_eager_write);
-	assert_int_equal(rxe->bytes_received, 0);
-	assert_int_equal(rxe->bytes_copied, 0);
+	assert_int_equal(efa_proto_ope_receiver(rxe)->bytes_received, 0);
+	assert_int_equal(efa_proto_ope_receiver(rxe)->bytes_copied, 0);
 
 	efa_proto_rxe_release(rxe);
 	efa_proto_pke_release_rx(pke);
@@ -349,8 +349,8 @@ void test_efa_proto_pke_alloc_rtr_rxe(void **state)
 
 	assert_true(rxe->internal_flags & EFA_PROTO_OPE_INTERNAL);
 	assert_ptr_equal(rxe->proto, &efa_proto_short_rtr);
-	assert_int_equal(rxe->bytes_received, 0);
-	assert_int_equal(rxe->bytes_copied, 0);
+	assert_int_equal(efa_proto_rxe_read_rsp_sender(rxe)->bytes_sent, 0);
+	assert_int_equal(efa_proto_rxe_read_rsp_sender(rxe)->bytes_acked, 0);
 
 	efa_proto_rxe_release(rxe);
 	efa_proto_pke_release_rx(pke);
@@ -391,6 +391,7 @@ void test_efa_proto_pke_get_unexp(void **state)
  */
 void test_efa_proto_pke_flag_tracking(void **state)
 {
+	struct efa_proto_ope_receiver *receiver;
 	struct efa_resource *resource = *state;
 	struct efa_proto_ep *efa_proto_ep;
 	struct efa_proto_pke *pkt_entry;
@@ -428,12 +429,17 @@ void test_efa_proto_pke_flag_tracking(void **state)
 	msg.desc = NULL;
 	txe = ofi_buf_alloc(efa_proto_ep->base_ep.txe_pool);
 	assert_non_null(txe);
-	txe->bytes_queued_blocking_copy = 64;
-	txe->cuda_copy_method = EFA_PROTO_CUDA_COPY_LOCALREAD;
-	efa_proto_txe_construct(txe, efa_proto_ep, peer, &msg, ofi_op_msg,
-				&efa_proto_longcts, 0, 0);
-	assert_int_equal(txe->bytes_queued_blocking_copy, 0);
-	assert_int_equal(txe->cuda_copy_method, EFA_PROTO_CUDA_COPY_UNSPEC);
+	/* A reused slot's receive copy state must not survive the fill. */
+	txe->proto = &efa_proto_longcts_rtr;
+	receiver = &((struct efa_proto_txe_rtr *) txe)->receiver;
+	receiver->bytes_queued_blocking_copy = 64;
+	receiver->cuda_copy_method = EFA_PROTO_CUDA_COPY_LOCALREAD;
+	efa_proto_txe_init_buffers(efa_proto_ep, &msg, txe);
+	efa_proto_longcts_rtr.fill_txe(txe, efa_proto_ep, peer, &msg,
+				       ofi_op_read_req, 0, 0);
+	assert_int_equal(receiver->bytes_queued_blocking_copy, 0);
+	assert_int_equal(receiver->cuda_copy_method,
+			 EFA_PROTO_CUDA_COPY_UNSPEC);
 
 	/* Allocate a packet entry */
 	pkt_entry = efa_proto_pke_alloc(efa_proto_ep, efa_proto_ep->efa_tx_pkt_pool, EFA_PROTO_PKE_FROM_EFA_TX_POOL);
@@ -593,14 +599,15 @@ void test_efa_proto_pke_proc_matched_mulreq_rtm_first_packet_error(void **state)
 	rxe->iov[0].iov_len = sizeof buf;
 	rxe->cq_entry.len = 1024;
 	rxe->total_len = 1024;
-	rxe->bytes_received = 0;
-	rxe->bytes_received_via_mulreq = 0;
+	efa_proto_ope_receiver(rxe)->bytes_received = 0;
+	efa_proto_ope_receiver(rxe)->bytes_received_via_mulreq = 0;
 	efa_proto_pke_set_ope(pkt_entry, rxe);
 
 	g_efa_unit_test_mocks.efa_proto_pke_copy_payload_to_ope = &efa_mock_efa_proto_pke_copy_payload_to_ope_release_and_return_mock;
 	will_return_int(efa_mock_efa_proto_pke_copy_payload_to_ope_release_and_return_mock, -FI_EINVAL);
 
-	err = efa_proto_pke_proc_matched_mulreq_rtm(pkt_entry);
+	err = efa_proto_pke_proc_matched_mulreq_rtm(
+		pkt_entry, efa_proto_ope_receiver(rxe));
 	assert_int_not_equal(err, 0);
 
 	/* The copy layer (mock) released the (first/only) pkt on error; the
@@ -644,8 +651,8 @@ void test_efa_proto_pke_proc_matched_mulreq_rtm_second_packet_error(void **state
 	rxe->iov[0].iov_len = sizeof buf;
 	rxe->cq_entry.len = 2048;
 	rxe->total_len = 2048;
-	rxe->bytes_received = 0;
-	rxe->bytes_received_via_mulreq = 0;
+	efa_proto_ope_receiver(rxe)->bytes_received = 0;
+	efa_proto_ope_receiver(rxe)->bytes_received_via_mulreq = 0;
 	efa_proto_pke_set_ope(pkt_entry, rxe);
 
 	g_efa_unit_test_mocks.efa_proto_pke_copy_payload_to_ope = &efa_mock_efa_proto_pke_copy_payload_to_ope_release_and_return_mock;
@@ -653,7 +660,8 @@ void test_efa_proto_pke_proc_matched_mulreq_rtm_second_packet_error(void **state
 	will_return_int(efa_mock_efa_proto_pke_copy_payload_to_ope_release_and_return_mock, 0);          /* first pkt: success, NOT freed by mock */
 	will_return_int(efa_mock_efa_proto_pke_copy_payload_to_ope_release_and_return_mock, -FI_EINVAL); /* second pkt: error, freed by mock */
 
-	err = efa_proto_pke_proc_matched_mulreq_rtm(pkt_entry);
+	err = efa_proto_pke_proc_matched_mulreq_rtm(
+		pkt_entry, efa_proto_ope_receiver(rxe));
 	assert_int_not_equal(err, 0);
 
 	/* First pkt: mock simulated success without releasing, so the test still
@@ -726,14 +734,14 @@ void test_efa_proto_pke_proc_matched_mulreq_rtm_runtread_trunc_chain(void **stat
 	/* Leave a read length in a free slot, as a runt read rxe does */
 	dirty = ofi_buf_alloc(efa_proto_ep->base_ep.rxe_pool);
 	assert_non_null(dirty);
-	dirty->bytes_read_total_len = 768;
+	((struct efa_proto_rxe_msg *) dirty)->read.bytes_read_total_len = 768;
 	ofi_buf_free(dirty);
 
 	rxe = efa_proto_ep_alloc_rxe(efa_proto_ep, NULL, ofi_op_msg,
 				     &efa_proto_runtread);
 	assert_ptr_equal(rxe, dirty);
 	/* the runt read init_rxe() marks the rxe as having no read posted */
-	assert_int_equal(rxe->bytes_read_total_len, 0);
+	assert_int_equal(efa_proto_rxe_read(rxe)->bytes_read_total_len, 0);
 	rxe->state = EFA_PROTO_RXE_MATCHED;
 	rxe->internal_flags = 0;
 	/* Undersized receive: iov total (16) < total_len (1024) -> ofi_truncate_iov
@@ -744,8 +752,8 @@ void test_efa_proto_pke_proc_matched_mulreq_rtm_runtread_trunc_chain(void **stat
 	rxe->desc[0] = NULL;
 	rxe->cq_entry.len = sizeof buf;
 	rxe->total_len = 1024;
-	rxe->bytes_received = 0;
-	rxe->bytes_received_via_mulreq = 0;
+	efa_proto_ope_receiver(rxe)->bytes_received = 0;
+	efa_proto_ope_receiver(rxe)->bytes_received_via_mulreq = 0;
 	dlist_init(&peer.rxe_list);
 	pkt_entry->peer = &peer;
 	pkt_entry2->peer = &peer;
@@ -803,7 +811,8 @@ void test_efa_proto_pke_flush_queued_blocking_copy_to_hmem_copy_size_mismatch(vo
 		efa_proto_ep->queued_copy_vec[i].data_size = pkt_entry[i]->payload_size;
 		efa_proto_ep->queued_copy_vec[i].data_offset = 0;
 		efa_proto_ep->queued_copy_num++;
-		rxe->bytes_queued_blocking_copy += pkt_entry[i]->payload_size;
+		efa_proto_ope_receiver(rxe)->bytes_queued_blocking_copy +=
+			pkt_entry[i]->payload_size;
 		efa_proto_pke_mark_held(pkt_entry[i]);
 	}
 
@@ -821,7 +830,8 @@ void test_efa_proto_pke_flush_queued_blocking_copy_to_hmem_copy_size_mismatch(vo
 	assert_int_equal(ret, -FI_EIO);
 	assert_int_equal(efa_proto_ep->queued_copy_num, 0);
 	assert_int_equal(efa_proto_ep->efa_rx_pkts_to_post - pkts_to_post_before, 2);
-	assert_int_equal(rxe->bytes_queued_blocking_copy, 0);
+	assert_int_equal(
+		efa_proto_ope_receiver(rxe)->bytes_queued_blocking_copy, 0);
 
 	efa_proto_rxe_release(rxe);
 }
@@ -891,7 +901,8 @@ void test_efa_proto_rxe_release_purges_queued_blocking_copy(void **state)
 		efa_proto_ep->queued_copy_vec[efa_proto_ep->queued_copy_num].data_size = pkt_a[i]->payload_size;
 		efa_proto_ep->queued_copy_vec[efa_proto_ep->queued_copy_num].data_offset = 0;
 		efa_proto_ep->queued_copy_num++;
-		rxe_a->bytes_queued_blocking_copy += pkt_a[i]->payload_size;
+		efa_proto_ope_receiver(rxe_a)->bytes_queued_blocking_copy +=
+			pkt_a[i]->payload_size;
 		efa_proto_pke_mark_held(pkt_a[i]);
 	}
 
@@ -906,7 +917,8 @@ void test_efa_proto_rxe_release_purges_queued_blocking_copy(void **state)
 	efa_proto_ep->queued_copy_vec[efa_proto_ep->queued_copy_num].data_size = pkt_b->payload_size;
 	efa_proto_ep->queued_copy_vec[efa_proto_ep->queued_copy_num].data_offset = 0;
 	efa_proto_ep->queued_copy_num++;
-	rxe_b->bytes_queued_blocking_copy += pkt_b->payload_size;
+	efa_proto_ope_receiver(rxe_b)->bytes_queued_blocking_copy +=
+		pkt_b->payload_size;
 	efa_proto_pke_mark_held(pkt_b);
 
 	assert_int_equal(efa_proto_ep->queued_copy_num, 3);
@@ -919,29 +931,36 @@ void test_efa_proto_rxe_release_purges_queued_blocking_copy(void **state)
 	assert_int_equal(efa_proto_ep->queued_copy_num, 1);
 	assert_ptr_equal(efa_proto_ep->queued_copy_vec[0].pkt_entry, pkt_b);
 	assert_int_equal(efa_proto_ep->efa_rx_pkts_to_post - pkts_to_post_before, 2);
-	assert_int_equal(rxe_b->bytes_queued_blocking_copy, 64);
+	assert_int_equal(
+		efa_proto_ope_receiver(rxe_b)->bytes_queued_blocking_copy, 64);
 
 	/* No stale reference to rxe_a remains. */
 	for (n = 0; n < efa_proto_ep->queued_copy_num; n++)
 		assert_ptr_not_equal(efa_proto_ep->queued_copy_vec[n].pkt_entry->ope, rxe_a);
 
 	/* Clean up rxe_b's surviving entry. */
-	rxe_b->bytes_queued_blocking_copy -= pkt_b->payload_size;
+	efa_proto_ope_receiver(rxe_b)->bytes_queued_blocking_copy -=
+		pkt_b->payload_size;
 	efa_proto_pke_release_rx(pkt_b);
 	efa_proto_ep->queued_copy_num = 0;
 	efa_proto_rxe_release(rxe_b);
 
 	for (i = 0; i < 2; i++) {
-		txe[i] = efa_unit_test_alloc_txe(resource, i ? ofi_op_msg : ofi_op_read_req);
+		/* only an emulated read txe receives data */
+		txe[i] = efa_unit_test_alloc_txe_of_proto(
+			resource, ofi_op_read_req,
+			&efa_proto_longcts_rtr);
 		assert_non_null(txe[i]);
-		txe[i]->cuda_copy_method = EFA_PROTO_CUDA_COPY_BLOCKING;
+		efa_proto_ope_receiver(txe[i])->cuda_copy_method =
+			EFA_PROTO_CUDA_COPY_BLOCKING;
 		efa_proto_ep->blocking_copy_rxe_num++;
 		pkt_b = efa_proto_pke_alloc(efa_proto_ep, efa_proto_ep->efa_rx_pkt_pool, EFA_PROTO_PKE_FROM_EFA_RX_POOL);
 		assert_non_null(pkt_b);
 		pkt_b->payload_size = 64;
 		efa_proto_pke_set_ope(pkt_b, txe[i]);
 		efa_proto_ep->queued_copy_vec[i] = (struct efa_proto_ep_queued_copy) {.pkt_entry = pkt_b};
-		txe[i]->bytes_queued_blocking_copy = pkt_b->payload_size;
+		efa_proto_ope_receiver(txe[i])->bytes_queued_blocking_copy =
+			pkt_b->payload_size;
 		efa_proto_pke_mark_held(pkt_b);
 	}
 #if ENABLE_DEBUG
@@ -949,15 +968,16 @@ void test_efa_proto_rxe_release_purges_queued_blocking_copy(void **state)
 	efa_proto_ep->pending_recv_counter++;
 #endif
 	efa_proto_ep->queued_copy_num = 2;
-	txe[0]->proto = &efa_proto_eager;
 	pkts_to_post_before = efa_proto_ep->efa_rx_pkts_to_post;
 	assert_false(efa_proto_txe_handle_error(txe[0], FI_EIO, EFA_IO_COMP_STATUS_LOCAL_ERROR_UNRESP_REMOTE));
 	assert_int_equal(efa_proto_ep->queued_copy_num, 1);
 	assert_ptr_equal(efa_proto_ep->queued_copy_vec[0].pkt_entry->ope, txe[1]);
 	assert_int_equal(efa_proto_ep->efa_rx_pkts_to_post - pkts_to_post_before,
 			 1);
-	assert_int_equal(txe[0]->bytes_queued_blocking_copy, 0);
-	assert_int_equal(txe[0]->cuda_copy_method, EFA_PROTO_CUDA_COPY_UNSPEC);
+	assert_int_equal(
+		efa_proto_ope_receiver(txe[0])->bytes_queued_blocking_copy, 0);
+	assert_int_equal(efa_proto_ope_receiver(txe[0])->cuda_copy_method,
+			 EFA_PROTO_CUDA_COPY_UNSPEC);
 	assert_int_equal(efa_proto_ep->blocking_copy_rxe_num, 1);
 	efa_proto_txe_release_error_if_drained(txe[0]);
 #if ENABLE_DEBUG
@@ -1092,28 +1112,31 @@ void test_efa_proto_pke_init_peer_error_for_ope_ope_index(void **state)
 	struct efa_proto_ep *ep;
 	struct efa_proto_pke *pkt_entry;
 	struct efa_proto_peer_error_hdr *hdr;
-	struct efa_proto_ope rxe = {0};
-	struct efa_proto_ope txe = {0};
+	struct efa_proto_rxe_msg rxe = {0};
+	struct efa_proto_txe_longcts_msg txe = {0};
 
 	efa_unit_test_resource_construct(resource, FI_EP_RDM, EFA_FABRIC_NAME);
 	ep = container_of(resource->ep, struct efa_proto_ep,
 			  base_ep.util_ep.ep_fid);
 
 	/* rxe (LONGREAD direction): op_id = remote_ope_id, always valid. */
-	rxe.type = EFA_PROTO_RXE;
-	rxe.ep = ep;
-	rxe.remote_ope_id = 0x1234;
-	rxe.msg_id = 0x42;
+	rxe.hdr.base.type = EFA_PROTO_RXE;
+	rxe.hdr.base.op = ofi_op_msg;
+	rxe.hdr.base.proto = &efa_proto_longread;
+	rxe.hdr.base.ep = ep;
+	rxe.hdr.base.remote_ope_id = 0x1234;
+	rxe.hdr.base.msg_id = 0x42;
 	rxe.peer_error_prov_errno = EFA_IO_COMP_STATUS_REMOTE_ERROR_BAD_ADDRESS;
 	pkt_entry = efa_proto_pke_alloc(ep, ep->efa_tx_pkt_pool,
 				      EFA_PROTO_PKE_FROM_EFA_TX_POOL);
 	assert_non_null(pkt_entry);
-	assert_int_equal(efa_proto_pke_init_peer_error_for_ope(pkt_entry, &rxe), 0);
+	assert_int_equal(efa_proto_pke_init_peer_error_for_ope(
+				 pkt_entry, &rxe.hdr.base), 0);
 	hdr = efa_proto_pke_get_peer_error_hdr(pkt_entry);
 	assert_int_equal(hdr->type, EFA_PROTO_PEER_ERROR_PKT);
 	assert_int_not_equal(hdr->op_id, EFA_PROTO_OPE_ID_INVALID);
-	assert_int_equal(hdr->op_id, rxe.remote_ope_id);
-	assert_int_equal(hdr->msg_id, rxe.msg_id);
+	assert_int_equal(hdr->op_id, rxe.hdr.base.remote_ope_id);
+	assert_int_equal(hdr->msg_id, rxe.hdr.base.msg_id);
 	assert_int_equal(hdr->emitter_ope_type, EFA_PROTO_RXE);
 	assert_int_equal(hdr->prov_errno,
 			 EFA_IO_COMP_STATUS_REMOTE_ERROR_BAD_ADDRESS);
@@ -1121,18 +1144,21 @@ void test_efa_proto_pke_init_peer_error_for_ope_ope_index(void **state)
 
 	/* txe (LONGCTS direction): the sender never learns the receiver's
 	 * rxe index, so the emit is msg_id-only (no op_id hint). */
-	txe.type = EFA_PROTO_TXE;
-	txe.ep = ep;
-	txe.req_pkt_type = EFA_PROTO_LONGCTS_MSGRTM_PKT;
-	txe.msg_id = 0x43;
+	txe.base.type = EFA_PROTO_TXE;
+	txe.base.op = ofi_op_msg;
+	txe.base.proto = &efa_proto_longcts;
+	txe.base.ep = ep;
+	txe.base.req_pkt_type = EFA_PROTO_LONGCTS_MSGRTM_PKT;
+	txe.base.msg_id = 0x43;
 	txe.peer_error_prov_errno = EFA_IO_COMP_STATUS_LOCAL_ERROR_INVALID_LKEY;
 	pkt_entry = efa_proto_pke_alloc(ep, ep->efa_tx_pkt_pool,
 				      EFA_PROTO_PKE_FROM_EFA_TX_POOL);
 	assert_non_null(pkt_entry);
-	assert_int_equal(efa_proto_pke_init_peer_error_for_ope(pkt_entry, &txe), 0);
+	assert_int_equal(efa_proto_pke_init_peer_error_for_ope(
+				 pkt_entry, &txe.base), 0);
 	hdr = efa_proto_pke_get_peer_error_hdr(pkt_entry);
 	assert_int_equal(hdr->op_id, EFA_PROTO_OPE_ID_INVALID);
-	assert_int_equal(hdr->msg_id, txe.msg_id);
+	assert_int_equal(hdr->msg_id, txe.base.msg_id);
 	assert_int_equal(hdr->emitter_ope_type, EFA_PROTO_TXE);
 	assert_int_equal(hdr->prov_errno,
 			 EFA_IO_COMP_STATUS_LOCAL_ERROR_INVALID_LKEY);
@@ -1152,25 +1178,28 @@ void test_efa_proto_pke_init_peer_error_for_ope_unlearned_op_id(void **state)
 	struct efa_proto_ep *ep;
 	struct efa_proto_pke *pkt_entry;
 	struct efa_proto_peer_error_hdr *hdr;
-	struct efa_proto_ope rxe = {0};
+	struct efa_proto_rxe_msg rxe = {0};
 
 	efa_unit_test_resource_construct(resource, FI_EP_RDM, EFA_FABRIC_NAME);
 	ep = container_of(resource->ep, struct efa_proto_ep,
 			  base_ep.util_ep.ep_fid);
 
-	rxe.type = EFA_PROTO_RXE;
-	rxe.ep = ep;
-	rxe.remote_ope_id = EFA_PROTO_OPE_ID_INVALID;
-	rxe.msg_id = 0x42;
+	rxe.hdr.base.type = EFA_PROTO_RXE;
+	rxe.hdr.base.op = ofi_op_msg;
+	rxe.hdr.base.proto = &efa_proto_longread;
+	rxe.hdr.base.ep = ep;
+	rxe.hdr.base.remote_ope_id = EFA_PROTO_OPE_ID_INVALID;
+	rxe.hdr.base.msg_id = 0x42;
 	rxe.peer_error_prov_errno = EFA_IO_COMP_STATUS_REMOTE_ERROR_BAD_ADDRESS;
 
 	pkt_entry = efa_proto_pke_alloc(ep, ep->efa_tx_pkt_pool,
 				      EFA_PROTO_PKE_FROM_EFA_TX_POOL);
 	assert_non_null(pkt_entry);
-	assert_int_equal(efa_proto_pke_init_peer_error_for_ope(pkt_entry, &rxe), 0);
+	assert_int_equal(efa_proto_pke_init_peer_error_for_ope(
+				 pkt_entry, &rxe.hdr.base), 0);
 	hdr = efa_proto_pke_get_peer_error_hdr(pkt_entry);
 	assert_int_equal(hdr->op_id, EFA_PROTO_OPE_ID_INVALID);
-	assert_int_equal(hdr->msg_id, rxe.msg_id);
+	assert_int_equal(hdr->msg_id, rxe.hdr.base.msg_id);
 	assert_int_equal(hdr->emitter_ope_type, EFA_PROTO_RXE);
 	efa_proto_pke_release_tx(pkt_entry);
 }
@@ -1222,7 +1251,7 @@ void test_efa_proto_pke_handle_cts_recv_grants_window(void **state)
 	assert_non_null(txe);
 	efa_proto_longcts_handle_cts_recv(
 		efa_unit_test_alloc_cts_pke(ep, txe->local_ope_id, 4096));
-	assert_int_equal(txe->window, 4096);
+	assert_int_equal(efa_unit_test_longcts_sender(txe)->window, 4096);
 	assert_int_equal(txe->state, EFA_PROTO_OPE_SEND);
 
 	/* the emulated longcts read direction, where a CTS names an rxe */
@@ -1230,7 +1259,7 @@ void test_efa_proto_pke_handle_cts_recv_grants_window(void **state)
 	assert_non_null(rxe);
 	efa_proto_longcts_handle_cts_recv(
 		efa_unit_test_alloc_cts_pke(ep, rxe->local_ope_id, 2048));
-	assert_int_equal(rxe->window, 2048);
+	assert_int_equal(efa_proto_rxe_read_rsp_sender(rxe)->window, 2048);
 	assert_int_equal(rxe->state, EFA_PROTO_OPE_SEND);
 
 	efa_proto_txe_release(txe);
@@ -1274,14 +1303,14 @@ void test_efa_proto_pke_handle_cts_recv_drops_stale_id(void **state)
 
 	efa_proto_longcts_handle_cts_recv(
 		efa_unit_test_alloc_cts_pke(ep, stale_id, 4096));
-	assert_int_equal(reused->window, 0);
+	assert_int_equal(efa_unit_test_longcts_sender(reused)->window, 0);
 	assert_int_equal(reused->state, EFA_PROTO_TXE_REQ);
 	assert_true(dlist_empty(&ep->ope_longcts_send_list));
 
 	/* the same CTS with the current id is applied */
 	efa_proto_longcts_handle_cts_recv(
 		efa_unit_test_alloc_cts_pke(ep, reused->local_ope_id, 4096));
-	assert_int_equal(reused->window, 4096);
+	assert_int_equal(efa_unit_test_longcts_sender(reused)->window, 4096);
 	assert_int_equal(reused->state, EFA_PROTO_OPE_SEND);
 
 	efa_proto_txe_release(reused);
@@ -1377,7 +1406,7 @@ void test_efa_proto_pke_init_peer_error_for_ope_medium_msg_id(void **state)
 	struct efa_proto_ep *ep;
 	struct efa_proto_pke *pkt_entry;
 	struct efa_proto_peer_error_hdr *hdr;
-	struct efa_proto_ope txe = {0};
+	struct efa_proto_txe_medium_msg txe = {0};
 	uint64_t bytes_acked_cases[] = {128, 0};
 	int i;
 
@@ -1385,10 +1414,11 @@ void test_efa_proto_pke_init_peer_error_for_ope_medium_msg_id(void **state)
 	ep = container_of(resource->ep, struct efa_proto_ep,
 			  base_ep.util_ep.ep_fid);
 
-	txe.type = EFA_PROTO_TXE;
-	txe.ep = ep;
-	txe.req_pkt_type = EFA_PROTO_MEDIUM_MSGRTM_PKT;
-	txe.msg_id = 0x99;
+	txe.base.type = EFA_PROTO_TXE;
+	txe.base.proto = &efa_proto_medium;
+	txe.base.ep = ep;
+	txe.base.req_pkt_type = EFA_PROTO_MEDIUM_MSGRTM_PKT;
+	txe.base.msg_id = 0x99;
 	txe.peer_error_prov_errno = EFA_IO_COMP_STATUS_LOCAL_ERROR_INVALID_LKEY;
 
 	for (i = 0; i < 2; i++) {
@@ -1397,10 +1427,12 @@ void test_efa_proto_pke_init_peer_error_for_ope_medium_msg_id(void **state)
 					      EFA_PROTO_PKE_FROM_EFA_TX_POOL);
 		assert_non_null(pkt_entry);
 		assert_int_equal(
-			efa_proto_pke_init_peer_error_for_ope(pkt_entry, &txe), 0);
+			efa_proto_pke_init_peer_error_for_ope(pkt_entry,
+							    &txe.base),
+			0);
 		hdr = efa_proto_pke_get_peer_error_hdr(pkt_entry);
 		assert_int_equal(hdr->op_id, EFA_PROTO_OPE_ID_INVALID);
-		assert_int_equal(hdr->msg_id, txe.msg_id);
+		assert_int_equal(hdr->msg_id, txe.base.msg_id);
 		assert_int_equal(hdr->emitter_ope_type, EFA_PROTO_TXE);
 		assert_int_equal(hdr->prov_errno,
 				 EFA_IO_COMP_STATUS_LOCAL_ERROR_INVALID_LKEY);
@@ -1426,7 +1458,7 @@ void test_efa_proto_pke_init_peer_error_for_ope_runtread(void **state)
 	struct efa_proto_ep *ep;
 	struct efa_proto_pke *pkt_entry;
 	struct efa_proto_peer_error_hdr *hdr;
-	struct efa_proto_ope txe = {0};
+	struct efa_proto_txe_runtread_msg txe = {0};
 	int i;
 	struct { size_t total_len; size_t bytes_runt; uint64_t bytes_acked; } cases[] = {
 		{ 4096, 4096, 128 },     /* runt-only, partial acked */
@@ -1439,24 +1471,27 @@ void test_efa_proto_pke_init_peer_error_for_ope_runtread(void **state)
 	ep = container_of(resource->ep, struct efa_proto_ep,
 			  base_ep.util_ep.ep_fid);
 
-	txe.type = EFA_PROTO_TXE;
-	txe.ep = ep;
-	txe.req_pkt_type = EFA_PROTO_RUNTREAD_MSGRTM_PKT;
-	txe.msg_id = 0x99;
+	txe.base.type = EFA_PROTO_TXE;
+	txe.base.proto = &efa_proto_runtread;
+	txe.base.ep = ep;
+	txe.base.req_pkt_type = EFA_PROTO_RUNTREAD_MSGRTM_PKT;
+	txe.base.msg_id = 0x99;
 	txe.peer_error_prov_errno = EFA_IO_COMP_STATUS_LOCAL_ERROR_INVALID_LKEY;
 
 	for (i = 0; i < 4; i++) {
-		txe.total_len = cases[i].total_len;
-		txe.bytes_runt = cases[i].bytes_runt;
-		txe.bytes_acked = cases[i].bytes_acked;
+		txe.base.total_len = cases[i].total_len;
+		txe.runt.bytes_runt = cases[i].bytes_runt;
+		txe.runt.bytes_acked = cases[i].bytes_acked;
 		pkt_entry = efa_proto_pke_alloc(ep, ep->efa_tx_pkt_pool,
 					      EFA_PROTO_PKE_FROM_EFA_TX_POOL);
 		assert_non_null(pkt_entry);
 		assert_int_equal(
-			efa_proto_pke_init_peer_error_for_ope(pkt_entry, &txe), 0);
+			efa_proto_pke_init_peer_error_for_ope(pkt_entry,
+							    &txe.base),
+			0);
 		hdr = efa_proto_pke_get_peer_error_hdr(pkt_entry);
 		assert_int_equal(hdr->op_id, EFA_PROTO_OPE_ID_INVALID);
-		assert_int_equal(hdr->msg_id, txe.msg_id);
+		assert_int_equal(hdr->msg_id, txe.base.msg_id);
 		assert_int_equal(hdr->emitter_ope_type, EFA_PROTO_TXE);
 		efa_proto_pke_release_tx(pkt_entry);
 	}
@@ -1476,26 +1511,29 @@ void test_efa_proto_pke_init_peer_error_for_ope_eager_skip(void **state)
 	struct efa_proto_ep *ep;
 	struct efa_proto_pke *pkt_entry;
 	struct efa_proto_peer_error_hdr *hdr;
-	struct efa_proto_ope txe = {0};
+	struct efa_proto_txe_msg txe = {0};
 
 	efa_unit_test_resource_construct(resource, FI_EP_RDM, EFA_FABRIC_NAME);
 	ep = container_of(resource->ep, struct efa_proto_ep,
 			  base_ep.util_ep.ep_fid);
 
-	txe.type = EFA_PROTO_TXE;
-	txe.ep = ep;
-	txe.req_pkt_type = EFA_PROTO_EAGER_MSGRTM_PKT;
-	txe.msg_id = 0x99;
+	txe.base.type = EFA_PROTO_TXE;
+	txe.base.op = ofi_op_msg;
+	txe.base.proto = &efa_proto_eager;
+	txe.base.ep = ep;
+	txe.base.req_pkt_type = EFA_PROTO_EAGER_MSGRTM_PKT;
+	txe.base.msg_id = 0x99;
 	txe.peer_error_prov_errno = EFA_IO_COMP_STATUS_LOCAL_ERROR_INVALID_LKEY;
 
 	pkt_entry = efa_proto_pke_alloc(ep, ep->efa_tx_pkt_pool,
 				      EFA_PROTO_PKE_FROM_EFA_TX_POOL);
 	assert_non_null(pkt_entry);
-	assert_int_equal(efa_proto_pke_init_peer_error_for_ope(pkt_entry, &txe), 0);
+	assert_int_equal(efa_proto_pke_init_peer_error_for_ope(pkt_entry,
+							       &txe.base), 0);
 	hdr = efa_proto_pke_get_peer_error_hdr(pkt_entry);
 	assert_int_equal(hdr->type, EFA_PROTO_PEER_ERROR_PKT);
 	assert_int_equal(hdr->op_id, EFA_PROTO_OPE_ID_INVALID);
-	assert_int_equal(hdr->msg_id, txe.msg_id);
+	assert_int_equal(hdr->msg_id, txe.base.msg_id);
 	assert_int_equal(hdr->emitter_ope_type, EFA_PROTO_TXE);
 	assert_int_equal(hdr->prov_errno,
 			 EFA_IO_COMP_STATUS_LOCAL_ERROR_INVALID_LKEY);
@@ -1521,6 +1559,7 @@ static void test_efa_proto_pke_copy_payload_neuron_uses_rdma_read_impl(
 	struct efa_proto_ep *efa_proto_ep;
 	struct efa_proto_pke *pkt_entry;
 	struct efa_proto_ope *rxe;
+	struct efa_proto_txe_device_read *reader;
 	struct efa_proto_peer *peer;
 	struct efa_proto_mr neuron_mr = {0};
 	struct efa_proto_base_hdr *base_hdr;
@@ -1614,10 +1653,11 @@ static void test_efa_proto_pke_copy_payload_neuron_uses_rdma_read_impl(
 		txe = efa_unit_test_get_first_ope(efa_proto_ep, EFA_PROTO_TXE);
 		assert_non_null(txe);
 		assert_true(txe->internal_flags & EFA_PROTO_OPE_INTERNAL);
-		assert_ptr_equal(txe->local_read_pkt_entry, pkt_entry);
+		reader = efa_proto_device_read_txe(txe);
+		assert_ptr_equal(reader->local_read_pkt_entry, pkt_entry);
 
 		/* Drive the read completion to release the held pkt and txe. */
-		txe->local_read_pkt_entry->payload_size = sizeof buf;
+		pkt_entry->payload_size = sizeof buf;
 		context_pkt = ofi_bufpool_get_ibuf(efa_proto_ep->efa_tx_pkt_pool, 0);
 		context_pkt->flags |= EFA_PROTO_PKE_LOCAL_READ;
 		efa_proto_pke_handle_rma_completion(context_pkt);
@@ -1849,7 +1889,7 @@ void test_efa_proto_pke_mulreq_rtm_of_other_proto_eq_error(void **state)
 			unexp_pke = create_medium_rtm_pkt(ep, 1, 1024, 0, 512);
 			assert_non_null(unexp_pke);
 			rxe->state = EFA_PROTO_RXE_UNEXP;
-			rxe->unexp_pkt = unexp_pke;
+			efa_proto_rxe_msg(rxe)->unexp_pkt = unexp_pke;
 		}
 		efa_proto_rxe_map_insert(&peer->rxe_map, rxe->msg_id, rxe);
 
@@ -1867,11 +1907,13 @@ void test_efa_proto_pke_mulreq_rtm_of_other_proto_eq_error(void **state)
 		assert_ptr_equal(rxe->proto, &efa_proto_medium);
 		assert_int_equal(rxe->state, matched ? EFA_PROTO_RXE_MATCHED :
 						       EFA_PROTO_RXE_UNEXP);
-		assert_int_equal(rxe->bytes_received, 0);
+		assert_int_equal(efa_proto_ope_receiver(rxe)->bytes_received,
+				 0);
 		if (unexp_pke) {
-			assert_ptr_equal(rxe->unexp_pkt, unexp_pke);
+			assert_ptr_equal(efa_proto_rxe_msg(rxe)->unexp_pkt,
+					 unexp_pke);
 			assert_null(unexp_pke->next);
-			rxe->unexp_pkt = NULL;
+			efa_proto_rxe_msg(rxe)->unexp_pkt = NULL;
 			efa_proto_pke_release_rx(unexp_pke);
 		}
 		efa_proto_rxe_release(rxe);

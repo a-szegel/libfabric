@@ -21,6 +21,25 @@
 #include "efa_proto_wire.h"
 #include "efa_proto_pke_req.h"
 
+#define EFA_PROTO_LONGCTS_WRITE_TXE struct efa_proto_txe_longcts_write
+#define EFA_PROTO_LONGCTS_WRITE_RXE struct efa_proto_rxe_write
+
+static inline EFA_PROTO_LONGCTS_WRITE_TXE *
+efa_proto_longcts_write_txe(struct efa_proto_ope *txe)
+{
+	assert(txe->type == EFA_PROTO_TXE);
+	assert(txe->proto == &efa_proto_longcts_write);
+	return (EFA_PROTO_LONGCTS_WRITE_TXE *) txe;
+}
+
+static inline EFA_PROTO_LONGCTS_WRITE_RXE *
+efa_proto_longcts_write_rxe(struct efa_proto_ope *rxe)
+{
+	assert(rxe->type == EFA_PROTO_RXE);
+	assert(rxe->proto == &efa_proto_longcts_write);
+	return (EFA_PROTO_LONGCTS_WRITE_RXE *) rxe;
+}
+
 /*
  * List of packet types used by this protocol
  *
@@ -44,15 +63,16 @@
  * This function applies to both EFA_PROTO_LONGCTS_RTW_PKT and
  * EFA_PROTO_DC_LONGCTS_RTW_PKT
  */
-static inline
-void efa_proto_longcts_write_init_rtw_hdr(struct efa_proto_pke *pkt_entry,
-					      int pkt_type,
-					      struct efa_proto_ope *txe)
+static inline void
+efa_proto_longcts_write_init_rtw_hdr(struct efa_proto_pke *pkt_entry,
+				     int pkt_type,
+				     struct efa_proto_ope *txe,
+				     const struct efa_proto_ope_rma *rma)
 {
 	struct efa_proto_longcts_rtw_hdr *rtw_hdr;
 
 	rtw_hdr = (struct efa_proto_longcts_rtw_hdr *)pkt_entry->wiredata;
-	rtw_hdr->rma_iov_count = txe->rma_iov_count;
+	rtw_hdr->rma_iov_count = rma->rma_iov_count;
 	rtw_hdr->msg_length = txe->total_len;
 	rtw_hdr->send_id = txe->local_ope_id;
 	rtw_hdr->credit_request = efa_env.tx_min_credits;
@@ -72,13 +92,16 @@ void efa_proto_longcts_write_init_rtw_hdr(struct efa_proto_pke *pkt_entry,
 static ssize_t efa_proto_longcts_write_init_rtw(struct efa_proto_pke *pkt_entry,
 						    struct efa_proto_ope *txe)
 {
+	struct efa_proto_ope_rma *rma = &efa_proto_longcts_write_txe(txe)->rma;
 	struct efa_proto_longcts_rtw_hdr *rtw_hdr;
 
 	assert(txe->op == ofi_op_write);
 
 	rtw_hdr = (struct efa_proto_longcts_rtw_hdr *)pkt_entry->wiredata;
-	efa_proto_longcts_write_init_rtw_hdr(pkt_entry, EFA_PROTO_LONGCTS_RTW_PKT, txe);
-	return efa_proto_write_rtw_pke_init_common(pkt_entry, txe,
+	efa_proto_longcts_write_init_rtw_hdr(pkt_entry,
+					     EFA_PROTO_LONGCTS_RTW_PKT,
+					     txe, rma);
+	return efa_proto_write_rtw_pke_init_common(pkt_entry, txe, rma,
 						      rtw_hdr->rma_iov);
 }
 
@@ -95,14 +118,17 @@ static ssize_t efa_proto_longcts_write_init_rtw(struct efa_proto_pke *pkt_entry,
 static ssize_t efa_proto_longcts_write_init_dc_rtw(struct efa_proto_pke *pkt_entry,
 						       struct efa_proto_ope *txe)
 {
+	struct efa_proto_ope_rma *rma = &efa_proto_longcts_write_txe(txe)->rma;
 	struct efa_proto_longcts_rtw_hdr *rtw_hdr;
 
 	assert(txe->op == ofi_op_write);
 
 	txe->internal_flags |= EFA_PROTO_TXE_DELIVERY_COMPLETE_REQUESTED;
 	rtw_hdr = (struct efa_proto_longcts_rtw_hdr *)pkt_entry->wiredata;
-	efa_proto_longcts_write_init_rtw_hdr(pkt_entry, EFA_PROTO_DC_LONGCTS_RTW_PKT, txe);
-	return efa_proto_write_rtw_pke_init_common(pkt_entry, txe,
+	efa_proto_longcts_write_init_rtw_hdr(pkt_entry,
+					     EFA_PROTO_DC_LONGCTS_RTW_PKT,
+					     txe, rma);
+	return efa_proto_write_rtw_pke_init_common(pkt_entry, txe, rma,
 						      rtw_hdr->rma_iov);
 }
 
@@ -113,11 +139,13 @@ static ssize_t efa_proto_longcts_write_init_dc_rtw(struct efa_proto_pke *pkt_ent
  */
 static void efa_proto_longcts_write_handle_rtw_send_completion(struct efa_proto_pke *pkt_entry)
 {
+	struct efa_proto_ope_ctsdata_sender *sender;
 	struct efa_proto_ope *txe;
 
 	txe = pkt_entry->ope;
-	txe->bytes_acked += pkt_entry->payload_size;
-	if (efa_proto_ope_send_done(txe))
+	sender = &efa_proto_longcts_write_txe(txe)->sender;
+	sender->bytes_acked += pkt_entry->payload_size;
+	if (efa_proto_ope_send_done(txe, sender->bytes_acked))
 		efa_proto_ope_handle_send_completed(txe);
 }
 
@@ -157,10 +185,12 @@ ssize_t efa_proto_longcts_write_handle_send_completion(struct efa_proto_pke *pkt
 static void efa_proto_longcts_write_handle_tx_pkes_posted(struct efa_proto_ep *ep,
 							      struct efa_proto_ope *txe)
 {
+	struct efa_proto_ope_ctsdata_sender *sender =
+		&efa_proto_longcts_write_txe(txe)->sender;
 	struct efa_proto_pke *pkt_entry = ep->send_pkt_entry_vec[0];
 
-	txe->bytes_sent += pkt_entry->payload_size;
-	assert(txe->bytes_sent < txe->total_len);
+	sender->bytes_sent += pkt_entry->payload_size;
+	assert(sender->bytes_sent < txe->total_len);
 	if (efa_is_cache_available(efa_proto_ep_proto_domain(ep)))
 		efa_proto_ope_try_fill_desc(txe, 0, FI_SEND);
 }
@@ -236,9 +266,25 @@ static bool efa_proto_longcts_write_can_use(struct efa_proto_iface *proto,
 	if (hmem_iface == FI_HMEM_SYNAPSEAI)
 		return false;
 
+	/* the txe still waits for its protocol: take its rma by its op */
 	max_data_offset = efa_proto_pkt_type_get_req_hdr_size(
-		req_pkt_type, header_flags, txe->rma_iov_count);
+		req_pkt_type, header_flags,
+		efa_proto_txe_rma(txe)->rma_iov_count);
 	return txe->total_len > txe->ep->mtu_size - max_data_offset;
+}
+
+/**
+ * @brief Handle the send completion of an emulated long CTS write's CTSDATA
+ * packet
+ */
+static ssize_t efa_proto_longcts_write_handle_ctsdata_send_completion(
+	struct efa_proto_pke *pkt_entry)
+{
+	EFA_PROTO_LONGCTS_WRITE_TXE *write_txe =
+		efa_proto_longcts_write_txe(pkt_entry->ope);
+
+	return efa_proto_ctsdata_handle_send_completion(
+		pkt_entry, &write_txe->sender);
 }
 
 /**
@@ -248,10 +294,41 @@ static bool efa_proto_longcts_write_can_use(struct efa_proto_iface *proto,
 static ssize_t efa_proto_longcts_write_post_continuation(
 	struct efa_proto_ope *txe)
 {
-	if (txe->window <= 0)
+	struct efa_proto_ope_ctsdata_sender *sender =
+		&efa_proto_longcts_write_txe(txe)->sender;
+
+	if (sender->window <= 0)
 		return 0;
 
-	return efa_proto_post_ctsdata(txe);
+	return efa_proto_post_ctsdata(
+		txe, sender,
+		&efa_proto_longcts_write_handle_ctsdata_send_completion);
+}
+
+/**
+ * @brief Take a CTS into an emulated long CTS write's txe
+ */
+static ssize_t
+efa_proto_longcts_write_txe_handle_cts(struct efa_proto_pke *pkt_entry)
+{
+	EFA_PROTO_LONGCTS_WRITE_TXE *write_txe =
+		efa_proto_longcts_write_txe(pkt_entry->ope);
+
+	return efa_proto_ctsdata_sender_handle_cts(pkt_entry,
+						   &write_txe->sender);
+}
+
+/**
+ * @brief Take CTSDATA into an emulated long CTS write's rxe
+ */
+static ssize_t
+efa_proto_longcts_write_rxe_handle_ctsdata(struct efa_proto_pke *pkt_entry)
+{
+	EFA_PROTO_LONGCTS_WRITE_RXE *write_rxe =
+		efa_proto_longcts_write_rxe(pkt_entry->ope);
+
+	return efa_proto_ctsdata_receiver_handle_ctsdata(pkt_entry,
+							 &write_rxe->receiver);
 }
 
 /**
@@ -267,6 +344,8 @@ static void efa_proto_longcts_write_fill_txe(struct efa_proto_ope *txe,
 {
 	efa_proto_txe_construct_common(txe, ep, peer, msg, op, fi_flags,
 				     internal_flags);
+	memset(&efa_proto_longcts_write_txe(txe)->sender, 0,
+	       sizeof(struct efa_proto_ope_ctsdata_sender));
 }
 
 EFA_PROTO_IFACE_DEF(longcts_write,
@@ -277,8 +356,8 @@ EFA_PROTO_IFACE_DEF(longcts_write,
 	.construct_tx_pkes = &efa_proto_longcts_write_construct_tx_pkes,
 	.post_continuation =
 		&efa_proto_longcts_write_post_continuation,
-	.handle_txe_pke = &efa_proto_ctsdata_sender_handle_cts,
-	.handle_rxe_pke = &efa_proto_ctsdata_receiver_handle_ctsdata,
+	.handle_txe_pke = &efa_proto_longcts_write_txe_handle_cts,
+	.handle_rxe_pke = &efa_proto_longcts_write_rxe_handle_ctsdata,
 	.req_pkt_type = EFA_PROTO_LONGCTS_RTW_PKT,
 	.req_pkt_type_dc = EFA_PROTO_DC_LONGCTS_RTW_PKT,
 	.handle_tx_pkes_posted = &efa_proto_longcts_write_handle_tx_pkes_posted,
@@ -340,7 +419,8 @@ void efa_proto_longcts_write_handle_rtw_recv(struct efa_proto_pke *pkt_entry)
 	rxe->cq_entry.buf = rxe->iov[0].iov_base;
 	rxe->total_len = rxe->cq_entry.len;
 
-	rxe->bytes_received += pkt_entry->payload_size;
+	efa_proto_longcts_write_rxe(rxe)->receiver.bytes_received +=
+		pkt_entry->payload_size;
 	if (pkt_entry->payload_size >= rxe->total_len) {
 		EFA_WARN(FI_LOG_CQ, "Long RTW size mismatch! payload_size: %ld total_len: %ld, pkt type %d, send_id %u\n",
 			 pkt_entry->payload_size, rxe->total_len,
@@ -360,7 +440,6 @@ void efa_proto_longcts_write_handle_rtw_recv(struct efa_proto_pke *pkt_entry)
 			return;
 		}
 	}
-
 
 #if ENABLE_DEBUG
 	dlist_insert_tail(&rxe->pending_recv_entry, &ep->ope_recv_list);

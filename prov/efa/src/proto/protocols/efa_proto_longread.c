@@ -11,6 +11,17 @@
 #include "efa_proto_pkt_type.h"
 #include "efa_proto_tracepoint.h"
 
+#define EFA_PROTO_LONGREAD_TXE struct efa_proto_txe_msg
+#define EFA_PROTO_LONGREAD_RXE struct efa_proto_rxe_msg
+
+static inline EFA_PROTO_LONGREAD_RXE *
+efa_proto_longread_rxe(struct efa_proto_ope *rxe)
+{
+	assert(rxe->type == EFA_PROTO_RXE);
+	assert(rxe->proto == &efa_proto_longread);
+	return (EFA_PROTO_LONGREAD_RXE *) rxe;
+}
+
 /*
  * List of packet types used by this protocol
  *
@@ -34,6 +45,7 @@ static ssize_t
 efa_proto_longread_handle_matched_rtm(struct efa_proto_pke *pkt_entry)
 {
 	struct efa_proto_ope *rxe = pkt_entry->ope;
+	EFA_PROTO_LONGREAD_RXE *msg_rxe = efa_proto_longread_rxe(rxe);
 	struct efa_proto_longread_rtm_base_hdr *rtm_hdr =
 		efa_proto_pke_get_longread_rtm_base_hdr(pkt_entry);
 	struct fi_rma_iov *read_iov = (struct fi_rma_iov *)
@@ -43,15 +55,16 @@ efa_proto_longread_handle_matched_rtm(struct efa_proto_pke *pkt_entry)
 	efa_proto_pke_prepare_matched_rtm(pkt_entry);
 
 	rxe->remote_ope_id = rtm_hdr->send_id;
-	rxe->rma_iov_count = rtm_hdr->read_iov_count;
-	memcpy(rxe->rma_iov, read_iov,
-	       rxe->rma_iov_count * sizeof (struct fi_rma_iov));
+	msg_rxe->rma.rma_iov_count = rtm_hdr->read_iov_count;
+	memcpy(msg_rxe->rma.rma_iov, read_iov,
+	       msg_rxe->rma.rma_iov_count * sizeof (struct fi_rma_iov));
 
 	efa_proto_tracepoint(longread_read_posted, rxe->msg_id,
 			   (size_t) rxe->cq_entry.op_context, rxe->total_len);
 
 	ret = efa_proto_pke_post_remote_read_or_nack(rxe->ep, pkt_entry, rxe,
-						     0);
+						     &msg_rxe->rma,
+						     &msg_rxe->read, 0);
 	efa_proto_pke_release_rx(pkt_entry);
 	return ret;
 }
@@ -170,7 +183,7 @@ ssize_t efa_proto_longread_handle_rtm_send_completion(
 		efa_proto_txe_progress_peer_abort_if_drained(txe);
 	else if ((txe->internal_flags & EFA_PROTO_OPE_READ_NACK) &&
 		 efa_proto_ope_drained(txe))
-		efa_proto_txe_continue_after_read_nack(txe);
+		efa_proto_txe_continue_after_read_nack(txe, 0, 0);
 
 	efa_proto_pke_release_tx(pkt_entry);
 	return 0;
@@ -265,9 +278,14 @@ static ssize_t efa_proto_longread_handle_eor(
  * receiver, and continue it on the long CTS protocol once it has drained
  *
  * Reports any other packet type that names the txe as an EQ error.
+ *
+ * @param[in]	pkt_entry	the received packet
+ * @param[in]	bytes_sent	bytes of the message the txe sent
+ * @param[in]	bytes_acked	bytes of the message the txe had acked
  */
-ssize_t efa_proto_longread_handle_read_nack(
-	struct efa_proto_pke *pkt_entry)
+ssize_t efa_proto_longread_handle_read_nack(struct efa_proto_pke *pkt_entry,
+					    uint64_t bytes_sent,
+					    uint64_t bytes_acked)
 {
 	struct efa_proto_ope *txe = pkt_entry->ope;
 
@@ -284,7 +302,8 @@ ssize_t efa_proto_longread_handle_read_nack(
 
 	/* Otherwise the read protocol's last send completion continues it. */
 	if (efa_proto_ope_drained(txe))
-		efa_proto_txe_continue_after_read_nack(txe);
+		efa_proto_txe_continue_after_read_nack(txe, bytes_sent,
+						       bytes_acked);
 	return 0;
 }
 
@@ -298,5 +317,5 @@ ssize_t efa_proto_longread_handle_txe_pke(
 	if (efa_proto_pke_get_base_hdr(pkt_entry)->type == EFA_PROTO_EOR_PKT)
 		return efa_proto_longread_handle_eor(pkt_entry);
 
-	return efa_proto_longread_handle_read_nack(pkt_entry);
+	return efa_proto_longread_handle_read_nack(pkt_entry, 0, 0);
 }

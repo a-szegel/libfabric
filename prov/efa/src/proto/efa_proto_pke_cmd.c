@@ -26,6 +26,7 @@
 #include "efa_proto_tracepoint.h"
 #include "protocols/efa_proto_longcts.h"
 #include "protocols/efa_proto_longread.h"
+#include "protocols/efa_proto_atomic.h"
 
 /* Handshake wait timeout in microseconds */
 #define EFA_PROTO_HANDSHAKE_WAIT_TIMEOUT 1000000
@@ -42,6 +43,7 @@
  */
 void efa_proto_pke_handle_data_copied(struct efa_proto_pke *pkt_entry)
 {
+	struct efa_proto_ope_receiver *receiver;
 	struct efa_proto_ope *ope;
 	struct efa_proto_ep *ep;
 
@@ -50,7 +52,8 @@ void efa_proto_pke_handle_data_copied(struct efa_proto_pke *pkt_entry)
 	ep = pkt_entry->ep;
 	assert(ep);
 
-	ope->bytes_copied += pkt_entry->payload_size;
+	receiver = efa_proto_ope_receiver(ope);
+	receiver->bytes_copied += pkt_entry->payload_size;
 	efa_proto_tracepoint(rx_pke_proc_matched_msg_end, (size_t) pkt_entry, pkt_entry->payload_size, ope->msg_id, (size_t) ope->cq_entry.op_context, ope->total_len);
 	efa_proto_pke_release_rx(pkt_entry);
 
@@ -59,10 +62,12 @@ void efa_proto_pke_handle_data_copied(struct efa_proto_pke *pkt_entry)
 		return;
 	}
 
-	if (ope->total_len == ope->bytes_copied) {
-		if (ope->cuda_copy_method == EFA_PROTO_CUDA_COPY_BLOCKING) {
+	if (ope->total_len == receiver->bytes_copied) {
+		if (receiver->cuda_copy_method ==
+		    EFA_PROTO_CUDA_COPY_BLOCKING) {
 			assert(ep->blocking_copy_rxe_num > 0);
-			ope->cuda_copy_method = EFA_PROTO_CUDA_COPY_UNSPEC;
+			receiver->cuda_copy_method =
+				EFA_PROTO_CUDA_COPY_UNSPEC;
 			ep->blocking_copy_rxe_num -= 1;
 		}
 
@@ -73,7 +78,8 @@ void efa_proto_pke_handle_data_copied(struct efa_proto_pke *pkt_entry)
 static bool efa_proto_pke_finish_cts_post_error(struct efa_proto_pke *pkt_entry) {
 	struct efa_proto_ope *ope = pkt_entry->ope;
 
-	if (!ope || ope->type != EFA_PROTO_RXE || !ope->cts_post_err)
+	if (!ope || ope->type != EFA_PROTO_RXE ||
+	    !efa_proto_rxe_cts_post_err(ope))
 		return false;
 
 	efa_proto_pke_release_tx(pkt_entry);
@@ -251,7 +257,8 @@ void efa_proto_pke_handle_tx_error(struct efa_proto_pke *pkt_entry, int prov_err
 			 * The handler reports whether peer-abort cleanup owns
 			 * the TXE lifetime after this call.
 			 */
-			bool release_atomic_txe = (txe->atomic_rta != NULL);
+			bool release_atomic_txe =
+				(txe->proto == &efa_proto_atomic);
 			bool peer_abort_owns_txe = efa_proto_txe_handle_error(txe, err, prov_errno);
 
 			efa_proto_pke_release_tx(pkt_entry);

@@ -467,6 +467,26 @@ static struct efa_proto_iface *efa_unit_test_rxe_proto_of_op(uint32_t op)
 	}
 }
 
+/**
+ * @brief Construct a txe of any protocol in a pool entry cleared past its base
+ *
+ * The RMA and local read paths set some of a txe's fields outside its
+ * protocol's fill_txe(), so a test that builds a txe without those paths
+ * starts from a cleared entry.
+ */
+void efa_unit_test_txe_construct(struct efa_proto_ope *txe,
+				 struct efa_proto_ep *ep,
+				 struct efa_proto_peer *peer,
+				 const struct fi_msg *msg, uint32_t op,
+				 struct efa_proto_iface *proto,
+				 uint64_t fi_flags, uint32_t internal_flags)
+{
+	memset((char *) txe + sizeof(struct efa_proto_ope), 0,
+	       sizeof(union efa_proto_txe_slot) - sizeof(struct efa_proto_ope));
+	efa_proto_txe_construct(txe, ep, peer, msg, op, proto, fi_flags,
+				internal_flags);
+}
+
 struct efa_proto_ope *efa_unit_test_alloc_txe(struct efa_resource *resource, uint32_t op)
 {
 	return efa_unit_test_alloc_txe_of_proto(
@@ -474,7 +494,7 @@ struct efa_proto_ope *efa_unit_test_alloc_txe(struct efa_resource *resource, uin
 }
 
 /**
- * @brief Allocate a txe of a protocol
+ * @brief Allocate a txe of a protocol, in a pool entry cleared past its base
  */
 struct efa_proto_ope *
 efa_unit_test_alloc_txe_of_proto(struct efa_resource *resource, uint32_t op,
@@ -503,7 +523,8 @@ efa_unit_test_alloc_txe_of_proto(struct efa_resource *resource, uint32_t op,
 	if (!txe)
 		return NULL;
 
-	efa_proto_txe_construct(txe, efa_proto_ep, peer, &msg, op, proto, 0, 0);
+	efa_unit_test_txe_construct(txe, efa_proto_ep, peer, &msg, op, proto, 0,
+				    0);
 	return txe;
 }
 
@@ -513,6 +534,7 @@ struct efa_proto_ope *efa_unit_test_alloc_rxe(struct efa_resource *resource, uin
 	struct efa_ep_addr raw_addr = {0};
 	size_t raw_addr_len = sizeof(raw_addr);
 	struct efa_proto_ep *efa_proto_ep;
+	struct efa_proto_ope *rxe;
 
 	efa_proto_ep = container_of(resource->ep, struct efa_proto_ep, base_ep.util_ep.ep_fid);
 
@@ -526,8 +548,12 @@ struct efa_proto_ope *efa_unit_test_alloc_rxe(struct efa_resource *resource, uin
 	struct efa_proto_peer *peer = efa_proto_ep_get_peer_explicit(efa_proto_ep, 0);
 
 	/* TODO - peer struct might need more info */
-	return efa_proto_ep_alloc_rxe(efa_proto_ep, peer, op,
-				    efa_unit_test_rxe_proto_of_op(op));
+	rxe = efa_proto_ep_alloc_rxe(efa_proto_ep, peer, op,
+				     efa_unit_test_rxe_proto_of_op(op));
+	/* efa_proto_pke_alloc_rta_rxe() clears the response buffer */
+	if (rxe && rxe->proto == &efa_proto_atomic)
+		efa_proto_atomic_rxe(rxe)->atomrsp_data = NULL;
+	return rxe;
 }
 
 
@@ -594,7 +620,7 @@ void efa_unit_test_set_pke_handler(struct efa_proto_pke *pkt_entry) {
 			pkt_entry->handle_pke = &efa_proto_longcts_write_handle_send_completion;
 			break;
 		case EFA_PROTO_CTSDATA_PKT:
-			pkt_entry->handle_pke = &efa_proto_ctsdata_handle_send_completion;
+			pkt_entry->handle_pke = &efa_proto_longcts_handle_ctsdata_send_completion;
 			break;
 		case EFA_PROTO_RMA_CONTEXT_PKT:
 			pkt_entry->handle_pke = &efa_proto_pke_handle_rma_completion;

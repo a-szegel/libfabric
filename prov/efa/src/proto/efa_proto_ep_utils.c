@@ -242,6 +242,7 @@ struct efa_proto_ope *efa_proto_ep_alloc_rxe(struct efa_proto_ep *ep,
 					     uint32_t op,
 					     struct efa_proto_iface *proto)
 {
+	struct efa_proto_rxe_msg *msg_rxe;
 	struct efa_proto_ope *rxe;
 
 	rxe = ofi_buf_alloc(ep->base_ep.rxe_pool);
@@ -251,10 +252,11 @@ struct efa_proto_ope *efa_proto_ep_alloc_rxe(struct efa_proto_ep *ep,
 	}
 
 	rxe->ep = ep;
+	rxe->type = EFA_PROTO_RXE;
+	rxe->op = op;
 	efa_proto_domain_ope_list_lock(efa_proto_ep_proto_domain(ep));
 	dlist_insert_tail(&rxe->ep_entry, &ep->base_ep.ope_list);
 	efa_proto_domain_ope_list_unlock(efa_proto_ep_proto_domain(ep));
-	rxe->type = EFA_PROTO_RXE;
 	rxe->internal_flags = 0;
 	rxe->req_pkt_type = 0;
 	rxe->proto = proto;
@@ -280,22 +282,21 @@ struct efa_proto_ope *efa_proto_ep_alloc_rxe(struct efa_proto_ep *ep,
 		rxe->peer = NULL;
 	}
 
-	rxe->bytes_received = 0;
-	rxe->bytes_received_via_mulreq = 0;
-	rxe->bytes_copied = 0;
-	rxe->bytes_queued_blocking_copy = 0;
-	rxe->bytes_acked = 0;
-	rxe->bytes_sent = 0;
-	rxe->bytes_runt = 0;
-	rxe->cuda_copy_method = EFA_PROTO_CUDA_COPY_UNSPEC;
-	rxe->cts_post_err = 0;
+	/*
+	 * Clear the space right after the rxe header, where a message or write
+	 * rxe keeps its receiver and a read responder its sender.
+	 */
+	memset((char *) rxe + sizeof(struct efa_proto_rxe), 0,
+	       sizeof(struct efa_proto_ope_receiver));
+	efa_proto_rxe(rxe)->cts_post_err = 0;
 	rxe->efa_outstanding_tx_ops = 0;
-	rxe->window = 0;
-	rxe->op = op;
-	rxe->peer_rxe = NULL;
-	rxe->unexp_pkt = NULL;
-	rxe->rxe_map = NULL;
-	rxe->atomrsp_data = NULL;
+	if (efa_proto_rxe_is_msg(rxe)) {
+		msg_rxe = efa_proto_rxe_msg(rxe);
+		msg_rxe->unexp_pkt = NULL;
+		msg_rxe->peer_rxe = NULL;
+		msg_rxe->rxe_map = NULL;
+		msg_rxe->bytes_runt = 0;
+	}
 	if (proto->init_rxe)
 		proto->init_rxe(rxe);
 
@@ -380,8 +381,8 @@ void efa_proto_ep_record_tx_op_submitted(struct efa_proto_ep *ep, struct efa_pro
 	switch (efa_proto_pkt_type_of(pkt_entry)) {
 	case EFA_PROTO_RECEIPT_PKT:
 	case EFA_PROTO_EOR_PKT:
-		assert(ope->type == EFA_PROTO_RXE);
-		dlist_insert_tail(&ope->ack_list_entry, &ope->ep->ope_posted_ack_list);
+		dlist_insert_tail(&efa_proto_rxe(ope)->ack_list_entry,
+				  &ope->ep->ope_posted_ack_list);
 	default:
 		break;
 	}
@@ -506,8 +507,7 @@ void efa_proto_ep_record_tx_op_completed(struct efa_proto_ep *ep, struct efa_pro
 		switch(efa_proto_pkt_type_of(pkt_entry)) {
 		case EFA_PROTO_RECEIPT_PKT:
 		case EFA_PROTO_EOR_PKT:
-			assert(ope->type == EFA_PROTO_RXE);
-			dlist_remove(&ope->ack_list_entry);
+			dlist_remove(&efa_proto_rxe(ope)->ack_list_entry);
 		default:
 			break;
 		}
@@ -697,7 +697,7 @@ static ssize_t efa_proto_ep_handshake_common(struct efa_proto_ep *ep, struct efa
 	if (trigger_mode) {
 		txe->msg_id = -1;
 		/* the trigger writes nothing, so it names no remote iovs */
-		txe->rma_iov_count = 0;
+		efa_proto_handshake_txe(txe)->rma.rma_iov_count = 0;
 		err = efa_proto_eager_write_init_rtw(pkt_entry, txe);
 		efa_proto_tracepoint(trigger_handshake_begin, 0, 0, txe->msg_id,
 				   (size_t) txe->cq_entry.op_context, txe->total_len);

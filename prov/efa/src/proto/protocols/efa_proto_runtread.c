@@ -12,6 +12,25 @@
 #include "efa_proto_pkt_type.h"
 #include "efa_proto_tracepoint.h"
 
+#define EFA_PROTO_RUNTREAD_TXE struct efa_proto_txe_runtread_msg
+#define EFA_PROTO_RUNTREAD_RXE struct efa_proto_rxe_msg
+
+static inline EFA_PROTO_RUNTREAD_TXE *
+efa_proto_runtread_txe(struct efa_proto_ope *txe)
+{
+	assert(txe->type == EFA_PROTO_TXE);
+	assert(txe->proto == &efa_proto_runtread);
+	return (EFA_PROTO_RUNTREAD_TXE *) txe;
+}
+
+static inline EFA_PROTO_RUNTREAD_RXE *
+efa_proto_runtread_rxe(struct efa_proto_ope *rxe)
+{
+	assert(rxe->type == EFA_PROTO_RXE);
+	assert(rxe->proto == &efa_proto_runtread);
+	return (EFA_PROTO_RUNTREAD_RXE *) rxe;
+}
+
 /*
  * List of packet types used by this protocol
  *
@@ -35,6 +54,7 @@ static ssize_t
 efa_proto_runtread_handle_matched_rtm(struct efa_proto_pke *pkt_entry)
 {
 	struct efa_proto_ope *rxe = pkt_entry->ope;
+	EFA_PROTO_RUNTREAD_RXE *msg_rxe = efa_proto_runtread_rxe(rxe);
 	struct efa_proto_runtread_rtm_base_hdr *rtm_hdr =
 		efa_proto_pke_get_runtread_rtm_base_hdr(pkt_entry);
 	struct fi_rma_iov *read_iov = (struct fi_rma_iov *)
@@ -42,30 +62,34 @@ efa_proto_runtread_handle_matched_rtm(struct efa_proto_pke *pkt_entry)
 	ssize_t ret;
 
 	efa_proto_pke_prepare_matched_rtm(pkt_entry);
-	rxe->bytes_runt = rtm_hdr->runt_length;
-	if (rxe->total_len > rxe->bytes_runt &&
-	    rxe->bytes_read_total_len == 0) {
+	msg_rxe->bytes_runt = rtm_hdr->runt_length;
+	if (rxe->total_len > msg_rxe->bytes_runt &&
+	    msg_rxe->read.bytes_read_total_len == 0) {
 		rxe->remote_ope_id = rtm_hdr->send_id;
-		rxe->rma_iov_count = rtm_hdr->read_iov_count;
-		memcpy(rxe->rma_iov, read_iov,
-		       rxe->rma_iov_count * sizeof (struct fi_rma_iov));
+		msg_rxe->rma.rma_iov_count = rtm_hdr->read_iov_count;
+		memcpy(msg_rxe->rma.rma_iov, read_iov,
+		       msg_rxe->rma.rma_iov_count *
+			       sizeof (struct fi_rma_iov));
 		efa_proto_tracepoint(runtread_read_posted, rxe->msg_id,
 				   (size_t) rxe->cq_entry.op_context,
 				   rxe->total_len);
 
 		ret = efa_proto_pke_post_remote_read_or_nack(
-			pkt_entry->ep, pkt_entry, rxe, rxe->bytes_runt);
+			pkt_entry->ep, pkt_entry, rxe, &msg_rxe->rma,
+			&msg_rxe->read, msg_rxe->bytes_runt);
 		if (ret) {
 			EFA_WARN(FI_LOG_CQ,
 				 "runt read: posting RDMA read failed, msg_id %u, total_len %" PRIu64 ", bytes_runt %" PRIu64 ": %s\n",
-				 rxe->msg_id, rxe->total_len, rxe->bytes_runt,
+				 rxe->msg_id, rxe->total_len,
+				 msg_rxe->bytes_runt,
 				 fi_strerror((int) -ret));
 			efa_proto_pke_release_rx_list(pkt_entry);
 			return ret;
 		}
 	}
 
-	return efa_proto_pke_proc_matched_mulreq_rtm(pkt_entry);
+	return efa_proto_pke_proc_matched_mulreq_rtm(pkt_entry,
+						     &msg_rxe->receiver);
 }
 
 /**
@@ -155,6 +179,8 @@ static void efa_proto_runtread_fill_txe(struct efa_proto_ope *txe,
 {
 	efa_proto_txe_construct_common(txe, ep, peer, msg, op, fi_flags,
 				     internal_flags);
+	memset(&efa_proto_runtread_txe(txe)->runt, 0,
+	       sizeof(struct efa_proto_ope_runt_sender));
 }
 
 /**
@@ -166,7 +192,7 @@ static void efa_proto_runtread_fill_txe(struct efa_proto_ope *txe,
  */
 static void efa_proto_runtread_init_rxe(struct efa_proto_ope *rxe)
 {
-	rxe->bytes_read_total_len = 0;
+	efa_proto_runtread_rxe(rxe)->read.bytes_read_total_len = 0;
 }
 
 /**
@@ -177,10 +203,27 @@ static void efa_proto_runtread_init_rxe(struct efa_proto_ope *rxe)
  */
 static void efa_proto_runtread_release_txe(struct efa_proto_ope *txe)
 {
+	struct efa_proto_ope_runt_sender *runt =
+		&efa_proto_runtread_txe(txe)->runt;
+
 	assert(txe->peer);
 	assert(txe->peer->num_runt_bytes_in_flight >=
-	       txe->bytes_runt_in_flight);
-	txe->peer->num_runt_bytes_in_flight -= txe->bytes_runt_in_flight;
+	       runt->bytes_runt_in_flight);
+	txe->peer->num_runt_bytes_in_flight -= runt->bytes_runt_in_flight;
+}
+
+/**
+ * @brief Continue a drained runt read txe on the long CTS protocol from the
+ * bytes it sent
+ */
+static void
+efa_proto_runtread_continue_after_read_nack(struct efa_proto_ope *txe)
+{
+	struct efa_proto_ope_runt_sender *runt =
+		&efa_proto_runtread_txe(txe)->runt;
+
+	efa_proto_txe_continue_after_read_nack(txe, runt->bytes_sent,
+					       runt->bytes_acked);
 }
 
 EFA_PROTO_IFACE_DEF(runtread,
@@ -229,11 +272,14 @@ EFA_PROTO_IFACE_DEF(runtread,
 void efa_proto_runtread_handle_tx_pkes_posted(struct efa_proto_ep *ep,
 						  struct efa_proto_ope *txe)
 {
-	assert(txe->bytes_runt);
+	struct efa_proto_ope_runt_sender *runt =
+		&efa_proto_runtread_txe(txe)->runt;
 
-	txe->bytes_sent = txe->bytes_runt;
-	txe->peer->num_runt_bytes_in_flight += txe->bytes_runt;
-	txe->bytes_runt_in_flight += txe->bytes_runt;
+	assert(runt->bytes_runt);
+
+	runt->bytes_sent = runt->bytes_runt;
+	txe->peer->num_runt_bytes_in_flight += runt->bytes_runt;
+	runt->bytes_runt_in_flight += runt->bytes_runt;
 
 	/*
 	 * The receiver only posts a read when the runt did not cover the whole
@@ -241,7 +287,7 @@ void efa_proto_runtread_handle_tx_pkes_posted(struct efa_proto_ep *ep,
 	 * records the bump so exactly one release site decrements it; it also
 	 * makes this idempotent should the hook ever run twice.
 	 */
-	if (txe->total_len > txe->bytes_runt &&
+	if (txe->total_len > runt->bytes_runt &&
 	    !(txe->internal_flags & EFA_PROTO_TXE_READ_MSG_COUNTED)) {
 		ofi_atomic_inc64(
 			&efa_proto_ep_proto_domain(ep)->num_read_msg_in_flight);
@@ -274,30 +320,32 @@ void efa_proto_runtread_handle_tx_pkes_posted(struct efa_proto_ep *ep,
 ssize_t efa_proto_runtread_handle_rtm_send_completion(
 	struct efa_proto_pke *pkt_entry)
 {
+	struct efa_proto_ope_runt_sender *runt;
 	struct efa_proto_ope *txe;
 	struct efa_proto_peer *peer;
 	size_t pkt_data_size;
 
 	txe = pkt_entry->ope;
 	assert(txe);
+	runt = &efa_proto_runtread_txe(txe)->runt;
 
 	pkt_data_size = pkt_entry->payload_size;
-	txe->bytes_acked += pkt_data_size;
+	runt->bytes_acked += pkt_data_size;
 
 	peer = txe->peer;
 	assert(peer);
 	assert(peer->num_runt_bytes_in_flight >= pkt_data_size);
-	assert(txe->bytes_runt_in_flight >= pkt_data_size);
+	assert(runt->bytes_runt_in_flight >= pkt_data_size);
 	peer->num_runt_bytes_in_flight -= pkt_data_size;
-	txe->bytes_runt_in_flight -= pkt_data_size;
+	runt->bytes_runt_in_flight -= pkt_data_size;
 
 	if (txe->internal_flags & EFA_PROTO_OPE_PEER_ABORT_PENDING)
 		efa_proto_txe_progress_peer_abort_if_drained(txe);
-	else if (efa_proto_ope_send_done(txe))
+	else if (efa_proto_ope_send_done(txe, runt->bytes_acked))
 		efa_proto_ope_handle_send_completed(txe);
 	else if ((txe->internal_flags & EFA_PROTO_OPE_READ_NACK) &&
 		 efa_proto_ope_drained(txe))
-		efa_proto_txe_continue_after_read_nack(txe);
+		efa_proto_runtread_continue_after_read_nack(txe);
 
 	efa_proto_pke_release_tx(pkt_entry);
 	return 0;
@@ -312,15 +360,16 @@ ssize_t efa_proto_runtread_handle_rtm_send_completion(
 static void efa_proto_runtread_set_runt_size(struct efa_proto_ep *ep,
 						 struct efa_proto_ope *txe)
 {
-	assert(txe->type == EFA_PROTO_TXE);
+	struct efa_proto_ope_runt_sender *runt =
+		&efa_proto_runtread_txe(txe)->runt;
 
-	if (txe->bytes_runt > 0)
+	if (runt->bytes_runt > 0)
 		return;
 
 	assert(txe->peer);
-	txe->bytes_runt = efa_proto_peer_get_runt_size(txe->peer, ep, txe);
+	runt->bytes_runt = efa_proto_peer_get_runt_size(txe->peer, ep, txe);
 
-	assert(txe->bytes_runt);
+	assert(runt->bytes_runt);
 }
 
 /**
@@ -339,6 +388,8 @@ static ssize_t efa_proto_runtread_plan_tx_pkes(struct efa_proto_ep *ep,
 						   size_t *pkt_entry_cnt,
 						   size_t *pkt_entry_data_size_vec)
 {
+	struct efa_proto_ope_runt_sender *runt =
+		&efa_proto_runtread_txe(txe)->runt;
 	size_t hdr_size, max_data_size;
 
 	assert(efa_proto_pkt_type_is_runtread(req_pkt_type));
@@ -359,7 +410,7 @@ static ssize_t efa_proto_runtread_plan_tx_pkes(struct efa_proto_ep *ep,
 		   txe->iov_count * sizeof(struct fi_rma_iov);
 	max_data_size = efa_proto_max_req_data_capacity(ep, hdr_size);
 
-	return efa_proto_split_req_data(ep, txe, txe->bytes_runt,
+	return efa_proto_split_req_data(ep, txe, runt->bytes_runt,
 					    max_data_size, pkt_entry_cnt,
 					    pkt_entry_data_size_vec);
 }
@@ -384,6 +435,8 @@ int efa_proto_runtread_construct_tx_pkes(struct efa_proto_ep *ep,
 					     struct efa_proto_ope *txe,
 					     uint64_t *pke_send_flags)
 {
+	struct efa_proto_ope_runt_sender *runt =
+		&efa_proto_runtread_txe(txe)->runt;
 	int ret, req_pkt_type;
 	size_t i, pkt_entry_cnt = 0, pkt_entry_cnt_allocated = 0;
 	size_t segment_offset, hdr_size, read_iov_size;
@@ -456,7 +509,7 @@ int efa_proto_runtread_construct_tx_pkes(struct efa_proto_ep *ep,
 		rtm_hdr->msg_length = txe->total_len;
 		rtm_hdr->send_id = txe->local_ope_id;
 		rtm_hdr->seg_offset = segment_offset;
-		rtm_hdr->runt_length = txe->bytes_runt;
+		rtm_hdr->runt_length = runt->bytes_runt;
 		rtm_hdr->read_iov_count = txe->iov_count;
 
 		/*
@@ -480,13 +533,13 @@ int efa_proto_runtread_construct_tx_pkes(struct efa_proto_ep *ep,
 	}
 
 	/* The REQ packets carry exactly the runt portion of the message */
-	assert(segment_offset == txe->bytes_runt);
+	assert(segment_offset == runt->bytes_runt);
 
 	ep->send_pkt_entry_vec_size = pkt_entry_cnt;
 	EFA_DBG(FI_LOG_EP_DATA,
 		"runtread protocol: posting %zu pkes, runt_size %zu, total_len %zu, msg_id %" PRIu32
 		"\n",
-		pkt_entry_cnt, txe->bytes_runt, txe->total_len, txe->msg_id);
+		pkt_entry_cnt, runt->bytes_runt, txe->total_len, txe->msg_id);
 
 	return FI_SUCCESS;
 
@@ -510,10 +563,12 @@ static ssize_t efa_proto_runtread_handle_eor(
 	struct efa_proto_pke *pkt_entry)
 {
 	struct efa_proto_ope *txe = pkt_entry->ope;
+	struct efa_proto_ope_runt_sender *runt =
+		&efa_proto_runtread_txe(txe)->runt;
 
 	efa_proto_txe_release_read_msg_slot(txe);
-	txe->bytes_acked += txe->total_len - txe->bytes_runt;
-	if (txe->bytes_acked == txe->total_len) {
+	runt->bytes_acked += txe->total_len - runt->bytes_runt;
+	if (runt->bytes_acked == txe->total_len) {
 		efa_proto_txe_report_completion(txe);
 		txe->internal_flags |= EFA_PROTO_TXE_REMOTE_ACK_RECEIVED;
 		if (efa_proto_txe_with_remote_ack_ready_for_release(txe))
@@ -530,8 +585,12 @@ static ssize_t efa_proto_runtread_handle_eor(
 ssize_t efa_proto_runtread_handle_txe_pke(
 	struct efa_proto_pke *pkt_entry)
 {
+	struct efa_proto_ope_runt_sender *runt =
+		&efa_proto_runtread_txe(pkt_entry->ope)->runt;
+
 	if (efa_proto_pke_get_base_hdr(pkt_entry)->type == EFA_PROTO_EOR_PKT)
 		return efa_proto_runtread_handle_eor(pkt_entry);
 
-	return efa_proto_longread_handle_read_nack(pkt_entry);
+	return efa_proto_longread_handle_read_nack(pkt_entry, runt->bytes_sent,
+						   runt->bytes_acked);
 }
