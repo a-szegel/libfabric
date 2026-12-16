@@ -510,16 +510,45 @@ static int sm2_ep_bind(struct fid *ep_fid, struct fid *bfid, uint64_t flags)
 static int sm2_discard(struct fi_peer_rx_entry *rx_entry)
 {
 	struct sm2_xfer_ctx *xfer_ctx = rx_entry->peer_context;
+	struct sm2_xfer_entry *xfer_entry = &xfer_ctx->xfer_entry;
+	struct sm2_ep *ep = xfer_ctx->ep;
+	struct sm2_xfer_entry *return_entry;
+	int ret = FI_SUCCESS;
 
 	/* The srx owner calls us with its own lock held, so never take it
 	 * here. When sm2 owns the srx that lock is ep->util_ep.lock and we can
 	 * check it. When sm2 is a peer it is the owner's lock, which sm2 has no
 	 * name for, so there is nothing to check. */
-	assert(xfer_ctx->ep->util_ep.ep_fid.msg == &sm2_no_recv_msg_ops ||
-	       ofi_genlock_held(&xfer_ctx->ep->util_ep.lock));
+	assert(ep->util_ep.ep_fid.msg == &sm2_no_recv_msg_ops ||
+	       ofi_genlock_held(&ep->util_ep.lock));
+
+	/* The cma and ipc protocols do not complete the send until the
+	 * receiver returns an entry carrying SM2_GENERATE_COMPLETION. Freeing
+	 * the context and reporting success would leave that sender waiting
+	 * forever, so return an entry for the message we are dropping. The
+	 * unexpected entry itself lives in our own bufpool and the sender
+	 * cannot read it, so send a copy from our freestack, as
+	 * sm2_start_common() does on the same path. */
+	if (!sm2_proto_imm_send_comp(xfer_entry->hdr.proto)) {
+		ret = sm2_pop_xfer_entry(ep, &return_entry);
+		if (ret) {
+			FI_WARN(&sm2_prov, FI_LOG_EP_CTRL,
+				"No xfer_entry to return on discard. The "
+				"sender will not be able to generate a send "
+				"completion!\n");
+		} else {
+			memcpy(return_entry, xfer_entry,
+			       sizeof(*return_entry));
+			return_entry->hdr.proto_flags |=
+				SM2_RETURN | SM2_GENERATE_COMPLETION;
+			return_entry->hdr.sender_gid = ep->gid;
+			sm2_fifo_write(ep, xfer_entry->hdr.sender_gid,
+				       return_entry);
+		}
+	}
 
 	ofi_buf_free(xfer_ctx);
-	return FI_SUCCESS;
+	return ret;
 }
 
 struct fi_ops_srx_peer sm2_srx_peer_ops = {
