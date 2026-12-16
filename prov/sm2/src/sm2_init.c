@@ -38,6 +38,11 @@
 #include <ofi_hmem.h>
 #include <ofi_prov.h>
 
+size_t sm2_xfer_entry_size = SM2_XFER_ENTRY_SIZE_DEFAULT;
+size_t sm2_num_xfer_entries = SM2_NUM_XFER_ENTRIES_DEFAULT;
+size_t sm2_inject_size =
+	SM2_XFER_ENTRY_SIZE_DEFAULT - sizeof(struct sm2_xfer_hdr);
+
 size_t sm2_calculate_size_offsets(ptrdiff_t *rq_offset, ptrdiff_t *fs_offset,
 				  ptrdiff_t *fbox_offset)
 {
@@ -51,8 +56,7 @@ size_t sm2_calculate_size_offsets(ptrdiff_t *rq_offset, ptrdiff_t *fs_offset,
 
 	if (fs_offset)
 		*fs_offset = total_size;
-	total_size += freestack_size(sizeof(struct sm2_xfer_entry),
-				     SM2_NUM_XFER_ENTRY_PER_PEER);
+	total_size += freestack_size(sm2_xfer_entry_size, sm2_num_xfer_entries);
 
 	/* PROTOTYPE (FI_SM2_FBOX): the fast box area is reserved for every
 	 * region whether or not the gate is on, because ep_region_size is
@@ -112,8 +116,8 @@ int sm2_create(const struct fi_provider *prov, const struct sm2_attr *attr,
 	       SM2_FBOX_NUM * SM2_FBOX_STRIDE);
 
 	sm2_fifo_init(sm2_recv_queue(smr));
-	smr_freestack_init(sm2_freestack(smr), SM2_NUM_XFER_ENTRY_PER_PEER,
-			   sizeof(struct sm2_xfer_entry));
+	smr_freestack_init(sm2_freestack(smr), sm2_num_xfer_entries,
+			   sm2_xfer_entry_size);
 
 	/*
 	 * Need to set PID in header here...
@@ -254,6 +258,57 @@ static void sm2_fini(void)
 	/* no-op */
 }
 
+/*
+ * Read one size_t parameter and hold it between min and max, warning when the
+ * configured value does not survive.
+ */
+static size_t sm2_param_get_size(const char *name, const char *env_name,
+				 size_t min, size_t max)
+{
+	size_t value;
+	int ret;
+
+	ret = fi_param_get_size_t(&sm2_prov, name, &value);
+	if (ret)
+		return 0;
+
+	if (value < min || value > max) {
+		FI_WARN(&sm2_prov, FI_LOG_CORE,
+			"%s of %zu is outside the supported range [%zu, %zu], "
+			"ignoring it\n",
+			env_name, value, min, max);
+		return 0;
+	}
+
+	return value;
+}
+
+static void sm2_init_env(void)
+{
+	size_t value;
+
+	value = sm2_param_get_size("xfer_entry_size", "FI_SM2_XFER_ENTRY_SIZE",
+				   SM2_XFER_ENTRY_SIZE_MIN,
+				   SM2_XFER_ENTRY_SIZE_MAX);
+	if (value)
+		sm2_xfer_entry_size = value;
+
+	value = sm2_param_get_size("num_xfer_entries",
+				   "FI_SM2_NUM_XFER_ENTRIES",
+				   SM2_NUM_XFER_ENTRIES_MIN,
+				   SM2_NUM_XFER_ENTRIES_MAX);
+	if (value)
+		sm2_num_xfer_entries = value;
+
+	sm2_inject_size = sm2_xfer_entry_size - sizeof(struct sm2_xfer_hdr);
+
+	FI_INFO(&sm2_prov, FI_LOG_CORE,
+		"xfer entry size %zu, inject size %zu, %zu entries per peer, "
+		"region size %zu\n",
+		sm2_xfer_entry_size, sm2_inject_size, sm2_num_xfer_entries,
+		sm2_calculate_size_offsets(NULL, NULL));
+}
+
 struct fi_provider sm2_prov = {
 	.name = "sm2",
 	.version = OFI_VERSION_DEF_PROV,
@@ -277,6 +332,25 @@ struct sm2_copy_stats sm2_copy_stats;
 
 SM2_INI
 {
+	fi_param_define(&sm2_prov, "xfer_entry_size", FI_PARAM_SIZE_T,
+			"Size in bytes of one transfer entry. A message of up "
+			"to this size minus the %zu byte header is copied into "
+			"shared memory; a larger one is read out of the "
+			"sender with a process_vm_readv() syscall per message. "
+			"Every process sharing a host must use the same value. "
+			"Range: [%d, %d]. Default: %d",
+			sizeof(struct sm2_xfer_hdr), SM2_XFER_ENTRY_SIZE_MIN,
+			SM2_XFER_ENTRY_SIZE_MAX, SM2_XFER_ENTRY_SIZE_DEFAULT);
+	fi_param_define(&sm2_prov, "num_xfer_entries", FI_PARAM_SIZE_T,
+			"Number of transfer entries each peer owns. Entry size "
+			"times this count is what each peer costs in "
+			"/dev/shm. Every process sharing a host must use the "
+			"same value. Range: [%d, %d]. Default: %d",
+			SM2_NUM_XFER_ENTRIES_MIN, SM2_NUM_XFER_ENTRIES_MAX,
+			SM2_NUM_XFER_ENTRIES_DEFAULT);
+
+	sm2_init_env();
+
 	int val = 0;
 	size_t size_val = 0;
 
