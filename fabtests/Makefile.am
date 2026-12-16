@@ -145,6 +145,8 @@ nobase_dist_config_DATA = \
 	test_configs/shm/cuda.exclude \
 	test_configs/shm/quick.test \
 	test_configs/shm/verify.test \
+	test_configs/sm2/all.test \
+	test_configs/sm2/sm2.exclude \
 	test_configs/sm2/quick.test \
 	test_configs/sm2/verify.test \
 	test_configs/efa/efa-neuron.exclude \
