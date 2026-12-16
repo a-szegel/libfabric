@@ -188,7 +188,7 @@ static void sm2_format_inject(struct sm2_xfer_entry *xfer_entry,
 {
 	xfer_entry->hdr.proto = sm2_proto_inject;
 	xfer_entry->hdr.size = ofi_copy_from_mr_iov(
-		xfer_entry->user_data, SM2_INJECT_SIZE, mr, iov, count, 0);
+		xfer_entry->user_data, sm2_inject_size, mr, iov, count, 0);
 }
 
 static ssize_t sm2_do_inject(struct sm2_ep *ep, struct sm2_region *peer_smr,
@@ -200,7 +200,7 @@ static ssize_t sm2_do_inject(struct sm2_ep *ep, struct sm2_region *peer_smr,
 	struct sm2_xfer_entry *xfer_entry;
 	ssize_t ret;
 
-	assert(total_len <= SM2_INJECT_SIZE);
+	assert(total_len <= sm2_inject_size);
 
 	ret = sm2_pop_xfer_entry(ep, &xfer_entry);
 	if (ret)
@@ -552,7 +552,7 @@ static int sm2_ep_ctrl(struct fid *fid, int command, void *arg)
 					      util_domain.domain_fid);
 			ret = util_ep_srx_context(&domain->util_domain,
 						  ep->rx_size, SM2_IOV_LIMIT,
-						  SM2_INJECT_SIZE, &sm2_update,
+						  sm2_inject_size, &sm2_update,
 						  &ep->util_ep.lock, &ep->srx);
 			if (ret)
 				return ret;
@@ -641,9 +641,12 @@ int sm2_endpoint(struct fid_domain *domain, struct fi_info *info,
 	ep->util_ep.ep_fid.msg = &sm2_msg_ops;
 	ep->util_ep.ep_fid.tagged = &sm2_tag_ops;
 
+	/* The xfer_entry at the end of a ctx carries sm2_inject_size bytes of
+	 * user data, which sizeof() cannot see. */
 	ret = ofi_bufpool_create(&ep->xfer_ctx_pool,
-				 sizeof(struct sm2_xfer_ctx), 16, 0,
-				 info->rx_attr->size, OFI_BUFPOOL_NO_TRACK);
+				 sizeof(struct sm2_xfer_ctx) + sm2_inject_size,
+				 16, 0, info->rx_attr->size,
+				 OFI_BUFPOOL_NO_TRACK);
 	if (ret || ofi_bufpool_grow(ep->xfer_ctx_pool)) {
 		FI_WARN(&sm2_prov, FI_LOG_EP_CTRL,
 			"Unable to create xfer_entry ctx pool\n");
