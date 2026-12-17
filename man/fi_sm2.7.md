@@ -164,12 +164,40 @@ of those four figures.  An earlier measurement on a different x86_64 machine
 1 and 8 bytes and 0.080 us at 1 KiB.  The two x86_64 chips agree on the sign
 at small sizes and disagree on the size of the loss.
 
-The useful statement for a user is about the shape rather than the
-architecture.  A ping-pong has one message in flight at a time, which is the
-shape the box has least to offer: nothing queues, so there is no round trip to
-remove, and the ring's footprint is pure cost.  An all-to-all that interleaves
-peers is the shape it was built for, and it wins there on both architectures
-measured.
+For whether to turn the box on at all, the useful statement is about the shape
+rather than the architecture.  A ping-pong has one message in flight at a
+time, which is the shape the box has least to offer: nothing queues, so there
+is no round trip to remove, and the ring's footprint is pure cost.  An
+all-to-all that interleaves peers is the shape it was built for, and it wins
+there on both architectures measured.
+
+**The ring size is the exception: that one is per chip.**  The ring is sized
+in entries, and a send consumes the header plus the payload rounded up to the
+ring's alignment, so one span is a different number of messages at different
+sizes: a 16 KiB ring holds 3 messages of 4 KiB, 15 of 1 KiB and 128 of one
+byte.  Two effects set the size and only one of them is on every machine.  A
+ring that holds a single entry can be refilled only after it has gone
+completely empty, so it stalls under any traffic with more than one message in
+flight, which *drain_busy* and *drains* on the endpoint close line count; that
+floor applies everywhere.  On x86_64 there is also a ceiling, the cost rising
+with the bytes the live entries touch, measured as extra L2 refills on both
+the sending and the receiving side, so a larger ring is not free.  On aarch64
+(Neoverse V1) no such ceiling was found out to a 256 KiB ring, eight times
+that core's L1 data cache.  So on x86_64 the ring wants to be the smallest
+that clears the stall floor -- about three entries at the message size in
+flight, 16 KiB for 4 KiB messages -- while on aarch64 a larger ring is better
+or indistinguishable and 64 KiB is the smallest span at which it stops
+improving.
+
+Two limits on that, both load-bearing.  The ring is derived from
+*FI_SM2_XFER_ENTRY_SIZE* and is not separately settable, so this is a fact
+about what a default should be rather than a knob to turn.  And every ring
+figure quoted here, including the per-chip recommendation, comes from two
+processes on one pair of cores, measured by another author; a process holding
+boxes to many peers at once touches that much ring in the same cache, and
+nobody has measured it.  Neither figure should be assumed to generalise to
+other silicon, and neither can be applied without knowing the message size in
+flight.
 
 ## What the slot count costs
 
@@ -355,6 +383,14 @@ The *sm2* provider checks for the following environment variables:
 : Number of transfer entries each peer owns.  Entry size times this count is
   what each peer costs in /dev/shm.  Every process sharing a host must use the
   same value.  Range [8, 1048576].  Default 1024
+
+*FI_SM2_COORDINATION_DIR*
+: Directory holding the coordination file that peers use to find each other.
+  Processes that set different directories cannot see each other, which is how
+  a test run isolates itself from everything else on the host.  Unset means
+  the shared default, so leaving it alone changes nothing.  The compatibility
+  checks are unaffected and name the directory they actually looked in.
+  Default /dev/shm
 
 *FI_SM2_FBOX*
 : Carry inject sends in a per-peer fast box instead of a transfer entry round

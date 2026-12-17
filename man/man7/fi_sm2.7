@@ -331,13 +331,45 @@ and 8 bytes and 0.080 us at 1 KiB.
 The two x86_64 chips agree on the sign at small sizes and disagree on
 the size of the loss.
 .PP
-The useful statement for a user is about the shape rather than the
-architecture.
+For whether to turn the box on at all, the useful statement is about the
+shape rather than the architecture.
 A ping-pong has one message in flight at a time, which is the shape the
 box has least to offer: nothing queues, so there is no round trip to
 remove, and the ring\[cq]s footprint is pure cost.
 An all-to-all that interleaves peers is the shape it was built for, and
 it wins there on both architectures measured.
+.PP
+\f[B]The ring size is the exception: that one is per chip.\f[R] The ring
+is sized in entries, and a send consumes the header plus the payload
+rounded up to the ring\[cq]s alignment, so one span is a different
+number of messages at different sizes: a 16 KiB ring holds 3 messages of
+4 KiB, 15 of 1 KiB and 128 of one byte.
+Two effects set the size and only one of them is on every machine.
+A ring that holds a single entry can be refilled only after it has gone
+completely empty, so it stalls under any traffic with more than one
+message in flight, which \f[I]drain_busy\f[R] and \f[I]drains\f[R] on
+the endpoint close line count; that floor applies everywhere.
+On x86_64 there is also a ceiling, the cost rising with the bytes the
+live entries touch, measured as extra L2 refills on both the sending and
+the receiving side, so a larger ring is not free.
+On aarch64 (Neoverse V1) no such ceiling was found out to a 256 KiB
+ring, eight times that core\[cq]s L1 data cache.
+So on x86_64 the ring wants to be the smallest that clears the stall
+floor \[en] about three entries at the message size in flight, 16 KiB
+for 4 KiB messages \[en] while on aarch64 a larger ring is better or
+indistinguishable and 64 KiB is the smallest span at which it stops
+improving.
+.PP
+Two limits on that, both load-bearing.
+The ring is derived from \f[I]FI_SM2_XFER_ENTRY_SIZE\f[R] and is not
+separately settable, so this is a fact about what a default should be
+rather than a knob to turn.
+And every ring figure quoted here, including the per-chip
+recommendation, comes from two processes on one pair of cores, measured
+by another author; a process holding boxes to many peers at once touches
+that much ring in the same cache, and nobody has measured it.
+Neither figure should be assumed to generalise to other silicon, and
+neither can be applied without knowing the message size in flight.
 .SS What the slot count costs
 .PP
 Raising \f[I]FI_SM2_FBOX_NUM\f[R] is the obvious response to the win
@@ -566,6 +598,16 @@ Entry size times this count is what each peer costs in /dev/shm.
 Every process sharing a host must use the same value.
 Range [8, 1048576].
 Default 1024
+.TP
+\f[I]FI_SM2_COORDINATION_DIR\f[R]
+Directory holding the coordination file that peers use to find each
+other.
+Processes that set different directories cannot see each other, which is
+how a test run isolates itself from everything else on the host.
+Unset means the shared default, so leaving it alone changes nothing.
+The compatibility checks are unaffected and name the directory they
+actually looked in.
+Default /dev/shm
 .TP
 \f[I]FI_SM2_FBOX\f[R]
 Carry inject sends in a per-peer fast box instead of a transfer entry
