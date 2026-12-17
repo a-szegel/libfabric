@@ -798,12 +798,6 @@ dummy_man_pages = \
 	man/man1/fi_ubertest.1 \
 	man/man1/fi_efa_ep_rnr_retry.1
 
-nroff:
-	@for file in $(real_man_pages); do \
-            source=`echo $$file | sed -e 's@/man[0-9]@@'`; \
-            perl $(top_srcdir)/config/md2nroff.pl --source=$(top_srcdir)/$$source.md; \
-        done
-
 SUBDIRS =
 DIST_SUBDIRS =
 EXTRA_DIST =
