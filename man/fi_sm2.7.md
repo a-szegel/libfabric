@@ -217,8 +217,16 @@ copy, which is what makes that cell's win almost entirely a placement artefact.
 How much of the small-payload win a job keeps by pinning its ranks together
 falls with its rank count: two thirds at four ranks, a little over 40% at 16
 (45% and 42% in two independent sessions), and none at all at 48 and 64, where
-the packed box is the net loss reported below.  Of the 4 KiB win it keeps very
-little at any rank count.  The box share is identical across placements
+the packed box is the net loss reported below.  **Of the 4 KiB win, how much
+packing keeps runs the other way**, measured at two rank counts on the four-node
+hpc6a.48xlarge at 2,048 messages per ordered pair, 20 runs per cell: a seventh
+at four ranks, 2.7% against 19.0%, and about two thirds at 16 ranks, 1.99%
+against 2.95%, with a bootstrap 95% interval on that fraction of 0.54 to 0.87.
+Two thirds of a small win is still a small win -- the 4 KiB box at 16 ranks is
+worth 2% packed and 3% spread, where at one byte it is worth 3.7% and 8.8% --
+so the two payloads differ in how much placement explains their win and also in
+how much win there is to explain.  Nothing between or beyond those two rank
+counts has been measured at 4 KiB.  The box share is identical across placements
 in every cell, so none of this is an arming difference.  Where placement stops mattering also depends on the
 payload: at 4 KiB it is 16 peers (1.06 there) and above that it reverses,
 because 24 cores per node is fewer than the ranks.  **At one byte there is no
