@@ -67,6 +67,7 @@ bin_PROGRAMS = \
 	unit/fi_cntr_test \
 	unit/fi_av_test \
 	unit/fi_av_capacity_test \
+	unit/fi_av_user_id_test \
 	unit/fi_dom_test \
 	unit/fi_getinfo_test \
 	unit/fi_setopt_test \
@@ -236,6 +237,7 @@ nobase_dist_config_DATA = \
 	pytest/sm2/sm2_common.py \
 	pytest/sm2/test_rdm.py \
 	pytest/sm2/test_av.py \
+	pytest/sm2/test_av_user_id.py \
 	pytest/sm2/test_cntr.py \
 	pytest/sm2/test_cq.py \
 	pytest/sm2/test_dom.py \
@@ -526,6 +528,11 @@ unit_fi_getinfo_test_SOURCES = \
 	unit/getinfo_test.c \
 	$(unit_srcs)
 unit_fi_getinfo_test_LDADD = libfabtests.la
+
+unit_fi_av_user_id_test_SOURCES = \
+	unit/av_user_id_test.c \
+	$(unit_srcs)
+unit_fi_av_user_id_test_LDADD = libfabtests.la
 
 unit_fi_setopt_test_SOURCES = \
 	unit/setopt_test.c \
