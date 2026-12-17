@@ -136,7 +136,7 @@ That is the case to reach for.
 **The two-peer column understates it, because 512 messages is a short run.**  A
 box is claimed on the sixteenth send to a peer and not before, and at two peers
 that transient is a measurable fraction of the run: the box share in those cells
-is 92% to 97% rather than 100%, and the claim lands between the 15th and the
+is 92% to 97% rather than 100%, and the claim lands between the 16th and the
 42nd send.  Re-measured on the same machine with the run lengthened to 32,768
 messages per ordered pair -- 20 runs per arm, share then 99.9% -- the ratio is
 **0.61 at one byte and 0.63 at 64 bytes**, against the 0.67 and 0.72 above, and
@@ -182,8 +182,10 @@ median of 5, the two arms rotated inside every cell):
 | 4 KiB   | 0.92    | 0.86    | 0.93    | 0.98     | 0.98     | 0.98     |
 
 The all-to-all win is therefore not an aarch64 property.  On this machine the
-box wins out to 16 peers at every size measured, which is further than the
-aarch64 turn at 1 KiB and 4 KiB, and the 2 to 4 peer win is larger.  With the
+box wins out to 16 peers at 1 byte, 64 bytes and 1 KiB and is within 3% at
+4 KiB -- the report that produced the table declines to call that last cell a
+win at 0.976 against a 1.3% baseline spread -- which is further than the
+aarch64 turn at 1 KiB, and the 2 to 4 peer win is larger.  With the
 small-peer cells run eight times longer (4096 messages per peer, where the
 one-off cost of claiming a box has amortised, median of 5 runs per arm), 4
 peers is 0.46 of the no-box run at 1 and 64 bytes, 0.58 at 1 KiB and 0.83 at
@@ -486,7 +488,13 @@ no boxes at all, so there is no stall to relieve; at one rank per core the
 drain counter is zero per send in 1,563 of 1,565 armed runs over 574 million
 messages.  **So the honest summary is that a bigger ring costs a few percent of
 run time and several times the memory to relieve a stall the shipped threshold
-already prevents.**  The ring is fixed at build time and this page makes no
+already prevents.**  **Only the smaller ring is out of reach.**  The ring is
+`roundup_power_of_two(4 x FI_SM2_XFER_ENTRY_SIZE)`, so raising that documented
+parameter raises the ring with it, and a reader who does so for inject reasons
+buys the few percent above as well -- the same change multiplies
+*FI_SM2_NUM_XFER_ENTRIES* bytes per region, so it is not free in either
+direction.  The sweep above stops at 512 KiB; the parameter reaches a 4 MiB
+ring.  This page makes no
 recommendation about the default: the numbers above are for whoever owns that
 code to weigh.
 
@@ -792,8 +800,14 @@ The *sm2* provider checks for the following environment variables:
 
 *FI_SM2_FBOX_NUM*
 : Fast box slots reserved in each peer region.  This is a cap on how many peers
-  can hold a box at once rather than an allocation; slots are claimed lazily,
-  and each reserved slot costs one page of the coordination file per region.
+  can hold a box at once, but the area **is** allocated: the region layout
+  reserves *FI_SM2_FBOX_NUM* times the ring plus 128 bytes of metadata whether
+  or not the gate is on, which is 128 KiB per region at the default and 8 MiB
+  at 64 slots.  Size `/dev/shm` from those.  Of that reservation one 4 KiB page
+  per slot becomes **resident** with the box off, measured, which is the figure
+  the slot-count section quotes.  **Every process sharing a host must use the
+  same value**, because the fast-box area is part of the region size the
+  coordination file compares, and a process whose value differs is refused.
   Raising it can cost a great deal of performance at many peers.  See FAST BOX
   for what it costs.  Range [1, 64].  Default 4
 
