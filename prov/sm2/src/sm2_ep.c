@@ -377,6 +377,17 @@ static int sm2_ep_close(struct fid *fid)
 			(unsigned long) ep->fbox_recvd,
 			(unsigned long) ep->fifo_sent);
 
+	/* Which copy path ran. Printed whether or not the fast box is on,
+	 * because the receive side copy is shared with the FIFO path. */
+	FI_WARN(&sm2_prov, FI_LOG_EP_CTRL,
+		"sm2 copy: tx_inline=%lu tx_general=%lu rx_inline=%lu "
+		"rx_general=%lu inline_copy_max=%zu\n",
+		(unsigned long) sm2_copy_stats.tx_inline,
+		(unsigned long) sm2_copy_stats.tx_general,
+		(unsigned long) sm2_copy_stats.rx_inline,
+		(unsigned long) sm2_copy_stats.rx_general,
+		sm2_inline_copy_max);
+
 	cleanup_shm_resources(ep);
 
 	if (ep->srx && ep->util_ep.ep_fid.msg != &sm2_no_recv_msg_ops) {

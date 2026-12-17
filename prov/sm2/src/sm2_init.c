@@ -272,9 +272,13 @@ struct util_prov sm2_util_prov = {
 /* PROTOTYPE (FI_SM2_FBOX): off by default. */
 bool sm2_fbox_enabled = false;
 
+size_t sm2_inline_copy_max = SM2_INLINE_COPY_MAX_DEFAULT;
+struct sm2_copy_stats sm2_copy_stats;
+
 SM2_INI
 {
 	int val = 0;
+	size_t size_val = 0;
 
 	fi_param_define(&sm2_prov, "fbox", FI_PARAM_BOOL,
 			"PROTOTYPE: carry inject sends in a per-peer fast box "
@@ -285,6 +289,23 @@ SM2_INI
 		FI_WARN(&sm2_prov, FI_LOG_CORE,
 			"sm2 fast box PROTOTYPE enabled: inject only, "
 			"single threaded, no FI_ORDER_SAS across paths\n");
+	}
+
+	fi_param_define(&sm2_prov, "inline_copy_max", FI_PARAM_SIZE_T,
+			"Largest payload copied inline rather than through "
+			"ofi_copy_*_mr_iov, in bytes. 0 disables the inline "
+			"path (default: %zu)",
+			(size_t) SM2_INLINE_COPY_MAX_DEFAULT);
+	if (!fi_param_get_size_t(&sm2_prov, "inline_copy_max", &size_val)) {
+		if (size_val > SM2_INLINE_COPY_MAX_LIMIT) {
+			FI_WARN(&sm2_prov, FI_LOG_CORE,
+				"FI_SM2_INLINE_COPY_MAX %zu above the %d byte "
+				"limit, keeping %zu\n",
+				size_val, SM2_INLINE_COPY_MAX_LIMIT,
+				sm2_inline_copy_max);
+		} else {
+			sm2_inline_copy_max = size_val;
+		}
 	}
 
 	return &sm2_prov;

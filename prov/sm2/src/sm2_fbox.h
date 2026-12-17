@@ -296,8 +296,16 @@ static inline ssize_t sm2_fbox_send(struct sm2_ep *ep, sm2_gid_t peer_gid,
 	xfer->hdr.proto_flags = SM2_FBOX;
 	xfer->hdr.next = 0;
 
-	copied = ofi_copy_from_mr_iov(xfer->user_data, total_len, mr, iov,
-				      iov_count, 0);
+	if (sm2_inline_copy_ok(mr, iov_count, total_len) &&
+	    iov[0].iov_len >= total_len) {
+		memcpy(xfer->user_data, iov[0].iov_base, total_len);
+		copied = total_len;
+		sm2_copy_stats.tx_inline++;
+	} else {
+		copied = ofi_copy_from_mr_iov(xfer->user_data, total_len, mr,
+					      iov, iov_count, 0);
+		sm2_copy_stats.tx_general++;
+	}
 	if (OFI_UNLIKELY(copied < 0 || (size_t) copied != total_len)) {
 		/* Give the slot back: nothing has been published, so winding
 		 * end and seq back is enough. */
