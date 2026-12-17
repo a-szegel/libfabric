@@ -843,7 +843,9 @@ void sm2_ep_progress(struct util_ep *util_ep)
 		ep->owner_lock(ep->owner_lock_ctx);
 
 	ofi_genlock_lock(&ep->util_ep.lock);
-	sm2_progress_recv(ep);
+	/* A bound CQ or counter progresses the EP even before FI_ENABLE */
+	if (ep->self_region)
+		sm2_progress_recv(ep);
 	ofi_genlock_unlock(&ep->util_ep.lock);
 
 	if (ep->owner_unlock)
