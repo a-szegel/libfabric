@@ -422,13 +422,20 @@ KiB and 512 KiB rings cost 3.2% and 2.6% of the armed run against the shipped
 arm stays flat to within 0.7% across the same rings, so this is the ring and
 not a drift across the session, and the amplitude falls with the share of
 traffic the box carries -- in a cell where only a quarter of the ordered pairs
-hold a box it is not resolvable at all.  The mechanism is the memory the ring
-occupies: minor faults in the timed window rise from 1,621 to 9,341 at 8 peers
-across that range.  The stall counter that sets the floor at two processes
+hold a box it is not resolvable at all.  The memory the ring occupies is the
+likely mechanism, and the page can only say *likely*: minor faults in the timed
+window rise from 1,621 to 9,341 at 8 peers across that ring range **on the
+hpc6a**, 5 runs per arm, and the equivalent count was never taken on the
+Graviton3 whose cost figures the sentence before gives.  A ring's resident pages
+are a ring's resident pages, so the mechanism very likely carries; that is an
+inference and not this page's measurement.  The stall counter that sets the floor at two processes
 (*drain_busy*) is zero per send in all of these cells -- 1,563 of 1,565 armed
 runs at 8 and 16 peers across this work, over 574 million messages.  At 64
-peers the sweep is unreadable either way: the no-box arm's spread there is 32%
-to 40% over five runs, wider than any ring effect in the table.
+peers the **hpc6a** sweep is unreadable either way: its no-box arm's spread
+there is 32% to 40% over five runs, wider than any ring effect in the table
+above.  Pinned at one byte on the Graviton3 the same quantity is a 6.5% span, so
+that is a property of that cell on that machine rather than of 64 peers
+everywhere.
 
 **What a bigger ring costs and what it buys, for anyone deciding.**  The cost
 grows with the share of the traffic the box carries, and the cleanest way to
@@ -451,10 +458,11 @@ and the part that becomes resident grows with it: minor faults in the timed
 window go from 1,621 to 9,341 across that range.
 
 What a bigger ring buys is stall relief, and only in a configuration the
-shipped settings do not reach.  With four ranks on one core and
-*FI_SM2_FBOX_THRESHOLD* lowered to 1, every doubling of the ring halves the
-regression -- 48.9x, 22.9x, 10.3x, 5.2x, 3.0x from 32 KiB to 512 KiB, with the
-drain's wait count halving in step.  At the shipped threshold that cell claims
+shipped settings do not reach.  Measured on the Graviton3, not on this
+section's machine: with four ranks on one core and *FI_SM2_FBOX_THRESHOLD*
+lowered to 1, every doubling of the ring halves the regression -- 48.9x, 22.9x,
+10.3x, 5.2x, 3.0x from 32 KiB to 512 KiB, with the drain's wait count halving in
+step.  At the shipped threshold that cell claims
 no boxes at all, so there is no stall to relieve; at one rank per core the
 drain counter is zero per send in 1,563 of 1,565 armed runs over 574 million
 messages.  **So the honest summary is that a bigger ring costs a few percent of
@@ -466,10 +474,12 @@ code to weigh.
 ## What the slot count costs
 
 Raising *FI_SM2_FBOX_NUM* is the obvious response to the win shrinking with
-peer count, and it is the wrong one.  In the workload above at 64 peers, with
-the slot count varied in place of the peer count, the default of 4 slots is
+peer count, and it is the wrong one.  **Measured on the c7gn**, in that
+machine's own all-to-all at 64 peers, 512 messages per peer, median of 5 runs,
+with the slot count varied in place of the peer count: the default of 4 slots is
 within run-to-run spread of no fast box at all, 16 slots is 9.9% slower and 64
-slots is 54.5% slower.  The slot count decides how much of the traffic goes
+slots is 54.5% slower.  The equivalent sweep has not been run on the four-node
+x86_64 machine.  The slot count decides how much of the traffic goes
 through boxes, and at 64 peers box traffic is the slower path, so a higher cap
 buys more of the slower path.
 
@@ -510,9 +520,11 @@ shapes cannot:
     routed to the FIFO and never reaches the claim.  A program that issues
     several sends to one peer before reading its completion queue, which is
     what a nearest-neighbour exchange does, therefore never claims a box and
-    runs at FIFO speed.  Driven: 62 processes sending concurrently to one
-    receiver claimed 19 boxes between them with 64 slots free, and claimed all
-    62 once the claims were serialised, over 48 claim messages per process.
+    runs at FIFO speed.  Driven on the c7gn: 62 processes sending concurrently
+    to one receiver claimed 19 boxes between them with 64 slots free, and
+    claimed all 62 once the claims were serialised, over 48 claim messages per
+    process -- a count against an ordering rule that is in the source on every
+    machine, rather than a timing.
   - A box is claimed only after *FI_SM2_FBOX_THRESHOLD* inject sends to that
     peer, so a program that sends a handful of messages to each of many peers
     never reaches the threshold.
