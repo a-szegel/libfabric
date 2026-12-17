@@ -279,7 +279,7 @@ int sm2_av_open(struct fid_domain *domain, struct fi_av_attr *attr,
 	sm2_universe_init_env();
 	/* Bound by the ceiling, which is what ep_cnt advertises, and not by
 	 * this file's universe_size.  An application that sizes its AV from
-	 * ep_cnt - lnx does, at lnx_av.c:480 - must not be refused for asking
+	 * ep_cnt - lnx does, at lnx_av.c:501 - must not be refused for asking
 	 * for exactly what the provider published.  How many addresses this
 	 * file can really hold is enforced per address by
 	 * sm2_entry_allocate(), which returns -FI_EAVAIL when the table is
