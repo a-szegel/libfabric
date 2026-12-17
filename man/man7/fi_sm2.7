@@ -46,7 +46,8 @@ The provider does not require the use of any mode bits.
 .TP
 \f[I]Threading\f[R]
 The provider supports \f[I]FI_THREAD_SAFE\f[R].
-The fast box is the exception and is single threaded only; see FAST BOX.
+The fast box is the exception and is not tested with more than one thread;
+see FAST BOX.
 .TP
 \f[I]Progress\f[R]
 The provider supports \f[I]FI_PROGRESS_AUTO\f[R] for control operations
@@ -237,8 +238,12 @@ the ratio is \f[B]0.61 at one byte and 0.63 at 64 bytes\f[R], against
 the 0.67 and 0.72 above, and unchanged at 4 KiB.
 So the steady-state two-peer win is about 39% rather than 33%.
 Two-process runs are also unpinned here, and their ratio still spans
-about 0.2 run to run at a saturated share, so a single two-peer
+about 0.2 from one run to the next at a saturated share, so a single
+two-peer
 measurement is worth little however long it is.
+\f[B]The 39% is the median of 20 runs and the 0.2 is a single run\[cq]s
+spread\f[R], which is why both statements stand: a span bounds one draw
+and says little about the middle of twenty.
 .PP
 Five runs per arm, arms interleaved, one session.
 The peer count at which the win ends depends on the message size, and
@@ -264,8 +269,10 @@ independent sessions, and these cells have that for their ratios and not
 for their resolvability.
 A job sending kilobytes to eight peers is at or past the turn and should
 measure before leaving the box on.
-At 32 peers the box is break-even at every size, and at 64 peers it
-ranges from break-even to 4.4% slower.
+At 32 peers the box is break-even at every size, and at 64 peers it is
+break-even to about 4% slower; the two rows print 1.00\[en]1.02 and
+1.01\[en]1.04 with no per-cell errors, so the page cannot tell them apart
+more finely than that and does not try.
 The turn should be read as the last peer count at which a win was
 resolvable in this one session, not as a boundary located to a peer
 count.
@@ -401,7 +408,7 @@ ranks spread and a 2.7% win with them packed, so only a seventh of that win surv
 packing.
 At 1 byte and 64 bytes \[en] the sizes the table\[cq]s largest
 small-peer figures use \[en] the same comparison, at the same 4 peers and
-20 runs per cell, is a 57% win spread against a 38% win packed, so \f[B]two thirds of the win survives\f[R]:
+32,768 messages per ordered pair and 20 runs per cell, is a 57% win spread against a 38% win packed, so \f[B]two thirds of the win survives\f[R]:
 there the advantage is mostly a property of the two paths and only
 partly a distance effect.
 \f[I]Mostly a property of the two paths\f[R] is as far as that goes: at
@@ -434,7 +441,9 @@ Nothing between or beyond those two rank counts has been measured at
 The box share is identical across placements in every cell, so none of
 this is an arming difference.
 Where placement stops mattering also depends on the payload: at 4 KiB it
-is 16 peers (1.06 there) and above that it reverses, because 24 cores
+is 16 peers (1.06 spread against packed there, and 1.006 for the
+scheduler\[cq]s own choice against packed) and above that it reverses,
+because 24 cores
 per node is fewer than the ranks.
 \f[B]At one byte there is no such point below 64 peers.\f[R] Measured at
 16, 24, 32, 48 and 64 ranks with the total message count held near nine
@@ -458,7 +467,8 @@ packed job gets.
 \f[B]Which memory the distance is in.\f[R] On a 96-core four-node
 hpc6a.48xlarge (EPYC 7R13), 16 ranks, one byte, 20 runs per cell,
 binding every page a rank allocates to a remote NUMA node costs 124.9 ns
-per message at 8,192 messages per ordered pair and 129.2 ns at 32,768.
+\f[B]per message-event, counting a rank\[cq]s sends and its receives
+separately\f[R], at 8,192 messages per ordered pair and 129.2 ns at 32,768.
 That cost is paid per message and not once per run: over a 64-fold span
 of message counts on the same host and rank count, 20 runs per cell, the
 penalty fits 0.52 ms plus 3.85 ms per thousand messages per pair, so the
@@ -495,6 +505,9 @@ A long bulk-copy run averages its own noise where a short
 overhead-dominated one does not.
 On the four-node hpc6a at the same peer count the order reverses, 6.41%
 at 4 KiB against 3.27% at one byte unpinned.
+\f[B]That 3.27% and the 2.80% in the series below are the same cell
+measured in two sessions\f[R], 226.9 ms and 230.95 ms, agreeing inside the
+sampling error that series states.
 \f[B]A small effect and a noisy measurement are different quantities\f[R]:
 the 4 KiB end is the smaller effect on both machines and the steadier
 measurement on only one.
@@ -534,7 +547,7 @@ a fixed number of sends, not a fraction of the run, so a short two-peer
 run always reports less than the steady state; and a single two-peer
 ratio is worth little at any length, because with both processes pinned
 the box arm reproduces to 0.3% while the no-box arm it is divided by
-varies by 6% to 9% run to run.
+varies by 6% to 9% run to run, at one byte and at 64 bytes.
 .PP
 \f[B]How much of the scatter in a table is the no-box arm, by peer
 count.\f[R] Every ratio on this page divides by a no-box run, and that
@@ -660,7 +673,18 @@ moves less than the no-box arm\[cq]s own run-to-run spread, which is why
 an earlier version of this page said it moved nothing; scored against
 the spread of the quantity actually being compared \[en] the armed run
 divided by its own paired unarmed run \[en] the bigger rings are
-consistently the slower ones:
+consistently the slower ones.
+.PP
+\f[B]The ordered effect is clearest where the box carries most of the
+traffic\f[R]: on a Graviton3 at 8 peers and one byte, 30 runs per ring in
+each of three different cell orderings pooled to 90 runs, the 256 KiB
+and 512 KiB rings cost 3.2% and 2.6% of the armed run against the
+shipped 32 KiB (5.4 and 4.7 standard errors), and at 16 peers about 2%
+(3.1 and 3.6).
+Where it carries less, the effect is there and not ordered \[em] the
+hpc6a.48xlarge sweep at 4 KiB, medians of five runs per arm, whose
+differences are small
+enough that nothing can be read from their order:
 .PP
 .TS
 tab(@);
@@ -706,15 +730,6 @@ T}@T{
 0.955
 T}
 .TE
-.PP
-Medians of five runs per arm on the hpc6a.48xlarge above, at 4 KiB; the differences in that
-table are small and not ordered.
-The ordered effect is clearest where the box carries most of the
-traffic: on a Graviton3 at 8 peers and one byte, 30 runs per ring in
-each of three different cell orderings pooled to 90 runs, the 256 KiB
-and 512 KiB rings cost 3.2% and 2.6% of the armed run against the
-shipped 32 KiB (5.4 and 4.7 standard errors), and at 16 peers about 2%
-(3.1 and 3.6).
 The paired no-box arm stays flat to within 0.7% across the same rings,
 so this is the ring and not a drift across the session, and the
 amplitude falls with the share of traffic the box carries \[en] in a
@@ -796,7 +811,8 @@ It also costs memory, in proportion: the fast-box area of a region is
 Those four are derived from the slot count and the ring size rather than
 measured.
 The reservation is sparse, and the part that becomes resident grows with
-it: minor faults in the timed window go from 1,621 to 9,341 across that
+it: minor faults in the timed window go from 1,621 to 9,341 \[em] the same
+hpc6a measurement at 4 KiB and 8 peers as above, 5 runs per arm \[em] across that
 range.
 .PP
 What a bigger ring buys is stall relief, and only in a configuration the
@@ -912,6 +928,13 @@ Measured on the same idle hpc6a by confining a fixed number of ranks to
 a shrinking set of cores with taskset, so the peer count and the work
 stay put and the multiple is the only variable; median of 5, arms
 rotated.
+\f[B]Two different counters are called refusals in this section.\f[R] A
+refused \f[I]claim\f[R] is a rank asking for a slot and not getting one,
+which is what the 4 ranks on 1 core cell counts; a refused \f[I]send\f[R]
+is \f[C]drain_busy\f[R], a sender finding a full ring to a peer it cannot
+drain, which is what every other figure here counts.
+\f[C]get_box_stats\f[R] reports them separately and a job diagnosing
+itself needs the second.
 .PP
 \f[B]With the shipped settings the box mostly stops claiming.\f[R] At 4
 ranks on 1 core, no box is ever claimed: the share goes from 96% at one
@@ -1219,7 +1242,7 @@ was measured, when the only x86_64 evidence was the ping-pong loss.
 The box is not exercised with \f[I]FI_HMEM\f[R]; device memory with the
 box enabled is untested.
 .IP \[bu] 2
-The box is single threaded only.
+Whether the box is safe to enable in a multithreaded program is not known.
 The provider advertises \f[I]FI_THREAD_SAFE\f[R], and that claim is not
 tested with the box enabled.
 .SH LIMITATIONS
@@ -1316,6 +1339,7 @@ Default false
 Largest payload copied inline rather than through the generic memory
 registration copy path, in bytes.
 0 disables the inline path.
+Range [0, 1048576], the same ceiling as the transfer entry size.
 Default 1024
 .SH SEE ALSO
 .PP
