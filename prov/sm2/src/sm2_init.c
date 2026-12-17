@@ -307,6 +307,7 @@ static size_t sm2_param_get_size(const char *name, const char *env_name,
 static void sm2_init_env(void)
 {
 	size_t value;
+	char *dir;
 
 	value = sm2_param_get_size("xfer_entry_size", "FI_SM2_XFER_ENTRY_SIZE",
 				   SM2_XFER_ENTRY_SIZE_MIN,
@@ -344,15 +345,19 @@ static void sm2_init_env(void)
 	 * is indexed with a mask. */
 	sm2_fbox_size = roundup_power_of_two(4 * sm2_xfer_entry_size);
 
+	if (!fi_param_get_str(&sm2_prov, "coordination_dir", &dir))
+		sm2_set_coordination_dir(dir);
+
 	FI_INFO(&sm2_prov, FI_LOG_CORE,
 		"xfer entry size %zu, inject size %zu, %zu entries per peer, "
 		"fast box ring %zu x %zu slots (%zu bytes), threshold %zu, "
-		"out cap %zu, region size %zu\n",
+		"out cap %zu, region size %zu, coordination dir %s\n",
 		sm2_xfer_entry_size, sm2_inject_size, sm2_num_xfer_entries,
 		sm2_fbox_size, sm2_fbox_num,
 		sm2_fbox_num * sm2_fbox_stride(), sm2_fbox_threshold,
 		sm2_fbox_out_max,
-		sm2_calculate_size_offsets(NULL, NULL, NULL));
+		sm2_calculate_size_offsets(NULL, NULL, NULL),
+		sm2_get_coordination_dir());
 }
 
 struct fi_provider sm2_prov = {
@@ -402,6 +407,14 @@ SM2_INI
 			"same value. Range: [%d, %d]. Default: %d",
 			SM2_NUM_XFER_ENTRIES_MIN, SM2_NUM_XFER_ENTRIES_MAX,
 			SM2_NUM_XFER_ENTRIES_DEFAULT);
+	fi_param_define(&sm2_prov, "coordination_dir", FI_PARAM_STRING,
+			"Directory holding the coordination file that peers "
+			"use to find each other. Processes that set different "
+			"directories cannot see each other, which is how a "
+			"test run isolates itself from everything else on the "
+			"host. Unset means the shared default, so leaving it "
+			"alone changes nothing. Default: %s",
+			SM2_COORDINATION_DIR_DEFAULT);
 
 	fi_param_define(&sm2_prov, "fbox_num", FI_PARAM_SIZE_T,
 			"Fast box slots reserved in each peer region. A cap on "

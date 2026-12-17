@@ -40,15 +40,72 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <unistd.h>
+#include <limits.h>
 
 #define NEXT_MULTIPLE_OF(x, mod) x % mod ? ((x / mod) + 1) * mod : x
 #define ZOMBIE_ALLOCATION_NAME	 "ZOMBIE"
-#define SM2_COORDINATION_DIR	 "/dev/shm"
-#define SM2_COORDINATION_FILE	 SM2_COORDINATION_DIR "/fi_sm2_mmaps"
+#define SM2_COORDINATION_FILE_NAME   "fi_sm2_mmaps"
+/* The longest name this provider puts in the coordination directory: the
+ * mkostemp template, which is longer than the coordination file itself. The
+ * 1234567 stands in for a pid so the length is the length. */
+#define SM2_COORDINATION_TMP_NAME    "fi_sm2_pid1234567_XXXXXX"
+
+/* A path these buffers must hold is a directory the caller chose plus a
+ * separator plus the longest of those names. The directory is the only part
+ * this provider does not know, and the limit on it is the system's, not one
+ * picked here, so the bound is PATH_MAX and the directory gets whatever is
+ * left after the name. Two buffers of it are static and cost nothing. */
+#define SM2_PATH_MAX		     PATH_MAX
+#define SM2_COORDINATION_DIR_MAX                                               \
+	(SM2_PATH_MAX - sizeof("/" SM2_COORDINATION_TMP_NAME))
 #define SM2_STARTUP_MAX_TRIES	 1000
 
 static void sm2_file_attempt_shrink(struct sm2_mmap *map);
 int sm2_entry_lookup(const char *name, struct sm2_mmap *map);
+
+/* Where this process keeps its coordination file. The default is the path
+ * every sm2 build has always used, so a library whose coordination_dir is
+ * unset behaves exactly as it did before this was a parameter. Setting it
+ * moves this process's file and changes nothing about what the compatibility
+ * check below does with a file it finds there. */
+static char sm2_coord_dir[SM2_PATH_MAX] = SM2_COORDINATION_DIR_DEFAULT;
+static char sm2_coord_file[SM2_PATH_MAX] =
+	SM2_COORDINATION_DIR_DEFAULT "/" SM2_COORDINATION_FILE_NAME;
+
+int sm2_set_coordination_dir(const char *dir)
+{
+	char probe[SM2_PATH_MAX];
+	int len;
+
+	if (!dir || !*dir)
+		return FI_SUCCESS;
+
+	/* Measured against the longest name this directory has to hold, the
+	 * mkostemp template, so a directory that fits here fits every path
+	 * built from it below and none of those snprintf calls can truncate. */
+	len = snprintf(probe, sizeof(probe), "%s/%s", dir,
+		       SM2_COORDINATION_TMP_NAME);
+	if (len < 0 || (size_t) len >= sizeof(probe)) {
+		FI_WARN(&sm2_prov, FI_LOG_CORE,
+			"coordination_dir is longer than the %zu bytes left "
+			"for it in a %d byte path, keeping %s: %s\n",
+			(size_t) SM2_COORDINATION_DIR_MAX, SM2_PATH_MAX,
+			sm2_coord_dir, dir);
+		return -FI_EINVAL;
+	}
+
+	snprintf(sm2_coord_dir, sizeof(sm2_coord_dir), "%s", dir);
+	snprintf(sm2_coord_file, sizeof(sm2_coord_file), "%s/%s", dir,
+		 SM2_COORDINATION_FILE_NAME);
+	return FI_SUCCESS;
+}
+
+/* The directory actually in use, which is the default when the parameter is
+ * unset and still the default when a value was refused for length. */
+const char *sm2_get_coordination_dir(void)
+{
+	return sm2_coord_dir;
+}
 
 /*
  * Sends signal 0 to the pid, if the call succeeds, it means the pid exists.
@@ -80,7 +137,7 @@ sm2_mmap_check_compatibility(struct sm2_coord_file_header *tmp_header)
 			"with this library's version (%d).\n Consider removing "
 			"the existing file: %s\n",
 			tmp_header->file_version, SM2_VERSION,
-			SM2_COORDINATION_FILE);
+			sm2_coord_file);
 		return -FI_EAVAIL;
 	}
 
@@ -96,7 +153,7 @@ sm2_mmap_check_compatibility(struct sm2_coord_file_header *tmp_header)
 			"a build with a different region size can run; "
 			"consider removing the existing file: %s\n",
 			(long) tmp_header->ep_region_size,
-			(long) our_region_size, SM2_COORDINATION_FILE);
+			(long) our_region_size, sm2_coord_file);
 		return -FI_EAVAIL;
 	}
 
@@ -219,9 +276,7 @@ ssize_t sm2_file_open_or_create(struct sm2_mmap *map_shared)
 {
 	pthread_mutexattr_t att;
 	struct sm2_mmap map_ours;
-	static const int template_len = sizeof(SM2_COORDINATION_DIR) +
-					sizeof("/fi_sm2_pid1234567_XXXXXX") + 1;
-	char template[template_len];
+	char template[SM2_PATH_MAX];
 	struct sm2_coord_file_header *header, *tmp_header;
 	struct sm2_ep_allocation_entry *entries;
 	int fd, common_fd, err, tries, item;
@@ -235,8 +290,8 @@ ssize_t sm2_file_open_or_create(struct sm2_mmap *map_shared)
 			"Unable to determine page size %ld\n", page_size);
 		return -FI_EINVAL;
 	}
-	sprintf(template, "%s/fi_sm2_pid%7d_XXXXXX", SM2_COORDINATION_DIR,
-		getpid());
+	snprintf(template, sizeof(template), "%s/fi_sm2_pid%7d_XXXXXX",
+		 sm2_coord_dir, getpid());
 
 	/* Assume we are the first process here.
 	 * Try to open a tmpfile file in the shm directory
@@ -295,7 +350,7 @@ ssize_t sm2_file_open_or_create(struct sm2_mmap *map_shared)
 		 *  - on failure: the file already exists, we should try opening
 		 *  		  it.
 		 */
-		err = link(template, SM2_COORDINATION_FILE);
+		err = link(template, sm2_coord_file);
 		if (0 == err) {
 			/* We are using the memory we initialized.  Duplicate it
 			 * and leave the map open. */
@@ -304,7 +359,7 @@ ssize_t sm2_file_open_or_create(struct sm2_mmap *map_shared)
 			break;
 		}
 
-		common_fd = open(SM2_COORDINATION_FILE, O_RDWR);
+		common_fd = open(sm2_coord_file, O_RDWR);
 		if (common_fd >= 0) {
 			tmp_header = sm2_mmap_map(common_fd, map_shared);
 			if (!tmp_header) {
