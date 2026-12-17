@@ -1105,6 +1105,59 @@ static int util_cancel_entry(struct util_srx_ctx *srx, uint64_t flags,
 	return ret ? ret : 1;
 }
 
+/*
+ * Is anyone other than this context still holding this posted entry?
+ */
+static bool util_posted_held(struct util_rx_entry *rx_entry)
+{
+	return (rx_entry->peer_entry.flags & FI_MULTI_RECV) &&
+	       rx_entry->multi_recv_ref;
+}
+
+/* Out of line and never called on a correct close, so that the test above it
+ * stays two instructions in the caller rather than a call per entry. */
+static void util_warn_posted_held(struct util_rx_entry *rx_entry)
+{
+	FI_WARN(&core_prov, FI_LOG_EP_CTRL,
+		"shared rx context closed while the peer still holds entries "
+		"against this multi-recv buffer (%d outstanding).  An owner "
+		"provider must release every entry it was handed, and get back "
+		"every entry it gave out, before closing the shared rx "
+		"context; this one did not.  The buffer is freed now, so "
+		"anything still pointing at it through owner_context is "
+		"stale.\n",
+		rx_entry->multi_recv_ref);
+}
+
+/*
+ * A posted entry still on a queue at close has nothing to unwind, with one
+ * exception: a multi-recv buffer whose children the peer has not released.
+ * Freeing it then drops a buffer the children still point at through
+ * owner_context.  There is nothing to do about that here - see the note on
+ * util_srx_close() - so this reports that the caller did not honour its side.
+ *
+ * It warns as well as asserting because the assert is gone from any build
+ * configured without --enable-debug, and a precondition nothing reports in a
+ * shipped build is one an integrator cannot act on.  Once per offending entry
+ * at endpoint close, not per operation, and the warning itself is out of line
+ * so a correct close pays a test and a predicted branch and nothing else.
+ *
+ * The limit, stated rather than left to be found: multi_recv_ref is the only
+ * record this file keeps of anyone else holding a reference, so this sees only
+ * that one case.  An entry the peer still holds for any other reason is freed
+ * here with no assert and no warning, and the first sign of it is whatever the
+ * peer does with the pointer afterwards.
+ */
+static inline void util_free_posted(struct util_rx_entry *rx_entry)
+{
+	if (OFI_UNLIKELY(util_posted_held(rx_entry))) {
+		util_warn_posted_held(rx_entry);
+		assert(!"srx closed with a posted entry the peer still holds");
+	}
+
+	ofi_buf_free(rx_entry);
+}
+
 static int util_cleanup_queues(struct ofi_dyn_arr *arr, void *list,
 			       void *context)
 {
@@ -1115,11 +1168,34 @@ static int util_cleanup_queues(struct ofi_dyn_arr *arr, void *list,
 	while (!slist_empty(queue)) {
 		item = slist_remove_head(queue);
 		rx_entry = container_of(item, struct util_rx_entry, s_entry);
-		ofi_buf_free(rx_entry);
+		util_free_posted(rx_entry);
 	}
 	return FI_SUCCESS;
 }
 
+/*
+ * Closing the srx requires that the owner provider has already released every
+ * entry it was handed and has not yet given back, which every in-tree owner
+ * does deliberately: shm drains ep->sar_list and ep->unexp_cmd_list through
+ * free_entry() first, rxm calls rxm_freeall_conns() before
+ * rxm_ep_txrx_res_close(), and efa empties ope_list before destroying its
+ * txe and rxe pools.  Those three were read; efa states nothing about the
+ * requirement, it just happens to meet it.  Nothing here enforces it and
+ * nothing here
+ * can recover from it: this function frees the entries on its queues and then
+ * destroys the pool they came from and the context itself, so an entry the
+ * peer still holds either keeps a buffer alive past ofi_bufpool_destroy() or
+ * is released afterwards through a util_srx_ctx that has been freed.  The
+ * asserts in util_free_posted() and ofi_bufpool_destroy() are what stop such a
+ * build, and only a build that keeps them - configure puts -DNDEBUG in CFLAGS
+ * unless --enable-debug, which drops both of those and the pool's use_cnt with
+ * them.  util_free_posted() therefore warns as well, so the one case this file
+ * can still see is reported in a release build rather than passing in silence.
+ *
+ * That case is a multi-recv buffer with children outstanding, and it is the
+ * only one: nothing here tracks an entry the peer holds for any other reason,
+ * so such an entry is freed with no diagnostic at all.
+ */
 int util_srx_close(struct fid *fid)
 {
 	struct util_srx_ctx *srx;
@@ -1139,14 +1215,14 @@ int util_srx_close(struct fid *fid)
 
 	while (!slist_empty(&srx->msg_queue)) {
 		entry = slist_remove_head(&srx->msg_queue);
-		ofi_buf_free(container_of(entry, struct util_rx_entry,
-					  s_entry));
+		util_free_posted(container_of(entry, struct util_rx_entry,
+					      s_entry));
 	}
 
 	while (!slist_empty(&srx->tag_queue)) {
 		entry = slist_remove_head(&srx->tag_queue);
-		ofi_buf_free(container_of(entry, struct util_rx_entry,
-					  s_entry));
+		util_free_posted(container_of(entry, struct util_rx_entry,
+					      s_entry));
 	}
 
 	while (!dlist_empty(&srx->unspec_unexp_msg_queue)) {
