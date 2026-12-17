@@ -1223,6 +1223,21 @@ static int handle_cq_error(void)
 		return ret;
 	}
 
+	/* An error completion does not have to carry a context. This test
+	 * sends most of its responses with fi_inject(), which takes none:
+	 * fi_endpoint(3) says an inject generates no completion on success and
+	 * an error completion on failure, so a failed inject arrives here with
+	 * op_context NULL. shm delivers exactly that --
+	 * "flags=0x1000000 err=5 prov_errno=-5 ctx=(nil)", FI_COMPLETION and
+	 * -FI_EIO -- and writing resp->status through it is a null store in a
+	 * server thread. There is no client id to withdraw from the AV either,
+	 * because the operation that failed never named one; the failing
+	 * client gives up on its own and the parent reports it. */
+	if (!cq_err.op_context) {
+		FT_CQ_ERR(txcq, cq_err, NULL, 0);
+		return 0;
+	}
+
 	resp = cq_err.op_context;
 	resp->status = -cq_err.err;
 	FT_CQ_ERR(txcq, cq_err, NULL, 0);
