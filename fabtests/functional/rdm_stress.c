@@ -908,10 +908,37 @@ static void free_ctrls(void)
 	ctrls = NULL;
 }
 
+/* Reap one client and say whether it failed. waitpid() was called with a NULL
+ * status here, so every client's exit code was discarded and the parent
+ * reported success however the clients ended -- with -C 1 the one client runs
+ * in this process and its failure is returned, so the same failure exited 1
+ * at -C 1 and 0 at the default 16. */
+static int reap_client(uint32_t id)
+{
+	int status;
+
+	if (waitpid(clients[id].pid, &status, 0) < 0) {
+		FT_PRINTERR("waitpid", -errno);
+		return -errno;
+	}
+
+	if (WIFSIGNALED(status)) {
+		FT_ERR("client %u killed by signal %d", id, WTERMSIG(status));
+		return -FI_EOTHER;
+	}
+	if (WIFEXITED(status) && WEXITSTATUS(status)) {
+		FT_ERR("client %u exited %d", id, WEXITSTATUS(status));
+		return -FI_EOTHER;
+	}
+	return 0;
+}
+
 static int run_parent(const char *ctrlfile)
 {
-	pid_t pid;
 	int i, ret;
+	/* The first client failure, kept so the remaining clients are still
+	 * reaped rather than left to the kernel. */
+	int child_ret = 0;
 
 	if (!ctrlfile)
 		return -FI_ENOENT;
@@ -934,9 +961,9 @@ static int run_parent(const char *ctrlfile)
 
 		for (myid = 0; myid < (uint32_t) opts.num_connections; myid++) {
 			if (clients[myid].pid) {
-				pid = waitpid(clients[myid].pid, NULL, 0);
-				if (pid < 0)
-					FT_PRINTERR("waitpid", -errno);
+				ret = reap_client(myid);
+				if (ret && !child_ret)
+					child_ret = ret;
 				clients[myid].pid = 0;
 			}
 
@@ -955,16 +982,17 @@ static int run_parent(const char *ctrlfile)
 
 	for (myid = 0; myid < (uint32_t) opts.num_connections; myid++) {
 		if (clients[myid].pid) {
-			pid = waitpid(clients[myid].pid, NULL, 0);
-			if (pid < 0)
-				FT_PRINTERR("waitpid", -errno);
+			ret = reap_client(myid);
+			if (ret && !child_ret)
+				child_ret = ret;
 			clients[myid].pid = 0;
 		}
 	}
+	ret = 0;
 
 free:
 	free_ctrls();
-	return ret;
+	return ret ? ret : child_ret;
 }
 
 static void complete_rpc(struct rpc_resp *resp)
