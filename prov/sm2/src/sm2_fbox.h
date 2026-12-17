@@ -89,9 +89,6 @@ static_assert(offsetof(struct sm2_xfer_entry, user_data) ==
 	      "sm2_xfer_entry payload must follow its header with no gap");
 static_assert((SM2_FBOX_SIZE & (SM2_FBOX_SIZE - 1)) == 0,
 	      "SM2_FBOX_SIZE must be a power of two");
-static_assert(sizeof(struct sm2_xfer_hdr) + SM2_INJECT_SIZE <=
-		      (SM2_FBOX_SIZE >> 2),
-	      "a fast box must hold the whole inject range under the 25% rule");
 static_assert(sizeof(struct sm2_fbox_meta) % SM2_FBOX_ALIGNMENT == 0,
 	      "fast box rings must start aligned");
 #endif
@@ -116,6 +113,19 @@ union sm2_fbox_hdr {
 	} halves;
 	uint64_t ival;
 };
+
+/*
+ * The inject size is now a runtime parameter, so whether a fast box can carry
+ * the whole inject range is a runtime question. Checked once at init: a
+ * configured entry larger than a quarter of the ring would be refused by
+ * sm2_fbox_reserve() on every send, which looks like a working fast box that
+ * never carries anything.
+ */
+static inline bool sm2_fbox_fits(void)
+{
+	return sizeof(struct sm2_xfer_hdr) + sm2_inject_size <=
+	       (SM2_FBOX_SIZE >> 2);
+}
 
 static inline uint64_t sm2_fbox_align(uint64_t size)
 {

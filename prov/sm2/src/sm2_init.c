@@ -34,6 +34,7 @@
 #include <rdma/fi_errno.h>
 
 #include "sm2.h"
+#include "sm2_fbox.h"
 #include "sm2_fifo.h"
 #include <ofi_hmem.h>
 #include <ofi_prov.h>
@@ -306,7 +307,7 @@ static void sm2_init_env(void)
 		"xfer entry size %zu, inject size %zu, %zu entries per peer, "
 		"region size %zu\n",
 		sm2_xfer_entry_size, sm2_inject_size, sm2_num_xfer_entries,
-		sm2_calculate_size_offsets(NULL, NULL));
+		sm2_calculate_size_offsets(NULL, NULL, NULL));
 }
 
 struct fi_provider sm2_prov = {
@@ -359,10 +360,23 @@ SM2_INI
 			"instead of a freestack xfer_entry round trip "
 			"(default: no)");
 	if (!fi_param_get_bool(&sm2_prov, "fbox", &val) && val) {
-		sm2_fbox_enabled = true;
-		FI_WARN(&sm2_prov, FI_LOG_CORE,
-			"sm2 fast box PROTOTYPE enabled: inject only, "
-			"single threaded, no FI_ORDER_SAS across paths\n");
+		if (!sm2_fbox_fits()) {
+			FI_WARN(&sm2_prov, FI_LOG_CORE,
+				"sm2 fast box PROTOTYPE NOT enabled: an inject "
+				"of %zu bytes plus a %zu byte header does not "
+				"fit a quarter of the %d byte ring, so every "
+				"send would fall back to the FIFO. Lower "
+				"FI_SM2_XFER_ENTRY_SIZE or raise "
+				"SM2_FBOX_SIZE\n",
+				sm2_inject_size,
+				sizeof(struct sm2_xfer_hdr), SM2_FBOX_SIZE);
+		} else {
+			sm2_fbox_enabled = true;
+			FI_WARN(&sm2_prov, FI_LOG_CORE,
+				"sm2 fast box PROTOTYPE enabled: inject only, "
+				"single threaded, no FI_ORDER_SAS across "
+				"paths\n");
+		}
 	}
 
 	fi_param_define(&sm2_prov, "inline_copy_max", FI_PARAM_SIZE_T,
