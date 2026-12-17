@@ -3218,6 +3218,15 @@ int ft_cq_read_verify(struct fid_cq *cq, void *op_context)
 	return 0;
 }
 
+/* How many error entries ft_cq_readerr() has refused. Read through
+ * ft_cq_err_refused() so the count stays in this file. */
+static int cq_err_refused;
+
+int ft_cq_err_refused(void)
+{
+	return cq_err_refused;
+}
+
 int ft_cq_readerr(struct fid_cq *cq)
 {
 	struct fi_cq_err_entry cq_err;
@@ -3227,9 +3236,38 @@ int ft_cq_readerr(struct fid_cq *cq)
 	ret = fi_cq_readerr(cq, &cq_err, 0);
 	if (ret < 0) {
 		FT_PRINTERR("fi_cq_readerr", ret);
+	} else if (ret == 0) {
+		/* fi_cq(3) has readerr return 1 or a negative errno, and
+		 * ofi_cq_readerr() returns -FI_EAGAIN when the queue is empty,
+		 * so 0 is out of contract and the run should not continue. It
+		 * must not go to the check below: cq_err is still the
+		 * all-zero memset, which that check would report as a
+		 * provider writing err=0 -- blaming a provider for an entry
+		 * nobody wrote. This is a failed read with no entry, not an
+		 * entry whose err is zero. */
+		FT_ERR("fi_cq_readerr returned 0, which is neither a count nor "
+		       "an errno: no error entry was read");
+		ret = -FI_EOTHER;
 	} else {
 		FT_CQ_ERR(cq, cq_err, NULL, 0);
-		ret = -cq_err.err;
+		/* fi_cq(3): err is a positive errno. A provider that stores
+		 * the negative one hands back a positive value here, and every
+		 * caller comparing this return against 1 then reads it as a
+		 * completion count and carries on as if the receive had
+		 * succeeded. Say so, and still return something negative so
+		 * those callers behave. */
+		if (cq_err.err <= 0) {
+			FT_ERR("provider %s wrote a completion error with "
+			       "err=%d prov_errno=%d: fi_cq_err_entry.err must "
+			       "be a positive errno",
+			       (fi && fi->fabric_attr->prov_name) ?
+				       fi->fabric_attr->prov_name : "(unknown)",
+			       cq_err.err, cq_err.prov_errno);
+			cq_err_refused++;
+			ret = cq_err.err ? -abs(cq_err.err) : -FI_EOTHER;
+		} else {
+			ret = -cq_err.err;
+		}
 	}
 	return ret;
 }
