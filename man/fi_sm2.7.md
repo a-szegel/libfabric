@@ -323,11 +323,21 @@ arm's coefficient of variation is 6.6% at 2 peers, 4.2% at 4, 3.2% at 8, 2.0%
 at 16 and 1.1% at 32, close to falling as the square root of the pair count, so
 a figure from five runs there carries about 3% of its own value from the
 baseline alone at 2 peers, 1.4% at 8 and 0.9% at 16.  **On the four-node x86_64
-machine the same quantity has not been measured**, so whether its two-peer
-column is likewise the one whose scatter is mostly the yardstick's is not
-something this page can say.  A dispersion falling with the pair count is a
-counting argument that should hold on any machine, and should-hold is not
-was-measured.  What a figure of this kind bounds, on whichever machine it was
+machine the same quantity does not fall that way**, and the counting argument
+that a baseline averages better over more pairs does not survive the move.
+Measured on the hpc6a.48xlarge, one byte, 2,048 messages per ordered pair, 20
+runs per cell, the no-box arm's coefficient of variation is 1.28%, 0.91%, 0.77%,
+0.68%, 0.87% and 4.43% at 2, 4, 8, 16, 32 and 64 peers with the ranks pinned to
+cores 0 upward, and 2.35%, 1.01%, 0.86%, 0.76%, 1.53% and 2.80% with the ranks
+left to the scheduler, each carrying about a sixth of its own value as sampling
+error at that run count.  **Both series fall to a minimum near 16 peers and rise
+after it**, so on this machine the widest column is the 64-peer one rather than
+the two-peer one, by a factor of 3.5 pinned.  **Why the turn is near 16 peers was
+not measured and no mechanism is offered for it.**  The two machines therefore
+have no common law here: one falls across the whole range and the other is a U,
+and a reader wanting the baseline's contribution to a cell should take the
+number for the machine and peer count in front of them rather than a rule.  What
+a figure of this kind bounds, on whichever machine it was
 taken, is how much a cell moves when nothing changes; it says nothing about
 whether the cell is right, and a cell can be reproducible and still measure the
 wrong thing.
