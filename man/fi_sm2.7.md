@@ -518,14 +518,27 @@ code to weigh.
 ## What the slot count costs
 
 Raising *FI_SM2_FBOX_NUM* is the obvious response to the win shrinking with
-peer count, and it is the wrong one.  **Measured on the c7gn**, in that
-machine's own all-to-all at 64 peers, 512 messages per peer, median of 5 runs,
-with the slot count varied in place of the peer count: the default of 4 slots is
-within run-to-run spread of no fast box at all, 16 slots is 9.9% slower and 64
-slots is 54.5% slower.  The equivalent sweep has not been run on the four-node
-x86_64 machine.  The slot count decides how much of the traffic goes
-through boxes, and at 64 peers box traffic is the slower path, so a higher cap
-buys more of the slower path.
+peer count, and it is the wrong one -- though the measurement behind that
+warning raised a second parameter alongside it, and a reader needs to know
+which configuration was measured.  **Measured on the c7gn**, in that machine's
+own all-to-all at 64 peers, 512 messages per peer, **a 64-byte payload**, median
+of 5 runs, **one session whose raw data was not kept**: the default is within
+run-to-run spread of no fast box at all, and **with *FI_SM2_FBOX_NUM* and
+*FI_SM2_FBOX_OUT_MAX* both raised to 16 and then to 64**, the run is 9.9% and
+54.5% slower.  The box shares of those arms -- 6.2%, 23.9% and 97.1% -- are the
+shares the two-cap arithmetic above gives for the **paired** settings and not for
+the slot count alone, which is how the pairing can be read off the published
+figures.  The equivalent sweep has not been run on the four-node x86_64 machine.
+
+**What raising the slot count alone costs is not derived here**, in either
+direction.  With the outgoing cap left at its shipped 8, the binding cap at 64
+peers is the sender's rather than the receiver's, so the box share no longer
+follows the slot count the way the measured arms do -- and no arm in that
+configuration has been run.  The warning stands on the narrower ground that
+survives: **raising *FI_SM2_FBOX_NUM* past the outgoing cap buys no additional
+box traffic and still costs the memory below.**  The sentence that used to say a
+higher cap buys more of the slower path is true of the paired configuration that
+was measured and not of the parameter on its own.
 
 Each reserved slot also costs one 4 KiB page of the coordination file per
 region: 16 KiB per region at the default and 256 KiB at 64 slots, derived.
@@ -836,8 +849,11 @@ The *sm2* provider checks for the following environment variables:
   the slot-count section quotes.  **Every process sharing a host must use the
   same value**, because the fast-box area is part of the region size the
   coordination file compares, and a process whose value differs is refused.
-  Raising it can cost a great deal of performance at many peers.  See FAST BOX
-  for what it costs.  Range [1, 64].  Default 4
+  Raising it is not useful: past *FI_SM2_FBOX_OUT_MAX* it buys no additional box
+  traffic and costs the memory above.  **The large slowdown FAST BOX reports at
+  64 slots was measured with this parameter and *FI_SM2_FBOX_OUT_MAX* raised
+  together**; what this one costs on its own is not derived.  Range [1, 64].
+  Default 4
 
 *FI_SM2_FBOX_THRESHOLD*
 : Inject sends to one peer before a fast box slot is claimed in that peer's
@@ -846,8 +862,11 @@ The *sm2* provider checks for the following environment variables:
   [1, 1048576].  Default 16
 
 *FI_SM2_FBOX_OUT_MAX*
-: Fast boxes this endpoint will claim across all peers.  Range [1, 256].
-  Default 8
+: Fast boxes this endpoint will claim across all peers.  With the shipped slot
+  count this is the looser of the two caps and does not bind; it becomes the
+  binding one as soon as *FI_SM2_FBOX_NUM* is raised past it, which is why the
+  slot-count cost in FAST BOX was measured with both raised together.
+  Range [1, 256].  Default 8
 
 *FI_SM2_FBOX_TRACE*
 : Print the fast box entry discriminator's input and verdict for every entry
