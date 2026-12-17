@@ -40,6 +40,7 @@
 #include "ofi_iov.h"
 #include "ofi_mr.h"
 #include "sm2.h"
+#include "sm2_fbox.h"
 #include "sm2_fifo.h"
 
 static int sm2_cma_send_ipc_handle(struct sm2_ep *ep,
@@ -412,7 +413,12 @@ static int sm2_start_common(struct sm2_ep *ep,
 	if (!sm2_proto_imm_send_comp(xfer_entry->hdr.proto))
 		xfer_entry->hdr.proto_flags |= SM2_GENERATE_COMPLETION;
 
-	if (!(xfer_entry->hdr.proto_flags & SM2_UNEXP)) {
+	if (xfer_entry->hdr.proto_flags & SM2_FBOX) {
+		/* FI_SM2_FBOX: a fast box slot is released by
+		 * advancing the ring, not by handing an entry back.  The fast
+		 * box carries inject only, so the sender has already taken its
+		 * send completion and wants nothing from us. */
+	} else if (!(xfer_entry->hdr.proto_flags & SM2_UNEXP)) {
 		sm2_fifo_write_back(ep, xfer_entry);
 	} else if (!sm2_proto_imm_send_comp(xfer_entry->hdr.proto)) {
 		/* The receiver has completed an unexpected receive with
@@ -471,7 +477,15 @@ static int sm2_alloc_xfer_entry_ctx(struct sm2_ep *ep,
 		return -FI_ENOMEM;
 	}
 
-	memcpy(&xfer_ctx->xfer_entry, xfer_entry, sm2_xfer_entry_size);
+	if (xfer_entry->hdr.proto_flags & SM2_FBOX) {
+		/* A fast box entry is only hdr + hdr.size bytes long, not a
+		 * whole transfer entry; copying the full size would read past
+		 * the end of the ring. */
+		memcpy(&xfer_ctx->xfer_entry, xfer_entry,
+		       sizeof(xfer_entry->hdr) + xfer_entry->hdr.size);
+	} else {
+		memcpy(&xfer_ctx->xfer_entry, xfer_entry, sm2_xfer_entry_size);
+	}
 	xfer_ctx->ep = ep;
 
 	rx_entry->msg_size = xfer_entry->hdr.size;
@@ -594,7 +608,12 @@ static int sm2_progress_recv_msg(struct sm2_ep *ep,
 						       xfer_entry);
 			assert(!(xfer_entry->hdr.proto_flags &
 				 SM2_GENERATE_COMPLETION));
-			sm2_fifo_write_back(ep, xfer_entry);
+			/* FI_SM2_FBOX: the payload has been copied
+			 * into the xfer_ctx above, so the ring slot is free as
+			 * soon as the caller advances its read offset; there
+			 * is nothing to hand back. */
+			if (!(xfer_entry->hdr.proto_flags & SM2_FBOX))
+				sm2_fifo_write_back(ep, xfer_entry);
 			if (ret)
 				return ret;
 
@@ -609,7 +628,12 @@ static int sm2_progress_recv_msg(struct sm2_ep *ep,
 						       xfer_entry);
 			assert(!(xfer_entry->hdr.proto_flags &
 				 SM2_GENERATE_COMPLETION));
-			sm2_fifo_write_back(ep, xfer_entry);
+			/* FI_SM2_FBOX: the payload has been copied
+			 * into the xfer_ctx above, so the ring slot is free as
+			 * soon as the caller advances its read offset; there
+			 * is nothing to hand back. */
+			if (!(xfer_entry->hdr.proto_flags & SM2_FBOX))
+				sm2_fifo_write_back(ep, xfer_entry);
 			if (ret)
 				return ret;
 
@@ -808,10 +832,42 @@ static inline void sm2_progress_return(struct sm2_ep *ep,
 	smr_freestack_push(sm2_freestack(ep->self_region), xfer_entry);
 }
 
+/* FI_SM2_FBOX: hand one fast box entry to the ordinary receive
+ * path.  The fast box carries messages only, never atomics or returns. */
+int sm2_fbox_dispatch(struct sm2_ep *ep, struct sm2_xfer_entry *xfer_entry)
+{
+	int ret;
+
+	assert(xfer_entry->hdr.proto == sm2_proto_inject);
+	assert(xfer_entry->hdr.proto_flags & SM2_FBOX);
+
+	switch (xfer_entry->hdr.op) {
+	case ofi_op_msg:
+	case ofi_op_tagged:
+		ret = sm2_progress_recv_msg(ep, xfer_entry);
+		break;
+	default:
+		FI_WARN(&sm2_prov, FI_LOG_EP_CTRL,
+			"Unidentified operation type in fast box\n");
+		ret = -FI_EINVAL;
+	}
+
+	if (ret && ret != -FI_EAGAIN)
+		FI_WARN(&sm2_prov, FI_LOG_EP_CTRL,
+			"Error processing fast box command\n");
+
+	return ret;
+}
+
 void sm2_progress_recv(struct sm2_ep *ep)
 {
 	struct sm2_xfer_entry *xfer_entry;
 	int ret = 0, i;
+
+	/* FI_SM2_FBOX: poll the fast boxes first; they are the hot
+	 * path when the gate is on. */
+	if (sm2_fbox_enabled && sm2_fbox_check(ep) >= MAX_SM2_MSGS_PROGRESSED)
+		return;
 
 	for (i = 0; i < MAX_SM2_MSGS_PROGRESSED; i++) {
 		xfer_entry = sm2_fifo_read(ep);

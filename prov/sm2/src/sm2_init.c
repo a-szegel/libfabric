@@ -324,8 +324,13 @@ struct util_prov sm2_util_prov = {
 	.flags = 0,
 };
 
+/* FI_SM2_FBOX: off by default. */
+bool sm2_fbox_enabled = false;
+
 SM2_INI
 {
+	int val = 0;
+
 	fi_param_define(&sm2_prov, "xfer_entry_size", FI_PARAM_SIZE_T,
 			"Size in bytes of one transfer entry. A message of up "
 			"to this size minus the %zu byte header is copied into "
@@ -344,6 +349,34 @@ SM2_INI
 			SM2_NUM_XFER_ENTRIES_DEFAULT);
 
 	sm2_init_env();
+
+	fi_param_define(&sm2_prov, "fbox", FI_PARAM_BOOL,
+			"Carry inject sends in a per-peer fast box instead of "
+			"a freestack xfer_entry round trip. NOT A GENERAL "
+			"SMALL-MESSAGE WIN, and the peer count where it stops "
+			"winning DEPENDS ON THE MESSAGE SIZE, so there is no "
+			"single number. It is worth the most in a SMALL "
+			"all-to-all and is slower at every size on x86_64. It "
+			"also only helps a program that interleaves peers or "
+			"drains as it goes, because a sender with an entry "
+			"still outstanding to a peer never claims that peer's "
+			"box. THE MEASURED ENVELOPE IS AT THE TOP OF "
+			"sm2_fbox.h and is the only place the figures are "
+			"kept; read it before turning this on (default: no)");
+	if (!fi_param_get_bool(&sm2_prov, "fbox", &val) && val) {
+		sm2_fbox_enabled = true;
+		FI_WARN(&sm2_prov, FI_LOG_CORE,
+			"sm2 fast box enabled: inject only, "
+			"single threaded, no FI_ORDER_SAS across paths\n");
+		/* The envelope, where someone who never read fi_info -e will
+		 * still see it. One line, at INFO: a warn would cry wolf on a
+		 * configuration that is correct and measurably faster. */
+		FI_INFO(&sm2_prov, FI_LOG_CORE,
+			"sm2 fast box envelope: faster to 16 peers at 1 byte, "
+			"8 peers at 64 bytes, 4 peers at 1 KiB, break-even or "
+			"worse above that, and slower at every size on x86_64; "
+			"see sm2_fbox.h\n");
+	}
 
 	return &sm2_prov;
 }
