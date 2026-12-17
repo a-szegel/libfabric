@@ -75,6 +75,7 @@ int sm2_create(const struct fi_provider *prov, const struct sm2_attr *attr,
 	       struct sm2_mmap *sm2_mmap, sm2_gid_t *gid)
 {
 	ptrdiff_t recv_queue_offset, freestack_offset, fbox_offset;
+	int i;
 	int ret;
 	void *mapped_addr;
 	struct sm2_region *smr;
@@ -111,10 +112,29 @@ int sm2_create(const struct fi_provider *prov, const struct sm2_attr *attr,
 	smr->freestack_offset = freestack_offset;
 	smr->fbox_offset = fbox_offset;
 
-	/* PROTOTYPE (FI_SM2_FBOX): zero the fast box area, so every box reads
-	 * as unclaimed and the first header of every ring reads as tag 0. */
-	memset((char *) smr + fbox_offset, 0,
-	       sm2_fbox_num * sm2_fbox_stride());
+	/*
+	 * PROTOTYPE (FI_SM2_FBOX): a slot must start with its owner word clear
+	 * and the first header of its ring reading as tag 0. Zero exactly
+	 * those, not the whole ring.
+	 *
+	 * Zeroing the whole area touches every page of it, so tmpfs backs the
+	 * entire reservation at region creation and the slots are reserved
+	 * eagerly in resident memory however few are claimed. Measured: with
+	 * the full memset, resident grew from 102 KB to 4.2 MB as the slot
+	 * count went 1 to 64, tracking the reservation rather than the use.
+	 *
+	 * The rest of a ring does not need clearing. A fresh region is already
+	 * zero, because the file was extended by ftruncate() and tmpfs returns
+	 * zero pages; a recycled region may hold stale headers past the first,
+	 * but a sender zeroes the next header before publishing each entry, so
+	 * no reader reaches one.
+	 */
+	for (i = 0; i < (int) sm2_fbox_num; i++) {
+		struct sm2_fbox_meta *meta = sm2_fbox_meta(smr, i);
+
+		memset(meta, 0, sizeof(*meta));
+		*(uint64_t *) sm2_fbox_ring(smr, i) = 0;
+	}
 
 	sm2_fifo_init(sm2_recv_queue(smr));
 	smr_freestack_init(sm2_freestack(smr), sm2_num_xfer_entries,
