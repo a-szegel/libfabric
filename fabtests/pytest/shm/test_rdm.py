@@ -1,6 +1,7 @@
 import pytest
 from default.test_rdm import test_rdm, \
-    test_rdm_bw_functional, test_rdm_atomic
+    test_rdm_bw_functional, test_rdm_atomic, \
+    test_rdm_tagged_bw_oob_sync
 from common import perf_progress_model_cli
 from shm.shm_common import shm_run_client_server_test
 

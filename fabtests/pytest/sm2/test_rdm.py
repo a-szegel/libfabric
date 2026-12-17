@@ -1,5 +1,6 @@
 import pytest
-from default.test_rdm import test_rdm_bw_functional, test_rdm
+from default.test_rdm import test_rdm_bw_functional, test_rdm, \
+    test_rdm_tagged_bw_oob_sync
 from sm2.sm2_common import sm2_run_client_server_test
 
 @pytest.mark.parametrize("iteration_type",
