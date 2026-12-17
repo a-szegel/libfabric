@@ -77,25 +77,13 @@
 #include <stdint.h>
 #include <string.h>
 
-#define SM2_FBOX_OFFSET_MASK ((uint64_t) SM2_FBOX_SIZE - 1)
+#define SM2_FBOX_OFFSET_MASK ((uint64_t) sm2_fbox_size - 1)
 
 /* The cast of a ring position to struct sm2_xfer_entry * relies on these. */
 #ifdef static_assert
 static_assert(offsetof(struct sm2_xfer_entry, user_data) ==
 		      sizeof(struct sm2_xfer_hdr),
 	      "sm2_xfer_entry payload must follow its header with no gap");
-static_assert((SM2_FBOX_SIZE & (SM2_FBOX_SIZE - 1)) == 0,
-	      "SM2_FBOX_SIZE must be a power of two");
-/* The inject size is a runtime parameter, so this is all a compile-time check
- * can say: the ring holds the inject range of the SMALLEST entry sm2 accepts,
- * under the 25% refusal rule inherited from btl/sm. A larger configured entry
- * is a runtime question, and a later commit in this series answers it. Until
- * then a box with an entry above the floor refuses every send into the FIFO,
- * which is one more reason this commit is not usable on its own. */
-static_assert(sizeof(struct sm2_xfer_hdr) + SM2_INJECT_SIZE_MIN <=
-		      (SM2_FBOX_SIZE >> 2),
-	      "a fast box must hold the smallest inject range under the 25% "
-	      "rule");
 static_assert(sizeof(struct sm2_fbox_meta) % SM2_FBOX_ALIGNMENT == 0,
 	      "fast box rings must start aligned");
 #endif
@@ -120,6 +108,19 @@ union sm2_fbox_hdr {
 	} halves;
 	uint64_t ival;
 };
+
+/*
+ * The inject size is now a runtime parameter, so whether a fast box can carry
+ * the whole inject range is a runtime question. Checked once at init: a
+ * configured entry larger than a quarter of the ring would be refused by
+ * sm2_fbox_reserve() on every send, which looks like a working fast box that
+ * never carries anything.
+ */
+static inline bool sm2_fbox_fits(void)
+{
+	return sizeof(struct sm2_xfer_hdr) + sm2_inject_size <=
+	       (sm2_fbox_size >> 2);
+}
 
 static inline uint64_t sm2_fbox_align(uint64_t size)
 {
@@ -155,13 +156,13 @@ static inline uint64_t sm2_fbox_out_free(struct sm2_fbox_out *out)
 	uint64_t masked_end = out->end & SM2_FBOX_OFFSET_MASK;
 	uint64_t avail;
 
-	if (OFI_UNLIKELY(out->end <= SM2_FBOX_SIZE &&
-			 out->start > SM2_FBOX_SIZE))
+	if (OFI_UNLIKELY(out->end <= sm2_fbox_size &&
+			 out->start > sm2_fbox_size))
 		avail = (out->start & SM2_FBOX_OFFSET_MASK) - masked_end;
 	else
-		avail = SM2_FBOX_SIZE - (out->end - out->start);
+		avail = sm2_fbox_size - (out->end - out->start);
 
-	return MIN(avail, SM2_FBOX_SIZE - masked_end);
+	return MIN(avail, sm2_fbox_size - masked_end);
 }
 
 /* One-time claim of a box in the peer's region.  Takes the lowest free index,
@@ -174,10 +175,9 @@ static inline void sm2_fbox_out_claim(struct sm2_ep *ep, sm2_gid_t peer_gid)
 	uintptr_t expect;
 	int i;
 
-	out->tried = true;
 	peer_region = sm2_peer_region(ep, peer_gid);
 
-	for (i = 0; i < SM2_FBOX_NUM; i++) {
+	for (i = 0; i < sm2_fbox_num; i++) {
 		meta = sm2_fbox_meta(peer_region, i);
 		expect = 0;
 		if (!atomic_compare_exchange(&meta->owner_gid_p1, &expect,
@@ -192,12 +192,18 @@ static inline void sm2_fbox_out_claim(struct sm2_ep *ep, sm2_gid_t peer_gid)
 		 * pointer a later send tests to decide the box is usable. */
 		atomic_wmb();
 		out->ring = sm2_fbox_ring(peer_region, i);
+		ep->fbox_out_count++;
 		return;
 	}
 
-	FI_WARN(&sm2_prov, FI_LOG_EP_CTRL,
-		"No free sm2 fast box in peer %u's region, using the FIFO\n",
-		peer_gid);
+	/* Every slot in that peer's region is taken. Never ask again: this
+	 * send and every later one to this peer go over the FIFO, which is
+	 * the unmodified path and is correct, only slower. */
+	out->tried = true;
+	FI_INFO(&sm2_prov, FI_LOG_EP_CTRL,
+		"all %zu fast box slots in peer %u's region are claimed, this "
+		"peer will use the FIFO\n",
+		sm2_fbox_num, peer_gid);
 }
 
 /* Reserve room for one entry and draw its sequence number.  Called with
@@ -214,7 +220,7 @@ static inline uint8_t *sm2_fbox_reserve(struct sm2_fbox_out *out,
 	/* Same refusal rule as btl/sm: never let one message take more than a
 	 * quarter of the box.  With a 16 KiB box this never fires for the
 	 * inject range. */
-	if (OFI_UNLIKELY(data_size > (SM2_FBOX_SIZE >> 2)))
+	if (OFI_UNLIKELY(data_size > (sm2_fbox_size >> 2)))
 		return NULL;
 
 	avail = sm2_fbox_out_free(out);
@@ -280,8 +286,24 @@ static inline ssize_t sm2_fbox_send(struct sm2_ep *ep, sm2_gid_t peer_gid,
 	ssize_t copied;
 
 	if (OFI_UNLIKELY(!out->ring)) {
-		if (out->tried)
+		if (out->tried) {
+			ep->fbox_capped++;
 			return -FI_EAGAIN;
+		}
+		/* Cap 1: enough traffic with this peer to be worth a slot. */
+		if (++out->sends < sm2_fbox_threshold)
+			return -FI_EAGAIN;
+		/* Cap 2: how many boxes this sender will hold at all. */
+		if (ep->fbox_out_count >= sm2_fbox_out_max) {
+			out->tried = true;
+			ep->fbox_capped++;
+			FI_INFO(&sm2_prov, FI_LOG_EP_CTRL,
+				"this endpoint already holds %zu fast boxes, "
+				"peer %u will use the FIFO\n",
+				sm2_fbox_out_max, peer_gid);
+			return -FI_EAGAIN;
+		}
+		/* Cap 3, inside the claim: slots the receiver reserved. */
 		sm2_fbox_out_claim(ep, peer_gid);
 		if (!out->ring)
 			return -FI_EAGAIN;
@@ -369,7 +391,7 @@ static inline void sm2_fbox_in_discover(struct sm2_ep *ep)
 	struct sm2_fbox_meta *meta;
 	struct sm2_fbox_in *in;
 
-	if (ep->fbox_in_count >= SM2_FBOX_NUM)
+	if (ep->fbox_in_count >= (int) sm2_fbox_num)
 		return;
 
 	meta = sm2_fbox_meta(ep->self_region, ep->fbox_in_count);
