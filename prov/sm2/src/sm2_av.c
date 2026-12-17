@@ -82,6 +82,33 @@ static int sm2_av_insert(struct fid_av *av_fid, const void *addr, size_t count,
 	util_av = container_of(av_fid, struct util_av, av_fid);
 	sm2_av = container_of(util_av, struct sm2_av, util_av);
 
+	/* A user id keys the per-source receive queues through ofi_array_at(),
+	 * which takes an int index and guards its range with an assert() a
+	 * release build removes. Above OFI_IDX_MAX_INDEX it hands back a
+	 * pointer into nothing rather than NULL, so a caller's NULL check does
+	 * not catch it and the receive dies dereferencing it. Refuse the id
+	 * here instead, where the application still has the one it chose and
+	 * can be told which was wrong.
+	 *
+	 * Before the loop and before the file lock, so a refusal reserves no
+	 * coordination-file slot and leaves nothing to unwind.
+	 *
+	 * ofi_ip_av_insertv() gets this from ofi_verify_av_user_ids(), which
+	 * this tree does not have; when it arrives this becomes the call to
+	 * it, so the two paths cannot drift about the bound or the message. */
+	if ((flags & FI_AV_USER_ID) && fi_addr) {
+		for (i = 0; i < count; i++) {
+			if (fi_addr[i] > OFI_IDX_MAX_INDEX) {
+				FI_WARN(&sm2_prov, FI_LOG_AV,
+					"user id %" PRIu64 " exceeds the %d a "
+					"per-source receive queue can be keyed "
+					"by\n",
+					fi_addr[i], OFI_IDX_MAX_INDEX);
+				return -FI_EINVAL;
+			}
+		}
+	}
+
 	sm2_file_lock(&sm2_av->mmap);
 
 	for (i = 0; i < count; i++, addr = (char *) addr + strlen(addr) + 1) {
