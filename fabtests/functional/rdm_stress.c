@@ -1350,6 +1350,16 @@ int main(int argc, char **argv)
 	opts.num_connections = 16;
 	opts.comp_method = FT_COMP_WAIT_FD;
 	opts.av_size = MAX_RPC_CLIENTS;
+	/* The server runs rpc_threads threads on one domain, one endpoint and
+	 * one shared completion queue, and serializes none of it. fi_domain(3)
+	 * on FI_THREAD_DOMAIN -- the fabtests default this test inherited --
+	 * says "Applications must serialize access to all objects under the
+	 * same domain. This includes endpoints, transmit and receive contexts,
+	 * completion queues and counters, address vectors, and registered
+	 * memory regions." So the test was asking for a model it does not obey.
+	 * FI_THREAD_SAFE is what it needs, and fi_domain(3) requires every
+	 * provider to support it, so there is nothing to fall back to. */
+	opts.threading = FI_THREAD_SAFE;
 
 	hints = fi_allocinfo();
 	if (!hints)
