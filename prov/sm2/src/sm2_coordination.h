@@ -210,7 +210,7 @@ void sm2_entry_free(struct sm2_mmap *map, sm2_gid_t gid);
 
 /* Release a slot this process reserved for a peer that never started.  Does
  * nothing to a slot owned by a live endpoint, which is the owner's to free.
- * Takes the file lock. */
+ * Requires the file lock, like sm2_entry_allocate() and sm2_entry_free(). */
 void sm2_entry_drop_reservation(struct sm2_mmap *map, sm2_gid_t gid);
 
 /* Read FI_SM2_UNIVERSE_SIZE once.  Callers that need sm2_universe_size before
