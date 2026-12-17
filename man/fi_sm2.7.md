@@ -554,8 +554,10 @@ one; one bounds a memory-write pattern measured with no provider in it; the
 fourth is what is left after subtracting the other three.  They are nested
 rather than added, and the nesting is the honest way to read them: the ablation
 splits the 15.6 ms gap into 6.2 ms that prefaulting removes and **9.4 ms that
-survives it**, and the projected scan term is a claim about roughly a third of
-that surviving 9.4 ms.
+survives it**, and the projected scan term is a claim about most or all of that
+surviving 9.4 ms.  **Together the three positive parts now account for nearly
+the whole gap**, which is why the remainder below is no longer the large term it
+was.
 
 *Page faults inside the measured interval*
 : **At most 40%**, and both reports behind it say upper bound rather than
@@ -566,14 +568,25 @@ that surviving 9.4 ms.
   feature and nothing in the series prefaults.
 
 *The receive-side scan over claimed boxes*
-: 19% of the gap, **projected rather than observed in this run**.  The
-  per-operation delta is measured -- a two-process ping-pong while other ranks
-  hold *idle* boxes, 0.302 us at 0 boxes rising to 0.395 us at 62, 5 runs,
-  20,000 iterations -- and the 19% is that delta multiplied by this run's
-  receive count, which is arithmetic across two workloads.  It does not overlap
-  the fault term: in-window faults *fall* as boxes rise, 188 at 0 claimed boxes
-  to 81 at 62.  Against the 9.4 ms that survives prefaulting it is about a
-  third.
+: **About half the gap**, and still **projected rather than observed in this
+  run**.  It was published as 19%, which multiplied the per-operation delta by
+  this run's *receive* count.  **The scan count has since been measured and is
+  not the receive count**: one box scan happens per completion read, and this
+  cell makes **3.27 of them per send**, 5 runs on the machine above.  The delta
+  it is multiplied by is still measured elsewhere -- a two-process ping-pong
+  while other ranks hold *idle* boxes, 0.302 us at 0 boxes rising to 0.395 us at
+  62, 5 runs, 20,000 iterations -- and **the cell it is projected into runs at a
+  97% box share**, where a scan that finds an entry copies a payload and a scan
+  of an idle box does not, so the per-operation half of the figure is still
+  assumed rather than measured.  Two further cautions.  **The poll regime is not
+  the same at the two ends of that delta**: the ping-pong makes about 6.5 scans
+  per one-way with no boxes and about one with 62, so the delta is a difference
+  between two poll regimes and not the price of a scan at a fixed poll rate.
+  And because the three positive parts now sum to between 89% and 102% of the
+  gap, **the per-scan cost in the active cell must be at or below the idle
+  measurement** -- arithmetic rather than a measurement, and the only bound
+  anyone has on it.  It does not overlap the fault term: in-window faults *fall*
+  as boxes rise, 188 at 0 claimed boxes to 81 at 62.
 
 *The sender writing into many rings rather than one*
 : Effectively 0%, and it bounds the write pattern rather than the send path.  A
@@ -584,8 +597,10 @@ that surviving 9.4 ms.
   at 63 rings is not measured.
 
 *Unattributed*
-: **At least 41%.**  It is a remainder, and because the fault term above is an
-  upper bound the remainder is a lower bound.
+: **Small, and possibly nothing.**  It is a remainder, and the corrected scan
+  term above leaves between 11% and none of the gap for it.  The page carried
+  "at least 41%" while the scan term was 19%; the measurement that moved the
+  scan term withdraws that.
 
 ## Send shapes that never claim a box
 
