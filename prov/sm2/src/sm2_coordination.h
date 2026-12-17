@@ -86,8 +86,8 @@ extern size_t sm2_fbox_size;
  * through boxes, and at many peers that traffic is slower than the FIFO, not
  * faster. The low default is not only a memory decision - it is the bound on
  * that regression, and raising it in a large job removes the bound. The
- * measured figures are at the top of sm2_fbox.h, which is the only place they
- * are kept, so a correction has one site.
+ * measured figures are in fi_sm2(7), which is the only place they are kept,
+ * so a correction has one site.
  */
 #define SM2_FBOX_NUM_MIN     1
 #define SM2_FBOX_NUM_MAX     64

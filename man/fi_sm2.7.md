@@ -1,0 +1,275 @@
+---
+layout: page
+title: fi_sm2(7)
+tagline: Libfabric Programmer's Manual
+---
+{% include JB/setup %}
+
+# NAME
+
+fi_sm2 \- The SM2 Fabric Provider
+
+# OVERVIEW
+
+The SM2 provider is a shared memory provider for Linux systems supporting
+shared memory and the process_vm_readv/process_vm_writev calls.  It carries
+communication between processes on the same system and nothing else; a job
+that also has to reach another node pairs it with a second provider.
+
+Each process owns one region in a coordination file in /dev/shm, holding a
+FIFO queue, a free stack of transfer entries, and the fast box area described
+below.  A message that fits in a transfer entry is copied into an entry and
+handed to the receiver's FIFO; the receiver copies the payload out and returns
+the entry to the sender.  A message too large for an entry is read directly out
+of the sender's address space with one process_vm_readv call, or moved through
+a device IPC handle when the buffer is device memory.
+
+# SUPPORTED FEATURES
+
+The SM2 provider offers the following support:
+
+*Endpoint types*
+: The provider supports only endpoint type *FI_EP_RDM*.
+
+*Endpoint capabilities*
+: Endpoints support the data transfer capabilities *FI_MSG*, *FI_TAGGED* and
+  *FI_ATOMICS*, which can be further defined by *FI_SEND*, *FI_RECV*,
+  *FI_READ*, *FI_WRITE*, *FI_REMOTE_READ* and *FI_REMOTE_WRITE* to limit the
+  direction of operations.  Receive endpoints also support *FI_SOURCE*,
+  *FI_DIRECTED_RECV* and *FI_MULTI_RECV*.  The provider advertises
+  *FI_LOCAL_COMM* only.
+
+*Modes*
+: The provider does not require the use of any mode bits.
+
+*Threading*
+: The provider supports *FI_THREAD_SAFE*.  The fast box is the exception and
+  is single threaded only; see FAST BOX.
+
+*Progress*
+: The provider supports *FI_PROGRESS_AUTO* for control operations and
+  *FI_PROGRESS_MANUAL* for data operations.
+
+*Message ordering*
+: The provider supports *FI_ORDER_SAS*: transfers to one peer are delivered in
+  the order the application issued them.
+
+*Address Format*
+: The SM2 provider uses the address format FI_ADDR_STR, which follows the
+  general format pattern "[prefix]://[addr]".  An address the application
+  supplies in a valid FI_ADDR_STR format (one containing "://") is used as is.
+  Otherwise the provider resolves it as follows:
+
+  (flags & FI_SOURCE) ? src_addr : dest_addr =
+   - if (node && service) : "fi_ns://node:service"
+   - if (service) : "fi_ns://service"
+   - if (node && !service) : "fi_sm2://node"
+   - if (!node && !service) : "fi_sm2://PID"
+
+  The "fi_ns://" prefix signals an address already unique; the "fi_sm2://"
+  prefix signals one that is not, and on endpoint creation the provider
+  appends a unique endpoint name to it.  The prefix is stripped before the
+  name is used, since it cannot appear in a shared memory region name, so
+  addresses differing only in their prefix name the same region.
+
+*MR registration mode*
+: No extra MR modes are required for host memory.  If *FI_HMEM* support is
+  requested, the provider requires *FI_MR_HMEM*.
+
+*Atomic operations*
+: Atomics are supported for host memory.  The *FI_HMEM* endpoint does not
+  advertise *FI_ATOMICS*.  The inject size reported in the transmit attributes
+  is the atomic inject size, which is laid out against the smallest transfer
+  entry the provider accepts (4096 bytes) less the sm2 and atomic headers, and
+  therefore does not grow when *FI_SM2_XFER_ENTRY_SIZE* is raised.
+
+# FAST BOX
+
+A fast box is a ring buffer owned by one sender-receiver pair and living in
+the receiver's region.  The sender writes a header and the payload into the
+ring and is finished; the receiver copies the payload out and releases the
+slot by advancing a read offset it publishes once per poll batch.  This
+replaces the transfer entry round trip for inject-sized sends, removing both
+FIFO traversals and the atomic read-modify-writes that go with them.  It is
+modelled on the Open MPI btl/sm fast box.
+
+The fast box is off by default and is enabled with *FI_SM2_FBOX=1*.  It is not
+a general small-message optimisation, and whether it helps or hurts depends on
+the peer count, the message size, the architecture and the shape of the send
+loop.  Read this section before turning it on.
+
+## Measured envelope
+
+Unless stated otherwise, every figure below comes from the same workload: an
+all-to-all between forked processes on one aarch64 machine (c7gn, 64 cores),
+512 messages per peer per run, so 1024 messages at 2 peers up to 2,064,384 at
+64 peers, median of 5 runs per cell, every cell having delivered every message
+it sent.  Peer count and payload are the only things varied.
+
+Wall time with the fast box divided by wall time without it, so below 1.00 is
+a win:
+
+|         | 2 peers | 4 peers | 8 peers | 16 peers | 32 peers | 64 peers |
+|---------|---------|---------|---------|----------|----------|----------|
+| 1 B     | 0.67    | 0.60    | 0.83    | 0.93     | 1.00     | 1.01     |
+| 64 B    | 0.72    | 0.63    | 0.87    | 0.97     | 1.01     | 1.02     |
+| 1 KiB   | 0.86    | 0.84    | 0.98    | 1.01     | 1.02     | 1.04     |
+| 4 KiB   | 0.93    | 0.95    | 1.00    | 1.00     | 1.02     | 1.02     |
+
+The best case is a small all-to-all rather than a two-process ping-pong: at 2
+and 4 peers the box takes 28% to 40% off total wall time at 1 and 64 bytes.
+That is the case to reach for.
+
+The peer count at which the win ends depends on the message size, and there is
+no single number to quote.  From the same runs, the box is faster out to 16
+peers at 1 byte, 8 peers at 64 bytes, 4 peers at 1 KiB and 4 peers at 4 KiB.
+"Faster to 16 peers" is therefore true at one byte and at no other size
+measured.  A job sending kilobytes to eight peers is already past the turn and
+should leave the box off.  At 64 peers the box ranges from break-even to 4.4%
+slower across the four sizes.
+
+On x86_64 the box is slower at every size measured, and the loss grows with
+size: 0.040 us worse at 1 and 8 bytes and 0.080 us worse at 1 KiB, where the
+same sizes gain 0.090 to 0.270 us on Graviton.  Those are two-process ping-pong
+latencies rather than the all-to-all above, and they are not the measurement
+of the author of this page.  That architecture difference is why the gate ships
+off.
+
+## What the slot count costs
+
+Raising *FI_SM2_FBOX_NUM* is the obvious response to the win shrinking with
+peer count, and it is the wrong one.  In the workload above at 64 peers, with
+the slot count varied in place of the peer count, the default of 4 slots is
+within run-to-run spread of no fast box at all, 16 slots is 9.9% slower and 64
+slots is 54.5% slower.  The slot count decides how much of the traffic goes
+through boxes, and at 64 peers box traffic is the slower path, so a higher cap
+buys more of the slower path.
+
+Each reserved slot also costs one 4 KiB page of the coordination file per
+region: 16 KiB per region at the default and 256 KiB at 64 slots.  That figure
+was measured as the resident-size delta of a 2-peer run sending one message
+with the box off (4096, 4267 and 4224 bytes across three deltas), so it is a
+property of the reservation and does not grow with the length of the run.
+
+As far as the 54.5% has been taken apart, in the same all-to-all:
+
+*Page faults inside the measured interval*
+: 40%.  Prefaulting every ring page before timing removes 6.2 ms of the 15.6 ms
+  gap with delivery unchanged.  5 runs, 2,064,384 messages per run.
+
+*The receive-side scan over claimed boxes*
+: 19%.  Measured fault-free, and in-window faults fall from 188 at 0 claimed
+  boxes to 81 at 62, so this does not overlap the 40%.  5 runs, 20,000
+  iterations per run.
+
+*The sender writing into many rings rather than one*
+: Effectively 0%.  A standalone benchmark of that write pattern, with no
+  provider and nothing to drain, gives 5.67 to 6.13 ns per write from 1 ring to
+  63 and is not monotone in between.  20,000,000 writes per cell, pinned to one
+  core, pages prefaulted.  At most 0.37 ns per send, under 0.1% of the gap.
+
+*Unattributed*
+: 41%.
+
+## Send shapes that never claim a box
+
+The box only helps a program whose sends can claim one, and several common
+shapes cannot:
+
+  - The *FI_ORDER_SAS* rule sits ahead of the claim.  While this endpoint has a
+    transfer entry outstanding on a peer's FIFO, every send to that peer is
+    routed to the FIFO and never reaches the claim.  A program that issues
+    several sends to one peer before reading its completion queue, which is
+    what a nearest-neighbour exchange does, therefore never claims a box and
+    runs at FIFO speed.  Driven: 62 processes sending concurrently to one
+    receiver claimed 19 boxes between them with 64 slots free, and claimed all
+    62 once the claims were serialised, over 48 claim messages per process.
+  - A box is claimed only after *FI_SM2_FBOX_THRESHOLD* inject sends to that
+    peer, so a program that sends a handful of messages to each of many peers
+    never reaches the threshold.
+  - Only the inject protocol is routed through a box, and the routing happens
+    after protocol selection, so anything large enough to take the
+    process_vm_readv or IPC path keeps that path.
+  - A peer finding all *FI_SM2_FBOX_NUM* slots taken in a region, or an
+    endpoint already holding *FI_SM2_FBOX_OUT_MAX* boxes, keeps using the FIFO.
+
+With the box off, the FIFO path is the unmodified one plus a load of the gate
+flag and a predicted branch where the box would have been taken.
+
+## What is not known
+
+  - 41% of the 54.5% cost at 64 slots is not attributed to anything.
+  - The envelope is bounded by what was measured: four payload sizes and six
+    peer counts, on one machine, one core count and one architecture.  Nothing
+    is measured between those points, on other Graviton generations, or at
+    other core counts, and the turn is close enough to 1.00 at 8 and 16 peers
+    that a different machine may put it elsewhere.
+  - The x86_64 figures are ping-pong latencies from another measurement, so
+    the x86_64 all-to-all case has no number here at all.
+  - The box is not exercised with *FI_HMEM*; device memory with the box
+    enabled is untested.
+  - The box is single threaded only.  The provider advertises
+    *FI_THREAD_SAFE*, and that claim is not tested with the box enabled.
+
+# LIMITATIONS
+
+The SM2 provider has hard-coded maximums for supported queue sizes and data
+transfers.  These values are reflected in the related fabric attribute
+structures.
+
+Every process sharing a host must agree on the transfer entry size and the
+number of transfer entries.  A process whose layout differs from the one
+already in the coordination file is refused, with the region size it expected
+and the region size it found named in the error.
+
+# RUNTIME PARAMETERS
+
+The *sm2* provider checks for the following environment variables:
+
+*FI_SM2_XFER_ENTRY_SIZE*
+: Size in bytes of one transfer entry.  A message of up to this size less the
+  sm2 header is copied into shared memory; a larger one is read out of the
+  sender with a process_vm_readv call per message.  Every process sharing a
+  host must use the same value.  Range [4096, 1048576].  Default 4160
+
+*FI_SM2_NUM_XFER_ENTRIES*
+: Number of transfer entries each peer owns.  Entry size times this count is
+  what each peer costs in /dev/shm.  Every process sharing a host must use the
+  same value.  Range [8, 1048576].  Default 1024
+
+*FI_SM2_FBOX*
+: Carry inject sends in a per-peer fast box instead of a transfer entry round
+  trip.  Not a general small-message win: it is worth the most in a small
+  all-to-all, the peer count where it stops winning depends on the message
+  size, it is slower at every size measured on x86_64, and it only helps a
+  program whose sends can claim a box.  Read FAST BOX before setting this.
+  Default false
+
+*FI_SM2_FBOX_NUM*
+: Fast box slots reserved in each peer region.  This is a cap on how many peers
+  can hold a box at once rather than an allocation; slots are claimed lazily,
+  and each reserved slot costs one page of the coordination file per region.
+  Raising it can cost a great deal of performance at many peers.  See FAST BOX
+  for what it costs.  Range [1, 64].  Default 4
+
+*FI_SM2_FBOX_THRESHOLD*
+: Inject sends to one peer before a fast box slot is claimed in that peer's
+  region.  Range [1, 1048576].  Default 16
+
+*FI_SM2_FBOX_OUT_MAX*
+: Fast boxes this endpoint will claim across all peers.  Range [1, 256].
+  Default 8
+
+*FI_SM2_FBOX_TRACE*
+: Print the fast box entry discriminator's input and verdict for every entry
+  the receive path handles.  Default false
+
+*FI_SM2_INLINE_COPY_MAX*
+: Largest payload copied inline rather than through the generic memory
+  registration copy path, in bytes.  0 disables the inline path.  Default 1024
+
+# SEE ALSO
+
+[`fabric`(7)](fabric.7.html),
+[`fi_provider`(7)](fi_provider.7.html),
+[`fi_getinfo`(3)](fi_getinfo.3.html)

@@ -413,8 +413,8 @@ SM2_INI
 			"decides how much traffic goes through boxes and at "
 			"many peers box traffic is the slower path. The "
 			"default is low because a low cap is what bounds that "
-			"regression. The measured figures are at the top of "
-			"sm2_fbox.h, which is the only place they are kept. "
+			"regression. The measured figures are in fi_sm2(7), "
+			"which is the only place they are kept. "
 			"Range: [%d, %d]. Default: %d",
 			SM2_FBOX_NUM_MIN, SM2_FBOX_NUM_MAX,
 			SM2_FBOX_NUM_DEFAULT);
@@ -441,9 +441,10 @@ SM2_INI
 			"also only helps a program that interleaves peers or "
 			"drains as it goes, because a sender with an entry "
 			"still outstanding to a peer never claims that peer's "
-			"box. THE MEASURED ENVELOPE IS AT THE TOP OF "
-			"sm2_fbox.h and is the only place the figures are "
-			"kept; read it before turning this on (default: no)");
+			"box. THE MEASURED ENVELOPE IS IN fi_sm2(7), the FAST "
+			"BOX section, and that is the only place the figures "
+			"are kept; read it before turning this on "
+			"(default: no)");
 	if (!fi_param_get_bool(&sm2_prov, "fbox", &val) && val) {
 		if (!sm2_fbox_fits()) {
 			FI_WARN(&sm2_prov, FI_LOG_CORE,
@@ -475,7 +476,7 @@ SM2_INI
 				"1 byte, 8 peers at 64 bytes, 4 peers at "
 				"1 KiB, break-even or worse above that, and "
 				"slower at every size on x86_64; see "
-				"sm2_fbox.h\n");
+				"fi_sm2(7)\n");
 		}
 	}
 

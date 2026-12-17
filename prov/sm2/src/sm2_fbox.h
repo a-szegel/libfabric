@@ -48,101 +48,21 @@
  * single plain store.  The sender reads that offset only when it runs short of
  * room.  No atomic read-modify-write on either path after the one-time claim.
  *
- * WHEN THIS IS WORTH TURNING ON. Read this before setting FI_SM2_FBOX=1; the
- * box is not a general small-message optimisation and "small messages" is the
- * wrong description of what it helps.
+ * WHEN THIS IS WORTH TURNING ON. Read fi_sm2(7) before setting FI_SM2_FBOX=1.
+ * The box is not a general small-message optimisation, "small messages" is the
+ * wrong description of what it helps, and it is a LOSS outside a narrow
+ * envelope: past a peer count that depends on the message size, at every size
+ * measured on x86_64, and in any program whose send loop cannot claim a box.
  *
- * THIS FILE IS THE ONE PLACE THE NUMBERS LIVE. The parameter descriptions in
- * sm2_init.c carry the warning and point here, so a figure that needs
- * correcting has a single site rather than three. prov/sm2 has no man page; if
- * one is ever written (prov/shm has man/fi_shm.7.md) this block is what moves
- * into it.
- *
- * EVERY FIGURE BELOW CARRIES ITS SAMPLE COUNT AND WHAT ITS TIMED WINDOW HELD
- * CONSTANT. Three earlier versions of these numbers were artefacts of sample
- * count or run length rather than of the code, each one a short timed interval
- * under a table that happened to look monotone, so a figure without its
- * sample count is not reportable here.
- *
- * WHERE IT IS WORTH THE MOST, which is not where the series leads. The best
- * case measured is a SMALL all-to-all, not the two-process pingpong the
- * commits quote microseconds from: at 2 and 4 peers the box takes 28% to 40%
- * off total wall time, 0.60 to 0.72 of the no-box run at one and 64 bytes.
- * That is the case to reach for.
- *
- * The win shrinks as the peer count rises, and how far it reaches depends on
- * the message size. Wall time with the box against wall time without it,
- * aarch64 (c7gn, 64 cores), all-to-all:
- *
- *   samples per cell: 512 messages per peer, so 1024 messages at 2 peers up
- *     to 2,064,384 at 64 peers; median of 5 runs per cell
- *   held constant: messages per peer, payload, core count, the harness, and
- *     that every cell delivered every message it sent
- *   varied: peer count and payload only
- *
- *            2 peers  4 peers  8 peers  16 peers  32 peers  64 peers
- *      1 B     0.67     0.60     0.83      0.93      1.00      1.01
- *     64 B     0.72     0.63     0.87      0.97      1.01      1.02
- *   1 KiB      0.86     0.84     0.98      1.01      1.02      1.04
- *   4 KiB      0.93     0.95     1.00      1.00      1.02      1.02
- *
- * THE PEER COUNT WHERE THE WIN ENDS DEPENDS ON THE MESSAGE SIZE, and there is
- * no single number to quote. The bigger the message, the fewer peers it
- * survives:
- *
- *   1 B    wins to 16 peers
- *   64 B   wins to 8 peers
- *   1 KiB  wins to 4 peers
- *   4 KiB  wins to 4 peers
- *
- * So "wins to 16 peers" is true only at one byte. A job sending kilobytes to
- * eight peers is already past the turn and should leave this off.
- *
- * On x86_64 it is a LOSS at every size measured, growing with size:
- * 0.040 us worse at 1 and 8 bytes and 0.080 us worse at 1 KiB, where the same
- * sizes gain 0.090 to 0.270 us on Graviton. That architecture difference is
- * why the gate ships off. Those two-process figures are pingpong latency and
- * not the all-to-all above, and are not this author's measurement.
- *
- * WHAT FI_SM2_FBOX_NUM COSTS, since raising it is the obvious and wrong
- * response to the win shrinking with peer count. Same run, 64 peers, against
- * no fast box: the default of 4 slots is within noise, 16 slots is 10% slower
- * and 64 slots is 55% slower, because the slot count decides how much traffic
- * goes through boxes and at 64 peers box traffic is the slower path. Each
- * reserved slot also costs one page per region, 16 KiB per region at the
- * default against 256 KiB at 64. Same samples and controls as the table
- * above, with the slot count varied instead of the peer count.
- *
- * Where that 55% goes, as far as it has been taken apart:
- *
- *   40%  page faults taken inside the measured interval. Prefaulting every
- *        ring page before timing removes 6.2 ms of the 15.6 ms gap, delivery
- *        unchanged. 5 runs per cell, 2,064,384 messages per run.
- *   19%  the receive-side scan below. Measured fault-free - in-window faults
- *        fall from 188 at 0 claimed boxes to 81 at 62 - so it does not
- *        overlap the 40%. 5 runs per cell, 20,000 iterations per run.
- *    0%  the sender writing into many rings rather than one. A standalone
- *        benchmark of that write pattern - no provider, no IPC, nothing to
- *        drain - gives 5.67 to 6.13 ns per write from 1 ring to 63, and is
- *        NON-MONOTONE in between: 16 and 32 rings are the fastest cells.
- *        20,000,000 writes per cell, pinned to one core, pages prefaulted,
- *        and the per-write figure holds within 3% between 2,000,000 and
- *        20,000,000 writes, so it is a rate. At most 0.37 ns per send, which
- *        is under 0.1% of the gap. An earlier +53% for this was withdrawn:
- *        the harness that produced it timed a window whose length scaled
- *        with the ring count.
- *   41%  not attributed.
- *
- * It also only helps a program whose SEND SHAPE lets a box be claimed. The
- * FI_ORDER_SAS rule sits ahead of the claim, so while this endpoint has an
- * entry outstanding on a peer's FIFO every send to that peer is routed to the
- * FIFO and never reaches the claim. A program that issues several sends to one
- * peer before reading its completion queue - a nearest-neighbour exchange, the
- * commonest shape there is - therefore never claims a box and runs at FIFO
- * speed. Driven: 62 processes sending concurrently to one receiver claimed 19
- * boxes between them with 64 slots free, and claimed all 62 once the claims
- * were serialised, over 48 claim messages per process. The measured win above belongs to programs that interleave
- * peers or drain as they go.
+ * MAN PAGE fi_sm2(7) (man/fi_sm2.7.md) IS THE ONE PLACE THE NUMBERS LIVE.
+ * Its FAST BOX section carries the measured envelope, the workload every
+ * figure came from, what the slot count costs, the send shapes that never
+ * claim a box, and what is not known. The parameter descriptions in
+ * sm2_init.c carry the warning and point there too, so a figure that needs
+ * correcting has a single site. Do not copy a figure back into this file:
+ * three earlier versions of these numbers were artefacts of sample count or
+ * run length, and a figure duplicated here is one that gets corrected in one
+ * place and not the other.
  *
  * Limits taken here, all of them deliberate:
  *   - gated behind FI_SM2_FBOX=1, so the default is the unmodified path plus
@@ -150,9 +70,11 @@
  *   - single threaded only;
  *   - inject protocol only, routed AFTER sm2_select_proto, so CMA and IPC
  *     keep their return leg;
- *   - no FI_ORDER_SAS guarantee between the fast box and the FIFO yet;
- *   - correctness is only claimed for fi_rdm_pingpong and
- *     fi_rdm_tagged_pingpong.
+ *   - FI_HMEM is not exercised with the box enabled, and neither is
+ *     multi-threaded use; fi_sm2(7) says so where a user will read it.
+ *
+ * FI_ORDER_SAS between the box and the FIFO is kept, by the route decision
+ * that returns SM2_FBOX_REROUTE below.
  *
  * Ring entry layout, SM2_FBOX_ALIGNMENT aligned:
  *

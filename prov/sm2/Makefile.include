@@ -31,4 +31,8 @@ src_libfabric_la_SOURCES += $(_sm2_files)
 src_libfabric_la_LIBADD += $(sm2_LIBS)
 endif !HAVE_SM2_DL
 
+prov_install_man_pages += man/man7/fi_sm2.7
+
 endif HAVE_SM2
+
+prov_dist_man_pages += man/man7/fi_sm2.7
