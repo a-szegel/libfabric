@@ -138,8 +138,16 @@ struct sm2_ep_allocation_entry {
  * A process joining an existing coordination file was built from some other
  * version of this library, and the only field it can be sure to find is the
  * one at offset zero.  file_version must therefore stay the first field, and
- * any new field must be appended after the existing ones.  Bump SM2_VERSION
- * whenever this struct or the layout of a peer region changes.
+ * any new field must be appended after the existing ones.
+ *
+ * Bump SM2_VERSION when a joining process cannot detect the change for
+ * itself: a field appended here, a field reordered, or a field whose meaning
+ * changed at the same size.  Do not bump for a change to one of the geometry
+ * numbers below, because each of them is stamped by the creator and checked
+ * by sm2_mmap_check_compatibility(), which refuses the mismatch with a
+ * diagnostic naming both values.  Growing a peer region, changing the entry
+ * size or count, changing the universe size, and growing
+ * struct sm2_ep_allocation_entry are all in that second class.
  */
 struct sm2_coord_file_header {
 	int file_version;
@@ -158,6 +166,16 @@ struct sm2_coord_file_header {
 
 	ptrdiff_t ep_allocation_offset; /* struct sm2_ep_allocation_entry */
 	ptrdiff_t ep_regions_offset; /* struct ep_region */
+
+	/* Stride between allocation table entries, which is
+	 * sizeof(struct sm2_ep_allocation_entry) in the build that created the
+	 * file.  Stamped and checked for the same reason as the two above: a
+	 * joining process strides the table with its own sizeof, so two builds
+	 * that disagree address different bytes for the same gid and write
+	 * over each other's slots.  Unlike the region size this cannot be
+	 * derived from anything else in the file, which is why it has to be
+	 * recorded. */
+	int64_t ep_allocation_entry_size;
 };
 
 #ifdef static_assert

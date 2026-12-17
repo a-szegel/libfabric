@@ -163,6 +163,23 @@ sm2_mmap_check_compatibility(struct sm2_coord_file_header *tmp_header)
 		return -FI_EAVAIL;
 	}
 
+	if (tmp_header->ep_allocation_entry_size !=
+	    (int64_t) sizeof(struct sm2_ep_allocation_entry)) {
+		FI_WARN(&sm2_prov, FI_LOG_AV,
+			"Cannot open the sm2 coordination file because the "
+			"existing file places allocation entries every (%ld) "
+			"bytes but this library's entry is (%ld) bytes, so "
+			"the two builds would address different slots for the "
+			"same gid and write over each other's.\n Every sm2 "
+			"process using the existing file must exit before a "
+			"build with a different allocation entry can run; "
+			"consider removing the existing file: %s\n",
+			(long) tmp_header->ep_allocation_entry_size,
+			(long) sizeof(struct sm2_ep_allocation_entry),
+			SM2_COORDINATION_FILE);
+		return -FI_EAVAIL;
+	}
+
 	our_region_size = (int64_t) sm2_calculate_size_offsets(NULL, NULL);
 	if (tmp_header->ep_region_size != our_region_size) {
 		FI_WARN(&sm2_prov, FI_LOG_AV,
@@ -344,6 +361,7 @@ ssize_t sm2_file_open_or_create(struct sm2_mmap *map_shared)
 	header->file_version = SM2_VERSION;
 	header->ep_region_size = sm2_calculate_size_offsets(NULL, NULL);
 	header->universe_size = (int64_t) sm2_universe_size;
+	header->ep_allocation_entry_size = (int64_t) sizeof(*entries);
 	header->ep_allocation_offset = sizeof(*header);
 	header->ep_regions_offset = header->ep_allocation_offset +
 				    (sm2_universe_size * sizeof(*entries));

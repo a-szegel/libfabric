@@ -75,7 +75,15 @@
 #define SM2_IOV_LIMIT		4
 #define SM2_PREFIX		"fi_sm2://"
 #define SM2_PREFIX_NS		"fi_ns://"
-#define SM2_VERSION		3
+/*
+ * Coordination file format version.  Allocated by landing order across all of
+ * sm2, not per branch: 4 belongs to the fast-box series, so this takes 5.
+ * A bump is only needed for a change a joining process cannot detect for
+ * itself.  Every geometry number the file's addressing depends on is now
+ * stamped in the header and checked by sm2_mmap_check_compatibility(), so a
+ * change to one of those refuses with its own diagnostic and needs no bump.
+ */
+#define SM2_VERSION		5
 #define SM2_IOV_LIMIT		4
 
 /*
