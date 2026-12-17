@@ -115,6 +115,22 @@ def test_rdm_tagged_bw_oob_sync(cmdline_args):
     test = ClientServerTest(cmdline_args, "fi_rdm_tagged_bw -b", "short")
     test.run()
 
+
+# The same mode on the second of the three binaries that reach bw_rx_loop().
+# fi_msg_bw is the third and gets no case: it cannot be driven into this mode
+# at all. shm and sm2 refuse a FI_EP_MSG endpoint at fi_getinfo (-61), and on
+# tcp the run dies at "fi_connect(): ret=-22 (Invalid argument)" before the
+# sweep begins, identically with and without the slot fix, because -b forces
+# out-of-band address exchange and a connection-oriented endpoint has nothing
+# to exchange that way. So the mode needs an RDM endpoint, and these two cases
+# are all of it.
+@pytest.mark.pr_ci
+@pytest.mark.functional
+def test_rdm_bw_oob_sync(cmdline_args):
+    from common import ClientServerTest
+    test = ClientServerTest(cmdline_args, "fi_rdm_bw -b", "short")
+    test.run()
+
 @pytest.mark.parametrize("iteration_type",
                          [pytest.param("short", marks=pytest.mark.short),
                           pytest.param("standard", marks=pytest.mark.standard)])
