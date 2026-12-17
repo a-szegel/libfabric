@@ -185,6 +185,7 @@ nobase_dist_config_DATA = \
 	pytest/default/test_multinode.py \
 	pytest/default/test_multi_recv.py \
 	pytest/default/test_rdm.py \
+	pytest/default/test_rdm_stress.py \
 	pytest/default/test_recv_cancel.py \
 	pytest/default/test_rma_bw.py \
 	pytest/default/test_rma_pingpong.py \
@@ -243,6 +244,7 @@ nobase_dist_config_DATA = \
 	pytest/sm2/conftest.py \
 	pytest/sm2/sm2_common.py \
 	pytest/sm2/test_rdm.py \
+	pytest/sm2/test_rdm_stress.py \
 	pytest/sm2/test_av.py \
 	pytest/sm2/test_cntr.py \
 	pytest/sm2/test_cq.py \
