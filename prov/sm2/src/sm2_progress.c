@@ -841,6 +841,9 @@ static inline void sm2_progress_return(struct sm2_ep *ep,
 		}
 	}
 
+	/* FI_ORDER_SAS, second half: this entry is home, so the peer it went
+	 * to no longer holds anything of ours and its box may be used again. */
+	sm2_fifo_out_release(ep, xfer_entry);
 	smr_freestack_push(sm2_freestack(ep->self_region), xfer_entry);
 }
 
