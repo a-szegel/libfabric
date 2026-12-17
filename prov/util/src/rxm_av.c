@@ -369,6 +369,15 @@ static int rxm_av_insertsym(struct fid_av *av_fid, const char *node,
 	count = ret;
 	ret = ofi_ip_av_insertv(&av->util_av, addr, addrlen, count, fi_addr,
 				flags, context);
+	if (ret < 0) {
+		/* Nothing was inserted, so fi_addr holds whatever the caller
+		 * passed in and resolving peers from it reads addresses this
+		 * AV does not have.  rxm_av_insert() already returns here;
+		 * this path did not, and only did not crash because nothing
+		 * made ofi_ip_av_insertv() refuse. */
+		free(addr);
+		return ret;
+	}
 	if (ret > 0 && ret < count)
 		count = ret;
 
