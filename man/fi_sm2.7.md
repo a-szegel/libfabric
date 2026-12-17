@@ -183,6 +183,18 @@ a single two-peer ratio is worth little at any length, because with both
 processes pinned the box arm reproduces to 0.3% while the no-box arm it is
 divided by varies by 6% to 9% run to run.
 
+**How much of the scatter in these tables is the no-box arm, by peer count.**
+Every ratio here divides by a no-box run, and that run's own variation falls as
+the pair count rises: pinned, at one byte, 20 runs per cell, its coefficient of
+variation is 6.6% at 2 peers, 4.2% at 4, 3.2% at 8, 2.0% at 16 and 1.1% at 32,
+close to falling as the square root of the pair count.  A figure from five runs
+therefore carries about 3% of its own value from the baseline alone at 2 peers,
+1.4% at 8 and 0.9% at 16.  **So the two-peer column is the one whose scatter is
+mostly the yardstick's**, and the rest of each table is limited by what it
+measures rather than by what it is divided by.  This bounds how much a figure
+moves when nothing changes and says nothing about whether it is right: a cell
+can be reproducible and still measure the wrong thing.
+
 What x86_64 does lose is the two-process ping-pong, and that is the shape the
 figures this page used to carry came from.  A ping-pong also cannot reach the
 stall described under OVERSUBSCRIPTION: its receiver has consumed the previous
