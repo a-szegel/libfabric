@@ -960,6 +960,18 @@ static int reap_client(uint32_t id)
 	}
 	if (WIFEXITED(status) && WEXITSTATUS(status)) {
 		FT_ERR("client %u exited %d", id, WEXITSTATUS(status));
+		/* A client that could not get the provider at all is this run
+		 * being skipped, not failing, and the runner knows that: it
+		 * reads ENODATA and ENOSYS as "not available here" and
+		 * everything else as a failure. Only the parent's own code
+		 * reaches the runner, so flattening these to -FI_EOTHER made
+		 * every machine without the provider report a red run instead
+		 * of a skip -- which is every machine for a provider that is
+		 * absent, and today is every machine for sm2, which advertises
+		 * no RMA. Any other exit code stays a failure. */
+		if (WEXITSTATUS(status) == FI_ENODATA ||
+		    WEXITSTATUS(status) == FI_ENOSYS)
+			return -WEXITSTATUS(status);
 		return -FI_EOTHER;
 	}
 	return 0;
