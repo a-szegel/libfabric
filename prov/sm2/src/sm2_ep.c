@@ -372,10 +372,11 @@ static int sm2_ep_close(struct fid *fid)
 	if (sm2_fbox_enabled)
 		FI_WARN(&sm2_prov, FI_LOG_EP_CTRL,
 			"sm2 fast box PROTOTYPE: fbox_sent=%lu fbox_recvd=%lu "
-			"fifo_inject_sent=%lu\n",
+			"fifo_inject_sent=%lu boxes_held=%zu capped=%lu\n",
 			(unsigned long) ep->fbox_sent,
 			(unsigned long) ep->fbox_recvd,
-			(unsigned long) ep->fifo_sent);
+			(unsigned long) ep->fifo_sent, ep->fbox_out_count,
+			(unsigned long) ep->fbox_capped);
 
 	/* Which copy path ran. Printed whether or not the fast box is on,
 	 * because the receive side copy is shared with the FIFO path. */

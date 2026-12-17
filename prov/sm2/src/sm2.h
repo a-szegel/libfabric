@@ -248,7 +248,7 @@ static inline struct sm2_fbox_meta *sm2_fbox_meta(struct sm2_region *smr,
 						  int idx)
 {
 	return (struct sm2_fbox_meta *) ((char *) smr + smr->fbox_offset +
-					 (size_t) idx * SM2_FBOX_STRIDE);
+					 (size_t) idx * sm2_fbox_stride());
 }
 
 static inline uint8_t *sm2_fbox_ring(struct sm2_region *smr, int idx)
@@ -309,8 +309,9 @@ struct sm2_fbox_out {
 	struct sm2_fbox_meta *meta;
 	uint64_t start;
 	uint64_t end;
+	uint64_t sends;	  /* inject sends to this peer, until a box is held */
 	uint16_t seq;
-	bool tried;
+	bool tried;	  /* asked for a box and was refused; never ask again */
 };
 
 /* PROTOTYPE (FI_SM2_FBOX): per-box receive state, private to this process. */
@@ -339,8 +340,10 @@ struct sm2_ep {
 	uint64_t fbox_recvd;
 	uint64_t fifo_sent;
 	struct sm2_fbox_out fbox_out[SM2_MAX_UNIVERSE_SIZE];
-	struct sm2_fbox_in fbox_in[SM2_FBOX_NUM];
+	struct sm2_fbox_in fbox_in[SM2_FBOX_NUM_MAX];
 	int fbox_in_count;
+	size_t fbox_out_count;	 /* boxes this endpoint holds, against the cap */
+	uint64_t fbox_capped;	 /* sends that wanted a box and could not have one */
 };
 
 /* PROTOTYPE (FI_SM2_FBOX): set from FI_SM2_FBOX at provider init.  Off by
