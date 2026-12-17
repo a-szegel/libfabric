@@ -248,6 +248,7 @@ nobase_dist_config_DATA = \
 	pytest/shm/test_multi_recv.py \
 	pytest/shm/test_resmgmt.py \
 	pytest/shm/test_rdm.py \
+	pytest/shm/test_rdm_stress.py \
 	pytest/shm/test_rma_tx_completion.py \
 	pytest/shm/test_rma_bw.py \
 	pytest/shm/test_rma_pingpong.py \
