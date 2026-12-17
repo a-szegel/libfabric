@@ -258,10 +258,12 @@ int sm2_av_open(struct fid_domain *domain, struct fi_av_attr *attr,
 	util_attr.context_len = 0;
 	util_attr.flags = 0;
 	if (attr->count > SM2_MAX_UNIVERSE_SIZE) {
-		FI_INFO(&sm2_prov, FI_LOG_AV, "count %d exceeds max peers\n",
-			(int) attr->count);
+		FI_WARN(&sm2_prov, FI_LOG_AV,
+			"AV count %zu exceeds the %d peers one sm2 "
+			"coordination file holds\n",
+			attr->count, SM2_MAX_UNIVERSE_SIZE);
 		free(sm2_av);
-		return -FI_ENOSYS;
+		return -FI_ENOSPC;
 	}
 
 	ret = ofi_av_init(util_domain, attr, &util_attr, &sm2_av->util_av,
