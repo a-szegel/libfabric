@@ -268,6 +268,7 @@ static size_t sm2_param_get_size(const char *name, const char *env_name,
 static void sm2_init_env(void)
 {
 	size_t value;
+	char *dir;
 
 	value = sm2_param_get_size("xfer_entry_size", "FI_SM2_XFER_ENTRY_SIZE",
 				   SM2_XFER_ENTRY_SIZE_MIN,
@@ -284,11 +285,15 @@ static void sm2_init_env(void)
 
 	sm2_inject_size = sm2_xfer_entry_size - sizeof(struct sm2_xfer_hdr);
 
+	if (!fi_param_get_str(&sm2_prov, "coordination_dir", &dir))
+		sm2_set_coordination_dir(dir);
+
 	FI_INFO(&sm2_prov, FI_LOG_CORE,
 		"xfer entry size %zu, inject size %zu, %zu entries per peer, "
-		"region size %zu\n",
+		"region size %zu, coordination dir %s\n",
 		sm2_xfer_entry_size, sm2_inject_size, sm2_num_xfer_entries,
-		sm2_calculate_size_offsets(NULL, NULL));
+		sm2_calculate_size_offsets(NULL, NULL),
+		sm2_get_coordination_dir());
 }
 
 struct fi_provider sm2_prov = {
@@ -324,6 +329,14 @@ SM2_INI
 			"same value. Range: [%d, %d]. Default: %d",
 			SM2_NUM_XFER_ENTRIES_MIN, SM2_NUM_XFER_ENTRIES_MAX,
 			SM2_NUM_XFER_ENTRIES_DEFAULT);
+	fi_param_define(&sm2_prov, "coordination_dir", FI_PARAM_STRING,
+			"Directory holding the coordination file that peers "
+			"use to find each other. Processes that set different "
+			"directories cannot see each other, which is how a "
+			"test run isolates itself from everything else on the "
+			"host. Unset means the shared default, so leaving it "
+			"alone changes nothing. Default: %s",
+			SM2_COORDINATION_DIR_DEFAULT);
 
 	sm2_init_env();
 

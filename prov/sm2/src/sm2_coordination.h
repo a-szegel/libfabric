@@ -145,6 +145,13 @@ ssize_t sm2_entry_allocate(const char *name, struct sm2_mmap *map,
 			   sm2_gid_t *gid, bool self);
 void sm2_entry_free(struct sm2_mmap *map, sm2_gid_t gid);
 
+/* The shared path every sm2 build used before the directory was a parameter,
+ * and still the default. It is here rather than in sm2_coordination.c because
+ * the parameter's own help text quotes it. */
+#define SM2_COORDINATION_DIR_DEFAULT "/dev/shm"
+
+int sm2_set_coordination_dir(const char *dir);
+const char *sm2_get_coordination_dir(void);
 ssize_t sm2_file_open_or_create(struct sm2_mmap *map_shared);
 void sm2_file_lock(struct sm2_mmap *map);
 void sm2_file_unlock(struct sm2_mmap *map);
