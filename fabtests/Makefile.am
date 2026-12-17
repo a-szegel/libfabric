@@ -174,6 +174,7 @@ nobase_dist_config_DATA = \
 	test_configs/lnx/all.test \
 	pytest/pytest.ini \
 	pytest/options.yaml \
+	pytest/requirements.txt \
 	pytest/conftest.py \
 	pytest/common.py \
 	pytest/default/test_av.py \

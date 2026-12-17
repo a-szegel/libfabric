@@ -50,8 +50,21 @@ done
 installed=" $installed "
 dist=" $dist "
 
+# Files the harness needs that the extension match below does not catch, named
+# one at a time on purpose. The alternative is a wider extension match, and a
+# wider match fails the build on every .txt and .md anybody drops anywhere in
+# these directories -- files that are nobody's business here. A named entry
+# says what it covers and covers nothing else.
+#
+#   pytest/requirements.txt  the harness's own declared dependencies. Without
+#                            it an installed fabtests cannot run
+#                            "pip install -r requirements.txt" against itself.
+named_data="pytest/requirements.txt"
+
 missing=0
+stale=0
 checked_data=0
+checked_named=0
 checked_scripts=0
 
 for f in $(cd "$srcdir" && find pytest test_configs -type f \
@@ -59,6 +72,24 @@ for f in $(cd "$srcdir" && find pytest test_configs -type f \
 		   -o -name '*.json' -o -name '*.ini' -o -name '*.yaml' \) \
 		2>/dev/null | grep -v __pycache__ | sort); do
 	checked_data=$((checked_data + 1))
+	case "$installed" in
+	*" $f "*) ;;
+	*)
+		echo "$f is not in nobase_dist_config_DATA: it will not be installed" >&2
+		missing=$((missing + 1))
+		;;
+	esac
+done
+
+for f in $named_data; do
+	# A named entry that no longer exists in the tree is a stale list, not a
+	# pass: it would quietly stop checking anything.
+	if [ ! -f "$srcdir/$f" ]; then
+		echo "$f is named in this check and not in the tree: the named list is stale" >&2
+		stale=$((stale + 1))
+		continue
+	fi
+	checked_named=$((checked_named + 1))
 	case "$installed" in
 	*" $f "*) ;;
 	*)
@@ -92,12 +123,19 @@ if [ "$checked_data" -eq 0 ] || [ "$checked_scripts" -eq 0 ]; then
 	exit 2
 fi
 
+if [ "$stale" -gt 0 ]; then
+	echo "check-data-list: $stale named file(s) are not in the tree; fix the" \
+	     "named list in this script" >&2
+	exit 2
+fi
+
 if [ "$missing" -gt 0 ]; then
 	echo "check-data-list: $missing file(s) of" \
-	     "$((checked_data + checked_scripts)) would be dropped by the build" >&2
+	     "$((checked_data + checked_named + checked_scripts))" \
+	     "would be dropped by the build" >&2
 	exit 1
 fi
 
-echo "check-data-list: all $checked_data data files are installed and all" \
-     "$checked_scripts scripts are distributed"
+echo "check-data-list: all $checked_data data files and $checked_named named" \
+     "file(s) are installed, and all $checked_scripts scripts are distributed"
 exit 0
