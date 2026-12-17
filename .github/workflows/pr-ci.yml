@@ -69,6 +69,34 @@ jobs:
           make -j 2 AM_CFLAGS="-Wall -Werror"; make install
           DISTCHECK_CONFIGURE_FLAGS="${{ env.OFI_PROVIDER_FLAGS }}" make -j 2 distcheck
           $PWD/install/bin/fi_info -l
+          # fabtests, installed, so the checks below read the tree that
+          # ships rather than the source tree. --prefix is required:
+          # without it fabtests installs to /usr/local and make install
+          # fails.
+          cd fabtests
+          ./autogen.sh
+          ./configure --prefix=$PWD/../install --with-libfabric=$PWD/../install
+          make -j 2
+          make install
+          # Every built test binary must be named by a command some
+          # collected case composes, or be in scripts/binaries-named.txt
+          # with a reason. The harness composes its own case list here and
+          # needs no hosts. From the INSTALLED pytest tree: a list
+          # composed in the source tree includes files that were never
+          # installed, which would make this weaker than the tree it
+          # checks.
+          SCRIPTS=$PWD/scripts
+          PYTESTDIR=$PWD/../install/share/fabtests/pytest
+          for p in default sm2 shm efa; do
+            (cd $PYTESTDIR && PYTHONPATH=$SCRIPTS python3 -m pytest -q \
+              -p collect_invocation_cases --provider $p \
+              --server-id 127.0.0.1 --client-id 127.0.0.1 \
+              --cases-out /tmp/$p-cases.tsv $p) || true
+          done
+          python3 scripts/check_binary_is_named.py \
+            $PWD/../install/bin . --expected scripts/binaries-named.txt \
+            /tmp/default-cases.tsv /tmp/sm2-cases.tsv /tmp/shm-cases.tsv \
+            /tmp/efa-cases.tsv
       - name: Upload build logs
         if: failure()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

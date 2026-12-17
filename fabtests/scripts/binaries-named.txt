@@ -1,0 +1,28 @@
+# Built test binaries that no collected pytest case names, each with the reason
+# it is here. check_binary_is_named.py refuses an ADDITION to this list and
+# passes a REMOVAL -- a new unrun binary is the defect; one that has gained a
+# case is the point. When a shim lands, delete its line in the same commit.
+#
+# man/fabtests.7.md, "Tests the pytest harness does not run", has the detail.
+#
+# The list covers what a default build produces. A --with-ze build adds three
+# more that no case names -- fi_xe_rdmabw, fi_xe_mr_reg, xe_memcopy -- and two
+# further ones when verbs headers are also present, xe_rdmabw and xe_mr_reg
+# (Makefile.am, the HAVE_ZE_DEVEL block). They are not missing coverage. They
+# are device-path tools: they open a Level-Zero device and move dmabuf memory
+# over it, so they need an Intel GPU and, for the verbs pair, an RDMA NIC. This
+# project has neither, and no pytest case or shell runner names any of the five.
+# cuda_check_dmabuf sits in the same directory, is built unconditionally, and IS
+# named (pytest/efa/efa_common.py) -- that is the difference a reader looks for.
+# So if a --with-ze build is ever added here, these five are expected, not new
+# defects; give each a line with this reason rather than hunting for a case.
+ep_close_eq_events      # FI_EP_MSG only; shim proposed
+fi_loopback             # shim proposed
+fi_mcast                # fi_getinfo grants FI_MULTICAST, fi_endpoint refuses it
+fi_rdm_deferred_wq      # needs a provider with FI_TRIGGER
+fi_rdm_multi_domain     # fixed bind lands first, then fi_mr_bind upstream
+fi_resmgmt_test         # shim proposed, default and shm only
+fi_rma_tx_completion    # shim proposed, default and shm only (sm2 has no FI_RMA)
+lpp_regression          # the LPP provider's own two-node driver
+pep_close_eq_read       # its getopt has no E; a ClientServerTest adds -E
+sock_test               # benchmarks kernel sockets, not libfabric
