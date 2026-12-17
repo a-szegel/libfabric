@@ -216,16 +216,18 @@ arm's own run-to-run spread:
 | 8 peers | 0.900 | 0.895 | 0.887 | 0.912 | 0.912 |
 | 16 peers | 0.952 | 0.954 | 0.946 | 0.960 | 0.955 |
 
-The no-box arm's own spread in those cells is 1.0% to 4.6% at 8 peers and
-0.8% to 3.4% at 16.  No ring differs from the default by more than 1.3 points
-against a band of 3.4 to 4.6, and the stall counter that sets the floor at two
+Medians of five runs per arm.  The no-box arm's own spread in those cells is
+1.0% to 4.6% at 8 peers and 0.8% to 3.4% at 16, over those same five.  No ring
+differs from the default by more than 1.3 points against a band of 3.4 to
+4.6, and the stall counter that sets the floor at two
 processes
 (*drain_busy*) is zero per send in every one of those cells.  A bigger ring
 does cost memory that is touched -- minor faults in the timed window rise from
 1,621 to 9,341 at 8 peers across that range, and the same figures are
-repeatable to within 5% -- but at these peer counts that cost does not reach
+repeatable to within 5% over those five runs -- but at these peer counts that cost does not reach
 the wall clock.  At 64 peers the same sweep is unreadable: the no-box arm's
-spread there is 32% to 40%, which is wider than any ring effect in the table.
+spread there is 32% to 40% over five runs, which is wider than any ring effect
+in the table.
 
 ## What the slot count costs
 
@@ -298,7 +300,8 @@ stay put and the multiple is the only variable; median of 5, arms rotated.
 
 **With the shipped settings the box mostly stops claiming.**  At 4 ranks on 1
 core, no box is ever claimed: the share goes from 96% at one rank per core to
-zero.  A slot is claimed only at a moment when this endpoint has nothing
+zero, and stays at zero over 300 runs and 1.8 million messages, with the
+sender refusing 0.6 to 1.4 million times per run.  A slot is claimed only at a moment when this endpoint has nothing
 outstanding to that peer, because the ordering rule routes to the FIFO until
 then, and after *FI_SM2_FBOX_THRESHOLD* sends on a machine with no spare core
 that moment does not arrive.  The feature neither helps nor hurts there; it
@@ -319,8 +322,9 @@ claim: at 16 peers with five claiming, each holds its eight boxes and the
 share is 16.5% rather than the 26.5% the slot count alone would give.  **That
 is a property of the traffic and not of the provider.**  Measured on a
 Graviton3 at 8 and 16 peers, one byte, seven runs per cell: the share sits on
-that arithmetic, and it does not fall when claimers are taken away until too
-few are left to fill the slots -- with five of eight ranks claiming the share
+that arithmetic to within 0.03% of the cap -- a standard deviation of 19
+messages in 65,056 over 300 runs, never above the cap -- and it does not fall
+when claimers are taken away until too few are left to fill the slots -- with five of eight ranks claiming the share
 is still 56.7%, and only below that does it come off its ceiling.
 
 **Where the two caps are equal, neither of them forces the total.**  At 16
@@ -342,9 +346,11 @@ starting up finds FIFO traffic outstanding to that peer and reroutes.  The
 dose is the total start skew across the ranks divided by how long the phase
 itself takes; the per-rank microseconds mean nothing on their own, and
 expressed as a fraction two peer counts fall on one curve.  Measured on a
-Graviton3, 4 KiB, 8 and 16 peers, seven runs per dose: a skew under about a
-five-hundredth of a phase is inside the run-to-run band and costs nothing, a
-skew worth a fifth of a phase costs about a twentieth of the boxed messages
+Graviton3, 4 KiB, 8 and 16 peers, seven runs per dose scored against the
+count's own spread over 300: a skew under about a five-hundredth of a phase
+costs under 0.05% of the boxed messages -- too little to resolve at 8 peers and
+just resolvable at 16 -- a skew worth a fifth of a phase costs about a
+twentieth of them
 (5.2% at 8 peers, 4.0% at 16), and a skew as long as the phase costs about a
 sixth of them (17.4% and 10.2%).  A job whose peers are unevenly loaded, or
 whose pairs do not all reach the threshold, will see a different share again.
