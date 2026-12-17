@@ -206,6 +206,25 @@ static int lnx_setup_ep_mapping(struct lnx_peer *lp,
 	return FI_SUCCESS;
 }
 
+/* An address carries one entry per provider the peer linked, named but without
+ * caps. Decide from the domain we linked under that name, which is the one that
+ * would carry the traffic.
+ */
+static bool lnx_addr_prov_is_local(struct lnx_domain *domain,
+				   const struct lnx_ep_addr *addr)
+{
+	struct lnx_core_domain *cd;
+	int i;
+
+	for (i = 0; i < domain->ld_num_doms; i++) {
+		cd = &domain->ld_core_domains[i];
+		if (!strcmp(cd->cd_info->fabric_attr->name, addr->lea_prov))
+			return lnx_info_is_local(cd->cd_info);
+	}
+
+	return false;
+}
+
 static int lnx_insert_addr(struct lnx_core_av *core_av,
 			   struct lnx_ep_addr *addr, struct lnx_peer *lp,
 			   struct lnx_core_ep *cep_tmp[][LNX_MAX_LOCAL_EPS],
@@ -225,7 +244,8 @@ static int lnx_insert_addr(struct lnx_core_av *core_av,
 	/* only insert into AVs belonging to compatible domains */
 	if (strcmp(prov_name, addr->lea_prov))
 		return FI_SUCCESS;
-	if (!local && !strcmp(addr->lea_prov, "shm"))
+	/* a local provider cannot reach a peer on another host */
+	if (!local && lnx_info_is_local(core_av->cav_domain->cd_info))
 		return FI_SUCCESS;
 
 	/* cache the endpoint information */
@@ -318,14 +338,15 @@ int lnx_av_insert(struct fid_av *av, const void *addr, size_t count,
 		lp->lp_av_count = lav->lav_domain->ld_num_doms;
 		ofi_atomic_initialize32(&lp->lp_ep_rr, 0);
 
-		/* if the shm address exists then it'll be the first
-		 * entry. Only insert the shm address for local peers as
-		 * we're only going to talk to the local peer over
-		 * shm. The assumption is that shm will always out perform
-		 * inter-node providers
+		/* if a local provider's address exists then it'll be the
+		 * first entry. Only insert it for peers on this host as
+		 * we're only going to talk to the local peer over the
+		 * local provider. The assumption is that a local provider
+		 * will always out perform inter-node providers
 		 */
 		if (!strcmp(hostname, la->la_hostname) &&
-		    !strcmp(lea->lea_prov, "shm") && !lnx_env.disable_shm)
+		    lnx_addr_prov_is_local(lav->lav_domain, lea) &&
+		    !lnx_env.disable_shm)
 			local = true;
 
 		ofi_genlock_lock(&lav->lav_av.lock);

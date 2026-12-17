@@ -247,6 +247,21 @@ extern struct fi_provider lnx_prov;
 extern struct ofi_bufpool *global_recv_bp;
 extern ofi_spin_t global_bplock;
 
+/* A link is one provider that reaches peers on this host plus one or more that
+ * reach the rest of the fabric. A provider belongs to the first group when it
+ * offers FI_LOCAL_COMM and not FI_REMOTE_COMM, which is the provider's own
+ * statement about how far it reaches.
+ */
+static inline bool lnx_caps_are_local(uint64_t caps)
+{
+	return (caps & FI_LOCAL_COMM) && !(caps & FI_REMOTE_COMM);
+}
+
+static inline bool lnx_info_is_local(const struct fi_info *info)
+{
+	return info && lnx_caps_are_local(info->caps);
+}
+
 int lnx_setup_fabrics(char *name, struct lnx_fabric *lnx_fab, void *context);
 
 int lnx_domain_open(struct fid_fabric *fabric, struct fi_info *info,

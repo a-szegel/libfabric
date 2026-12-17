@@ -283,7 +283,10 @@ insert:
 	dlist_init(&e->entry);
 	e->fi = info;
 
-	if(!strncmp(e->fi->fabric_attr->prov_name, "shm", 3))
+	/* the local provider goes first, so that an address built from this
+	 * list carries it as its first entry
+	 */
+	if (lnx_info_is_local(e->fi))
 		dlist_insert_head(&e->entry, head);
 	else
 		dlist_insert_tail(&e->entry, head);
@@ -339,9 +342,11 @@ static int lnx_generate_link_info(uint32_t version, const struct fi_info *hints,
 
 		dlist_foreach_container(&link->link_providers,
 					struct lnx_fi_cache_entry, e, entry) {
-			if (!link->fi_link ||
-			    (!strcmp(link->fi_link->fabric_attr->prov_name,
-				     "shm"))) {
+			/* the link is named after a provider that reaches off
+			 * the host, so a local one only stands in until one
+			 * turns up
+			 */
+			if (!link->fi_link || lnx_info_is_local(link->fi_link)) {
 				if (link->fi_link)
 					fi_freeinfo(link->fi_link);
 				link->fi_link = fi_dupinfo(e->fi);
@@ -462,7 +467,11 @@ static struct fi_info *lnx_filter_info(struct fi_info *fi, char *domain)
 	struct fi_info *itr, *tmp, *filtered_head = NULL, *filtered_tail = NULL;
 
 	for (itr = fi; itr; itr = itr->next) {
-		if (!strcmp(itr->domain_attr->name, "shm") ||
+		/* a local provider serves one domain, so its first fi_info is
+		 * the whole of it and the rest are duplicates of the same
+		 * domain under different caps
+		 */
+		if (lnx_info_is_local(itr) ||
 		    (domain && !strcmp(itr->domain_attr->name, domain))) {
 			tmp = fi_dupinfo(itr);
 			if (!tmp && filtered_head) {
@@ -486,11 +495,42 @@ static struct fi_info *lnx_filter_info(struct fi_info *fi, char *domain)
 		}
 	}
 
-	/* We're always going to get a filtered list if we have a shm or
-	 * a domain specified. Otherwise return the original fi since
-	 * we're going to use all of it
+	/* We're always going to get a filtered list if we have a local
+	 * provider or a domain specified. Otherwise return the original fi
+	 * since we're going to use all of it
 	 */
 	return (filtered_head) ? filtered_head : fi;
+}
+
+/* Whether a provider is local has to be known before its fi_info exists,
+ * because the answer decides what hints it is asked with. Ask the provider for
+ * an fi_info of its own first, with nothing in the hints but its name, and read
+ * the caps off that.
+ */
+static bool lnx_prov_is_local(uint32_t version, const char *prov)
+{
+	struct fi_info *hints, *info;
+	bool local = false;
+
+	hints = fi_allocinfo();
+	if (!hints)
+		return false;
+
+	free(hints->fabric_attr->prov_name);
+	hints->fabric_attr->prov_name = strdup(prov);
+	if (!hints->fabric_attr->prov_name) {
+		fi_freeinfo(hints);
+		return false;
+	}
+
+	if (!fi_getinfo(version, NULL, NULL, OFI_GETINFO_HIDDEN, hints,
+			&info)) {
+		local = lnx_info_is_local(info);
+		fi_freeinfo(info);
+	}
+
+	fi_freeinfo(hints);
+	return local;
 }
 
 static int lnx_getinfo_helper(uint32_t version, char *prov, char *domain,
@@ -501,7 +541,7 @@ static int lnx_getinfo_helper(uint32_t version, char *prov, char *domain,
 	char *orig_prov_name = NULL, *orig_dom_name = NULL;
 	struct fi_info *core_info;
 	uint64_t caps;
-	bool shm = false;
+	bool local = false;
 
 	caps = lnx_hints->caps;
 
@@ -512,8 +552,12 @@ static int lnx_getinfo_helper(uint32_t version, char *prov, char *domain,
 	lnx_hints->domain_attr->name = domain;
 	lnx_hints->ep_attr->protocol = FI_PROTO_UNSPEC;
 
-	if (!strncmp(prov, "shm", 3)) {
-		shm = true;
+	/* the application's caps carry FI_REMOTE_COMM whenever it wants to
+	 * leave the host, and a local provider cannot satisfy that, so do not
+	 * ask it for it
+	 */
+	if (lnx_prov_is_local(version, prov)) {
+		local = true;
 		lnx_hints->caps &= ~(FI_REMOTE_COMM);
 		lnx_hints->domain_attr->caps &= ~(FI_REMOTE_COMM);
 	}
@@ -526,7 +570,7 @@ static int lnx_getinfo_helper(uint32_t version, char *prov, char *domain,
 	if (rc)
 		return rc;
 
-	if (shm)
+	if (local)
 		lnx_hints->caps = caps;
 
 	core_info = lnx_filter_info(core_info, domain);
