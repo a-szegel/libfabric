@@ -168,6 +168,67 @@ static inline uint64_t sm2_fbox_out_free(struct sm2_fbox_out *out)
 	return MIN(avail, sm2_fbox_size - masked_end);
 }
 
+/*
+ * The other half of the FI_ORDER_SAS rule.
+ *
+ * Draining the box before a FIFO send stops a box message overtaking a FIFO
+ * message. It does nothing about the reverse: a LATER box message overtaking an
+ * EARLIER FIFO message still in flight, because the receiver drains the boxes
+ * before it reads the FIFO head.
+ *
+ * The answer is a route decision rather than a wait. While this endpoint has an
+ * entry outstanding on a peer's FIFO, a message that could have gone in that
+ * peer's box goes on the FIFO instead, where it is ordered behind the earlier
+ * message by the queue itself. No spin, no -FI_EAGAIN, and nothing that can
+ * fail to make progress: the fallback path is the unmodified one.
+ *
+ * Cost on the send path when nothing is outstanding, which is the common case
+ * and the one the fast box exists for: one load from a line already dirtied by
+ * the send, and one branch that predicts taken.
+ */
+static inline bool sm2_fifo_outstanding(struct sm2_ep *ep, sm2_gid_t peer_gid)
+{
+	return ep->fifo_out[peer_gid] != 0;
+}
+
+/*
+ * Record that an entry of ours is on a peer's FIFO, so the return leg knows
+ * which peer to credit. Keyed by freestack index, which costs a division on a
+ * path that already pops an entry and traverses a queue.
+ */
+static inline void sm2_fifo_out_track(struct sm2_ep *ep, sm2_gid_t peer_gid,
+				      struct sm2_xfer_entry *xfer_entry)
+{
+	int16_t idx = smr_freestack_get_index(sm2_freestack(ep->self_region),
+					      (char *) xfer_entry);
+
+	if (OFI_UNLIKELY(idx < 0 || (size_t) idx >= sm2_num_xfer_entries))
+		return;
+
+	ep->fifo_dest[idx] = (int16_t) peer_gid;
+	ep->fifo_out[peer_gid]++;
+}
+
+/* Credit the peer an entry was sent to, as it comes home. */
+static inline void sm2_fifo_out_release(struct sm2_ep *ep,
+					struct sm2_xfer_entry *xfer_entry)
+{
+	int16_t idx = smr_freestack_get_index(sm2_freestack(ep->self_region),
+					      (char *) xfer_entry);
+	int16_t dest;
+
+	if (OFI_UNLIKELY(idx < 0 || (size_t) idx >= sm2_num_xfer_entries))
+		return;
+
+	dest = ep->fifo_dest[idx];
+	if (dest < 0)
+		return;
+
+	ep->fifo_dest[idx] = -1;
+	if (ep->fifo_out[dest])
+		ep->fifo_out[dest]--;
+}
+
 /* One-time claim of a box in the peer's region.  Takes the lowest free index,
  * so a receiver that has seen n boxes claimed knows they are 0..n-1. */
 static inline void sm2_fbox_out_claim(struct sm2_ep *ep, sm2_gid_t peer_gid)
@@ -287,6 +348,16 @@ static inline ssize_t sm2_fbox_send(struct sm2_ep *ep, sm2_gid_t peer_gid,
 	uint16_t seq;
 	uint8_t *dst;
 	ssize_t copied;
+
+	/* FI_ORDER_SAS, second half: an earlier message of ours is still on
+	 * this peer's FIFO, so this one goes there too and is ordered behind
+	 * it by the queue. Checked before anything else, including the claim,
+	 * because it is the cheapest test and the one that must not be
+	 * skipped. */
+	if (OFI_UNLIKELY(sm2_fbox_sas && sm2_fifo_outstanding(ep, peer_gid))) {
+		ep->fbox_sas_fifo++;
+		return -FI_EAGAIN;
+	}
 
 	if (OFI_UNLIKELY(!out->ring)) {
 		if (out->tried) {

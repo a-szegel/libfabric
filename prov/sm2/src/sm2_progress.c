@@ -848,6 +848,9 @@ static inline void sm2_progress_return(struct sm2_ep *ep,
 		}
 	}
 
+	/* FI_ORDER_SAS, second half: this entry is home, so the peer it went
+	 * to no longer holds anything of ours and its box may be used again. */
+	sm2_fifo_out_release(ep, xfer_entry);
 	smr_freestack_push(sm2_freestack(ep->self_region), xfer_entry);
 }
 
@@ -857,8 +860,30 @@ int sm2_fbox_dispatch(struct sm2_ep *ep, struct sm2_xfer_entry *xfer_entry)
 {
 	int ret;
 
-	assert(xfer_entry->hdr.proto == sm2_proto_inject);
-	assert(xfer_entry->hdr.proto_flags & SM2_FBOX);
+	/*
+	 * A box entry's protocol and flags are read out of shared memory, so
+	 * they are the peer's word, not ours. Only the inject protocol is ever
+	 * routed into a box (sm2_ep.c, inside sm2_do_inject, and
+	 * sm2_fbox.h writes sm2_proto_inject unconditionally), and only a box
+	 * carries SM2_FBOX. An entry claiming anything else would be dispatched
+	 * by sm2_start_common() on the strength of that field alone: a claimed
+	 * sm2_proto_cma would reach sm2_cma_loop() with a ring address in its
+	 * iov. Drop it instead.
+	 *
+	 * This was an assert, which this build compiles out with -DNDEBUG, so
+	 * the intent was recorded and not enforced.
+	 */
+	if (OFI_UNLIKELY(xfer_entry->hdr.proto != sm2_proto_inject ||
+			 !(xfer_entry->hdr.proto_flags & SM2_FBOX))) {
+		FI_WARN(&sm2_prov, FI_LOG_EP_CTRL,
+			"fast box entry from gid %u claims proto %u flags "
+			"0x%x, which no fast box entry can carry; dropping "
+			"it\n",
+			xfer_entry->hdr.sender_gid, xfer_entry->hdr.proto,
+			xfer_entry->hdr.proto_flags);
+		ep->fbox_rejected++;
+		return -FI_EINVAL;
+	}
 
 	switch (xfer_entry->hdr.op) {
 	case ofi_op_msg:

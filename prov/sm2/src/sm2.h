@@ -75,7 +75,18 @@
 #define SM2_IOV_LIMIT		4
 #define SM2_PREFIX		"fi_sm2://"
 #define SM2_PREFIX_NS		"fi_ns://"
-#define SM2_VERSION		1
+/*
+ * Bump whenever struct sm2_coord_file_header, or the layout of a peer region,
+ * changes. Version 2 is the fast box area reserved in every region by
+ * sm2_calculate_size_offsets(): it moves the stride between peer regions, so a
+ * build without it must not share a file with a build that has it.
+ *
+ * The stride check in sm2_mmap_check_compatibility() catches that case on its
+ * own, and is proved to. The version is the check a build can rely on when the
+ * layout changes in a way the stride does not happen to reveal, which is why
+ * both exist.
+ */
+#define SM2_VERSION		2
 #define SM2_IOV_LIMIT		4
 
 /*
@@ -346,6 +357,16 @@ struct sm2_ep {
 	uint64_t fbox_capped;	 /* sends that wanted a box and could not have one */
 	uint64_t fbox_drains;	 /* FIFO sends that waited for the box to empty */
 	uint64_t fbox_drain_timeouts; /* drains that gave up and returned EAGAIN */
+	uint64_t fbox_sas_fifo;	 /* box sends routed to the FIFO to stay ordered */
+	uint64_t fbox_rejected;	 /* box entries refused by the dispatch check */
+	/*
+	 * FI_ORDER_SAS, second half. fifo_out[gid] counts this endpoint's
+	 * entries on that peer's FIFO that have not come home; fifo_dest[]
+	 * remembers which peer each of our entries went to, keyed by freestack
+	 * index, so the return leg can credit the right one.
+	 */
+	uint32_t fifo_out[SM2_MAX_UNIVERSE_SIZE];
+	int16_t *fifo_dest;
 };
 
 /* PROTOTYPE (FI_SM2_FBOX): set from FI_SM2_FBOX at provider init.  Off by

@@ -235,6 +235,7 @@ static ssize_t sm2_do_inject(struct sm2_ep *ep, struct sm2_region *peer_smr,
 			   context);
 	sm2_format_inject(xfer_entry, mr, iov, iov_count);
 
+	sm2_fifo_out_track(ep, peer_gid, xfer_entry);
 	sm2_fifo_write(ep, peer_gid, xfer_entry);
 	ep->fifo_sent++;
 	return FI_SUCCESS;
@@ -268,6 +269,7 @@ static ssize_t sm2_do_cma(struct sm2_ep *ep, struct sm2_region *peer_smr,
 	sm2_generic_format(xfer_entry, ep->gid, op, tag, data, op_flags,
 			   context);
 	sm2_format_cma(xfer_entry, iov, iov_count);
+	sm2_fifo_out_track(ep, peer_gid, xfer_entry);
 	sm2_fifo_write(ep, peer_gid, xfer_entry);
 
 	return FI_SUCCESS;
@@ -330,6 +332,7 @@ static ssize_t sm2_do_ipc(struct sm2_ep *ep, struct sm2_region *peer_smr,
 		return ret;
 	}
 
+	sm2_fifo_out_track(ep, peer_gid, xfer_entry);
 	sm2_fifo_write(ep, peer_gid, xfer_entry);
 	return FI_SUCCESS;
 }
@@ -385,13 +388,16 @@ static int sm2_ep_close(struct fid *fid)
 		FI_WARN(&sm2_prov, FI_LOG_EP_CTRL,
 			"sm2 fast box PROTOTYPE: fbox_sent=%lu fbox_recvd=%lu "
 			"fifo_inject_sent=%lu boxes_held=%zu capped=%lu "
-			"drains=%lu drain_timeouts=%lu\n",
+			"drains=%lu drain_timeouts=%lu sas_fifo=%lu "
+			"rejected=%lu\n",
 			(unsigned long) ep->fbox_sent,
 			(unsigned long) ep->fbox_recvd,
 			(unsigned long) ep->fifo_sent, ep->fbox_out_count,
 			(unsigned long) ep->fbox_capped,
 			(unsigned long) ep->fbox_drains,
-			(unsigned long) ep->fbox_drain_timeouts);
+			(unsigned long) ep->fbox_drain_timeouts,
+			(unsigned long) ep->fbox_sas_fifo,
+			(unsigned long) ep->fbox_rejected);
 
 	/* Which copy path ran. Printed whether or not the fast box is on,
 	 * because the receive side copy is shared with the FIFO path. */
@@ -427,6 +433,8 @@ static int sm2_ep_close(struct fid *fid)
 
 	if (ep->xfer_ctx_pool)
 		ofi_bufpool_destroy(ep->xfer_ctx_pool);
+
+	free(ep->fifo_dest);
 
 	free((void *) ep->name);
 	free(ep);
@@ -672,6 +680,16 @@ int sm2_endpoint(struct fid_domain *domain, struct fi_info *info,
 	ep = calloc(1, sizeof(*ep));
 	if (!ep)
 		return -FI_ENOMEM;
+
+	/* FI_ORDER_SAS, second half: which peer each of our entries went to,
+	 * keyed by freestack index. -1 means the entry is not on any FIFO. */
+	ep->fifo_dest = malloc(sm2_num_xfer_entries * sizeof(*ep->fifo_dest));
+	if (!ep->fifo_dest) {
+		free(ep);
+		return -FI_ENOMEM;
+	}
+	memset(ep->fifo_dest, 0xff,
+	       sm2_num_xfer_entries * sizeof(*ep->fifo_dest));
 
 	ret = sm2_endpoint_name(ep, name, info->src_addr, info->src_addrlen);
 
