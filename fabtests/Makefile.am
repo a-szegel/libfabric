@@ -762,6 +762,8 @@ dummy_man_pages = \
 	man/man1/fi_rdm_atomic.1 \
 	man/man1/fi_rdm_deferred_wq.1 \
 	man/man1/fi_rdm_multi_domain.1 \
+	man/man1/fi_multinode.1 \
+	man/man1/fi_nic_affinity_test.1 \
 	man/man1/fi_multi_recv.1 \
 	man/man1/fi_multi_iov.1 \
 	man/man1/fi_rdm_rma_event.1 \
