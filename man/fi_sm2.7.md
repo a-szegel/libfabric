@@ -235,6 +235,38 @@ runs at 8 and 16 peers across this work, over 574 million messages.  At 64
 peers the sweep is unreadable either way: the no-box arm's spread there is 32%
 to 40% over five runs, wider than any ring effect in the table.
 
+**What a bigger ring costs and what it buys, for anyone deciding.**  The cost
+grows with the share of the traffic the box carries, and the cleanest way to
+read it is as a fraction of what the box wins: a 256 KiB ring hands back about
+a sixth to a quarter of the fast box's own benefit.  Measured on a Graviton3 at
+one byte, 60 runs per ring in two cell orderings:
+
+| peers | box share | the box saves | a 256 KiB ring gives back |
+|---|---|---|---|
+| 4     | 99.2%     | 44.2%         | 7.0 points, 16% of the win |
+| 8     | 56.7%     | 18.9%         | 2.6 points, 14% of the win |
+| 16    | 26.5%     | 6.6%          | 1.6 points, 25% of the win |
+
+It also costs memory, in proportion: the fast-box area of a region is
+*FI_SM2_FBOX_NUM* times the ring plus 128 bytes of metadata, so 128 KiB per
+region at the shipped 32 KiB ring against 2 MiB at 512 KiB -- 2 MiB against 32
+MiB of coordination file for a sixteen-rank job.  The reservation is sparse,
+and the part that becomes resident grows with it: minor faults in the timed
+window go from 1,621 to 9,341 across that range.
+
+What a bigger ring buys is stall relief, and only in a configuration the
+shipped settings do not reach.  With four ranks on one core and
+*FI_SM2_FBOX_THRESHOLD* lowered to 1, every doubling of the ring halves the
+regression -- 48.9x, 22.9x, 10.3x, 5.2x, 3.0x from 32 KiB to 512 KiB, with the
+drain's wait count halving in step.  At the shipped threshold that cell claims
+no boxes at all, so there is no stall to relieve; at one rank per core the
+drain counter is zero per send in 1,563 of 1,565 armed runs over 574 million
+messages.  **So the honest summary is that a bigger ring costs a few percent of
+run time and several times the memory to relieve a stall the shipped threshold
+already prevents.**  The ring is fixed at build time and this page makes no
+recommendation about the default: the numbers above are for whoever owns that
+code to weigh.
+
 ## What the slot count costs
 
 Raising *FI_SM2_FBOX_NUM* is the obvious response to the win shrinking with
