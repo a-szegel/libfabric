@@ -75,7 +75,28 @@
 #define SM2_IOV_LIMIT		4
 #define SM2_PREFIX		"fi_sm2://"
 #define SM2_PREFIX_NS		"fi_ns://"
-#define SM2_VERSION		1
+/*
+ * Bump whenever struct sm2_coord_file_header, or the layout of a peer region,
+ * changes.
+ *
+ * Version 4 is this one: struct sm2_region grows from 24 to 32 bytes for the
+ * box offset it now carries, the FIFO and the freestack stay where they were,
+ * and the fast box area is appended at a 64-byte boundary by
+ * sm2_calculate_size_offsets(). struct sm2_coord_file_header is untouched; it
+ * is the region layout, and so the stride between peer regions, that moves.
+ *
+ * 2 and 3 belong to the other format line: 2 grows the file header to carry a
+ * universe size, 3 grows it again for the slot generation count. A number is
+ * allocated by landing order over all of sm2, not per branch, because the file
+ * is one format with one version field.
+ *
+ * The stride check in sm2_mmap_check_compatibility() catches a mismatched
+ * region layout on its own, and is proved to. The version is the check a build
+ * can rely on when a layout change does not happen to move the stride - for
+ * instance a header that grows while the stride stays put - which is why both
+ * exist.
+ */
+#define SM2_VERSION		4
 #define SM2_IOV_LIMIT		4
 
 /*
