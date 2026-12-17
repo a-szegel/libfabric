@@ -488,14 +488,13 @@ static int sm2_ep_bind(struct fid *ep_fid, struct fid *bfid, uint64_t flags)
 static int sm2_discard(struct fi_peer_rx_entry *rx_entry)
 {
 	struct sm2_xfer_ctx *xfer_ctx = rx_entry->peer_context;
-	struct sm2_ep *ep = xfer_ctx->ep;
 
 	/* The srx owner calls us with its own lock held, so never take it
 	 * here. When sm2 owns the srx that lock is ep->util_ep.lock and we can
 	 * check it. When sm2 is a peer it is the owner's lock, which sm2 has no
 	 * name for, so there is nothing to check. */
-	assert(ep->util_ep.ep_fid.msg == &sm2_no_recv_msg_ops ||
-	       ofi_genlock_held(&ep->util_ep.lock));
+	assert(xfer_ctx->ep->util_ep.ep_fid.msg == &sm2_no_recv_msg_ops ||
+	       ofi_genlock_held(&xfer_ctx->ep->util_ep.lock));
 
 	ofi_buf_free(xfer_ctx);
 	return FI_SUCCESS;
