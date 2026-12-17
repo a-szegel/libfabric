@@ -1244,10 +1244,14 @@ static int wait_for_comp(struct fid_cq *cq, struct fi_cq_tagged_entry *comp)
 {
 	int ret;
 
-	if (opts.comp_method == FT_COMP_SREAD)
-		ret = fi_cq_sread(cq, comp, 1, NULL, -1);
-	else
+	/* Only the FD method has an FD. Dispatching on anything-but-sread sent
+	 * -c yield down wait_on_fd(), which polls tx_fd/rx_fd -- never opened
+	 * for yield -- and calls fi_trywait() on a CQ with no FD wait, which
+	 * jumps through a null pointer in ofi_trywait(). */
+	if (opts.comp_method == FT_COMP_WAIT_FD)
 		ret = wait_on_fd(cq, comp);
+	else
+		ret = fi_cq_sread(cq, comp, 1, NULL, -1);
 
 	return ret;
 }
