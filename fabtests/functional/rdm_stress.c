@@ -80,6 +80,24 @@ struct rpc_ctrl {
 
 int rpc_timeout = 2000; /* ms */
 
+/* The posting retry in rpc_recv() gets its own bound rather than rpc_timeout's,
+ * which is set by -T and belongs to the completion waits.
+ *
+ * Measured on tcp, one -C 16 -I 20 run of stress.json, 3200 calls through
+ * rpc_recv(): the posting loop took at most 12 us and no call needed a second
+ * try, while the fi_cq_sread() that follows it averaged 96 ms and once took
+ * 953 ms. That is the whole bracket. The completion wait is why rpc_timeout
+ * cannot come down to the posting loop's scale, and the posting loop is why it
+ * must not go up with it: at 2000 ms an endpoint that never accepts a post
+ * costs each client 2 s per call, and -T 60 for an unrelated slow fabric would
+ * silently make that a minute per call.
+ *
+ * 100 ms is about four orders above the longest post observed and one below
+ * the shortest completion wait it no longer follows. MIN() keeps a
+ * deliberately lower -T authoritative: nothing here waits longer than the test
+ * was told to. */
+enum { rpc_retry_timeout = 100 }; /* ms */
+
 static const uint32_t invalid_id = ~0;
 
 enum {
@@ -258,16 +276,17 @@ static int rpc_recv(struct rpc_hdr *hdr, size_t size, fi_addr_t addr)
 
 	/* -FI_EAGAIN here means the receive queue is momentarily full, which
 	 * in a test that deliberately churns peers is ordinary. rpc_send() and
-	 * rpc_inject() both retry it for rpc_timeout; this call did not, and
-	 * returned it, so the client exited 11 and -- before the clients' exit
-	 * status was reported at all -- the parent discarded that and exited 0.
-	 * Same bound as its siblings rather than a new one: a retry without a
-	 * bound replaces a failure with a hang. */
+	 * rpc_inject() both retry it; this call did not, and returned it, so
+	 * the client exited 11 and -- before the clients' exit status was
+	 * reported at all -- the parent discarded that and exited 0. The bound
+	 * is rpc_retry_timeout, which is this loop's own and was measured for
+	 * it; a retry without a bound replaces a failure with a hang. */
 	start = ft_gettime_ms();
 	do {
 		ret = (int) fi_recv(ep, hdr, size, NULL, addr, hdr);
 	} while ((ret == -FI_EAGAIN) &&
-		 (ft_gettime_ms() - start < rpc_timeout));
+		 (ft_gettime_ms() - start <
+		  MIN(rpc_retry_timeout, rpc_timeout)));
 
 	if (ret) {
 		FT_PRINTERR("fi_recv", ret);
