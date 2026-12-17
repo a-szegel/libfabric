@@ -91,14 +91,19 @@ static int sm2_av_insert(struct fid_av *av_fid, const void *addr, size_t count,
 		       "resulting AV Found = %d\n",
 		       gid);
 
-		if (ret)
+		if (ret) {
+			if (fi_addr)
+				fi_addr[i] = FI_ADDR_NOTAVAIL;
 			continue;
+		}
 
 		ofi_genlock_lock(&util_av->lock);
 		ret = ofi_av_insert_addr(util_av, &gid, &util_addr);
 
 		if (ret) {
 			ofi_genlock_unlock(&util_av->lock);
+			if (fi_addr)
+				fi_addr[i] = FI_ADDR_NOTAVAIL;
 			continue;
 		}
 
