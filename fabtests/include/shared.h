@@ -764,6 +764,7 @@ int check_compare_atomic_op(struct fid_ep *endpoint, enum fi_op op,
 			    enum fi_datatype datatype, size_t *count);
 
 int ft_cq_readerr(struct fid_cq *cq);
+int ft_cq_err_refused(void);
 int ft_get_rx_comp(uint64_t total);
 int ft_get_tx_comp(uint64_t total);
 int ft_get_cq_comp(struct fid_cq *cq, uint64_t *cur, uint64_t total, int timeout);
@@ -1001,6 +1002,15 @@ static inline void *ft_get_page_end(const void *addr, size_t page_size)
 static inline int ft_exit_code(int ret)
 {
 	int absret = ret < 0 ? -ret : ret;
+	/* A refused error entry fails the run whatever else it returned.
+	 * --expect-error compares the absolute value, so a provider storing err
+	 * with the wrong sign matches the expected errno and the run passes
+	 * with the complaint printed and nothing failing. */
+	if (ft_cq_err_refused()) {
+		FT_ERR("%d completion error(s) refused: failing the run",
+		       ft_cq_err_refused());
+		return EXIT_FAILURE;
+	}
 	if (opts.expect_error) {
 		if (absret == opts.expect_error)
 			return EXIT_SUCCESS;
