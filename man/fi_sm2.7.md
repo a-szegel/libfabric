@@ -316,29 +316,38 @@ one at any peer count, because the shipped slot count is below the shipped
 outgoing cap -- that is why 56.7% at 8 peers, 26.5% at 16 and 6.3% at 64 all
 follow the slot count.  The sender cap binds instead when only some ranks
 claim: at 16 peers with five claiming, each holds its eight boxes and the
-share is 16.5% rather than the 26.5% the slot count alone would give.  **That is a property of the traffic and not of the provider.**
-Measured on a Graviton3 at 8 and 16 peers, one byte, seven runs per cell: the
-share sits on the arithmetic to the digit, and it does not fall when claimers
-are taken away until too few are left to fill the slots -- with five of eight
-ranks claiming the share is still 56.7%, and only below that does it come off
-its ceiling.  Where the two caps are equal, neither forces the total: at 16
-peers with 8 of 16 ranks claiming, both caps are 64 boxes, first-come
-allocation reaches 58 to 63 of them across fifteen runs, and about 9% of the
-capacity goes unclaimed.  That costs no measurable time at one byte, but it
-means the claim count is only repeatable while one cap binds with room to
-spare.
+share is 16.5% rather than the 26.5% the slot count alone would give.  **That
+is a property of the traffic and not of the provider.**  Measured on a
+Graviton3 at 8 and 16 peers, one byte, seven runs per cell: the share sits on
+that arithmetic, and it does not fall when claimers are taken away until too
+few are left to fill the slots -- with five of eight ranks claiming the share
+is still 56.7%, and only below that does it come off its ceiling.
 
-**A staggered start lowers the share, in proportion to the skew.**  A rank
-that reaches its threshold while its peer is still starting up finds FIFO
-traffic outstanding to that peer and reroutes.  Measured on a Graviton3, 4
-KiB, 8 and 16 peers, seven runs per dose: a per-rank start skew of 10 to 25 us
-is inside the run-to-run band and costs nothing, 1 ms costs 5.2% of the boxed
-messages at 8 peers and 4.0% at 16, and 8 ms costs 17.4% and 10.2%.  The dose
-that matters is the total skew against the job's own phase, not the
-microseconds: a skew worth a fifth of a phase costs about a twentieth of the
-share, and a skew as long as the phase costs about a sixth of it.  A job whose
-peers are unevenly loaded, or whose pairs do not all reach the threshold, will
-see a different share again.
+**Where the two caps are equal, neither of them forces the total.**  At 16
+peers with 8 of 16 ranks claiming, both caps are 64 boxes, and first-come
+allocation reaches 57 to 62 of them over three hundred runs: about 6% of the
+capacity goes unclaimed, and the count stops being repeatable.  Priced at the
+payload where the box's advantage is largest at that peer count, the shortfall
+costs 0.09 ms of a 24 ms run -- 0.4%, which is at the edge of what 300 runs per
+arm can resolve and is bounded under 0.8%.  So it is a capacity effect and not
+a performance one, and *FI_SM2_FBOX_OUT_MAX* is not a parameter to tune.  What
+it does mean is that the claim count is only repeatable while one cap binds
+with room to spare: the receiver cap forces it from about a quarter's room
+upward, the sender cap needs about 60%, and within those margins the total is
+set by arrival order.
+
+**A staggered start lowers the share, in proportion to the skew against the
+job's own phase.**  A rank that reaches its threshold while its peer is still
+starting up finds FIFO traffic outstanding to that peer and reroutes.  The
+dose is the total start skew across the ranks divided by how long the phase
+itself takes; the per-rank microseconds mean nothing on their own, and
+expressed as a fraction two peer counts fall on one curve.  Measured on a
+Graviton3, 4 KiB, 8 and 16 peers, seven runs per dose: a skew under about a
+five-hundredth of a phase is inside the run-to-run band and costs nothing, a
+skew worth a fifth of a phase costs about a twentieth of the boxed messages
+(5.2% at 8 peers, 4.0% at 16), and a skew as long as the phase costs about a
+sixth of them (17.4% and 10.2%).  A job whose peers are unevenly loaded, or
+whose pairs do not all reach the threshold, will see a different share again.
 
 **Where it does still carry traffic, large payloads get much worse.**  At 64
 ranks on 16 cores, 4 KiB, with the box carrying the 6.2% that peer count
