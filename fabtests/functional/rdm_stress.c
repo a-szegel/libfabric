@@ -268,19 +268,46 @@ static int rpc_deliver(struct rpc_hdr *hdr, size_t size, fi_addr_t addr)
 	return ret == 1 ? 0 : ret;
 }
 
-static int rpc_recv(struct rpc_hdr *hdr, size_t size, fi_addr_t addr)
+/* Wait for the response to a request this client has already sent.
+ *
+ * An expired wait is a failure, not a "try again". fi_cq_sread() answers both
+ * with -FI_EAGAIN -- the timeout it was given and a queue with nothing in it
+ * are the same return -- and passing that up unchanged made the client exit
+ * 11, "resource temporarily unavailable", for a run in which the server simply
+ * did not answer inside rpc_timeout. Two rounds read that exit as a transient
+ * and went looking for a refused post; the post had not been refused once in
+ * 70,113 instrumented calls. So the timeout is named here, with the bound it
+ * exceeded, and returned as -FI_ETIMEDOUT. */
+static int rpc_wait_resp(void)
 {
 	struct fi_cq_tagged_entry comp;
+	int ret;
+
+	ret = fi_cq_sread(rxcq, &comp, 1, NULL, rpc_timeout);
+	if (ret == -FI_EAGAIN) {
+		FT_ERR("no response in %d ms: the request was sent and nothing "
+		       "answered it inside the timeout", rpc_timeout);
+		return -FI_ETIMEDOUT;
+	}
+
+	return ret == 1 ? 0 : ret;
+}
+
+static int rpc_recv(struct rpc_hdr *hdr, size_t size, fi_addr_t addr)
+{
 	uint64_t start;
 	int ret;
 
-	/* -FI_EAGAIN here means the receive queue is momentarily full, which
-	 * in a test that deliberately churns peers is ordinary. rpc_send() and
-	 * rpc_inject() both retry it; this call did not, and returned it, so
-	 * the client exited 11 and -- before the clients' exit status was
-	 * reported at all -- the parent discarded that and exited 0. The bound
-	 * is rpc_retry_timeout, which is this loop's own and was measured for
-	 * it; a retry without a bound replaces a failure with a hang. */
+	/* -FI_EAGAIN from the post means the receive queue is momentarily
+	 * full. rpc_send() and rpc_inject() both retry it and this call did
+	 * not, so it was returned to the caller. The bound is
+	 * rpc_retry_timeout, which is this loop's own and was measured for it;
+	 * a retry without a bound replaces a failure with a hang.
+	 *
+	 * It has never been observed: 0 of 70,113 instrumented calls needed a
+	 * second try, on a provider whose receive queue is 256 deep while this
+	 * client keeps one receive outstanding. The refusal that does reach
+	 * clients comes from the wait below, not from here. */
 	start = ft_gettime_ms();
 	do {
 		ret = (int) fi_recv(ep, hdr, size, NULL, addr, hdr);
@@ -293,14 +320,12 @@ static int rpc_recv(struct rpc_hdr *hdr, size_t size, fi_addr_t addr)
 		return ret;
 	}
 
-	ret = fi_cq_sread(rxcq, &comp, 1, NULL, rpc_timeout);
-	return ret == 1 ? 0 : ret;
+	return rpc_wait_resp();
 }
 
 static int
 rpc_trecv(struct rpc_hdr *hdr, size_t size, uint64_t tag, fi_addr_t addr)
 {
-	struct fi_cq_tagged_entry comp;
 	int ret;
 
 	ret = (int) fi_trecv(ep, hdr, size, NULL, addr, tag, 0, hdr);
@@ -309,8 +334,7 @@ rpc_trecv(struct rpc_hdr *hdr, size_t size, uint64_t tag, fi_addr_t addr)
 		return ret;
 	}
 
-	ret = fi_cq_sread(rxcq, &comp, 1, NULL, rpc_timeout);
-	return ret == 1 ? 0 : ret;
+	return rpc_wait_resp();
 }
 
 
