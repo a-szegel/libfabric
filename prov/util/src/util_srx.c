@@ -1096,7 +1096,18 @@ int util_srx_bind(struct fid *fid, struct fid *bfid, uint64_t flags)
 {
 	struct util_srx_ctx *srx;
 
-	if (flags != FI_RECV || bfid->fclass != FI_CLASS_CQ)
+	/* bfid is checked because a caller can reach here with NULL without
+	 * doing anything odd: prov/shm builds this argument as
+	 * &ep->util_ep.rx_cq->cq_fid.fid during FI_ENABLE, and struct util_cq
+	 * begins with the cq_fid it names, so an endpoint enabled with no
+	 * receive CQ passes exactly NULL rather than a wild pointer.
+	 * ofi_ep_bind_valid() rejects a NULL bind fid for the providers that
+	 * call it; this is the same check for the ones that come through here.
+	 * This makes the call survivable and not diagnosable: the application's
+	 * mistake was a missing CQ and -FI_EINVAL does not say so, which is why
+	 * a provider that can tell still wants its own -FI_ENOCQ check before
+	 * it gets here. */
+	if (!bfid || flags != FI_RECV || bfid->fclass != FI_CLASS_CQ)
 		return -FI_EINVAL;
 
 	srx = container_of(fid, struct util_srx_ctx, peer_srx.ep_fid.fid);
@@ -1288,7 +1299,13 @@ int util_srx_close(struct fid *fid)
 
 	ofi_array_destroy(&srx->src_unexp_peers);
 
-	ofi_atomic_dec32(&srx->cq->ref);
+	/* cq is NULL when the bind above refused: the provider created this
+	 * context, util_srx_bind() rejected the fid it was given, and the
+	 * provider is now unwinding.  Nothing else here reads cq, because every
+	 * other use is on a path that needs a posted receive, which an
+	 * endpoint that never enabled cannot have. */
+	if (srx->cq)
+		ofi_atomic_dec32(&srx->cq->ref);
 	ofi_bufpool_destroy(srx->rx_pool);
 
 	ofi_genlock_destroy(&srx->unexp_lock);
