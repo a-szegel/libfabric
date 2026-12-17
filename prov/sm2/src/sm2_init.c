@@ -284,6 +284,16 @@ static void sm2_init_env(void)
 
 	sm2_inject_size = sm2_xfer_entry_size - sizeof(struct sm2_xfer_hdr);
 
+	/* What fi_info advertises has to be the limit the data path actually
+	 * applies, which is sm2_inject_size: sm2_select_proto() picks the
+	 * inject protocol on total_len <= sm2_inject_size (sm2_msg.c:69) and
+	 * every assert on the inject path bounds by the same variable.  Both
+	 * infos get it, because the FI_HMEM_SYSTEM restriction fi_msg(3)
+	 * describes for fi_inject does not change the figure reported.
+	 */
+	sm2_tx_attr.inject_size = sm2_inject_size;
+	sm2_hmem_tx_attr.inject_size = sm2_inject_size;
+
 	FI_INFO(&sm2_prov, FI_LOG_CORE,
 		"xfer entry size %zu, inject size %zu, %zu entries per peer, "
 		"region size %zu\n",

@@ -88,9 +88,14 @@ extern size_t sm2_inject_size;
 
 /*
  * The atomic entry is laid out at compile time against the smallest entry an
- * endpoint can be configured with, so that a larger configured entry size
- * neither moves the compare buffer nor changes the inject size this provider
- * advertises. The static assert below keeps the layout inside that floor.
+ * endpoint can be configured with, so that a larger configured entry size does
+ * not move the compare buffer. The static assert below keeps the layout inside
+ * that floor.
+ *
+ * This is the atomic limit only. The message inject size the provider
+ * advertises is the runtime sm2_inject_size, set in sm2_init_env(); the atomic
+ * limit is reported separately as a count through fi_query_atomic(), which is
+ * where fi_atomic(3) puts it.
  */
 #define SM2_INJECT_SIZE_MIN                                                    \
 	(SM2_XFER_ENTRY_SIZE_MIN - sizeof(struct sm2_xfer_hdr))
@@ -100,6 +105,8 @@ extern size_t sm2_inject_size;
 
 extern struct fi_provider sm2_prov;
 extern struct fi_info sm2_info;
+extern struct fi_tx_attr sm2_tx_attr;
+extern struct fi_tx_attr sm2_hmem_tx_attr;
 extern struct util_prov sm2_util_prov;
 extern int sm2_global_ep_idx; // protected by the ep_list_lock
 

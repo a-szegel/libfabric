@@ -51,7 +51,10 @@ struct fi_tx_attr sm2_tx_attr = {
 	.caps = SM2_TX_CAPS,
 	.op_flags = SM2_TX_OP_FLAGS,
 	.msg_order = FI_ORDER_SAS,
-	.inject_size = SM2_ATOMIC_INJECT_SIZE,
+	/* set from sm2_inject_size in sm2_init_env(); the entry size is a
+	 * runtime parameter, so any constant here is wrong as soon as it moves
+	 */
+	.inject_size = 0,
 	.size = 1024,
 	.iov_limit = SM2_IOV_LIMIT,
 	.rma_iov_limit = SM2_IOV_LIMIT,
@@ -69,6 +72,10 @@ struct fi_tx_attr sm2_hmem_tx_attr = {
 	.caps = SM2_HMEM_TX_CAPS,
 	.op_flags = SM2_TX_OP_FLAGS,
 	.msg_order = FI_ORDER_SAS,
+	/* the same figure as the non-HMEM info: fi_msg(3) says the
+	 * FI_HMEM_SYSTEM restriction on fi_inject "does not affect how
+	 * inject_size is reported".  Set in sm2_init_env().
+	 */
 	.inject_size = 0,
 	.size = 1024,
 	.iov_limit = SM2_IOV_LIMIT,
