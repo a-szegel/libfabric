@@ -413,6 +413,14 @@ extern size_t sm2_inline_copy_max;
 #endif
 
 /*
+ * FI_SM2_FBOX_TRACE=1 prints, for every entry the receive path handles, the
+ * input to the fast box discriminator and the branch it took. Three hunks in
+ * sm2_progress.c depend on that discriminator, so it is printed rather than
+ * reasoned about.
+ */
+extern bool sm2_fbox_trace;
+
+/*
  * Which copy path ran, per endpoint. Counted so that each condition in
  * sm2_inline_copy_ok() can be shown refusing: a guard nobody has seen refuse
  * is not a guard. Plain non-atomic counters, printed at endpoint close.
