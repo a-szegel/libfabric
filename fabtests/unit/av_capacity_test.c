@@ -98,6 +98,15 @@ static int av_capacity(int min_addrs, int max_addrs)
 		goto close;
 	}
 
+	/* Removing nothing is not an error. A provider that loops over the
+	 * count without checking it first can return whatever its loop
+	 * variable happened to hold, so ask for zero before asking for one. */
+	ret = fi_av_remove(test_av, NULL, 0, 0);
+	if (ret) {
+		FT_PRINTERR("fi_av_remove of zero addresses", ret);
+		goto close;
+	}
+
 	ret = fi_av_remove(test_av, &fi_addrs[0], 1, 0);
 	if (ret) {
 		FT_PRINTERR("fi_av_remove", ret);
