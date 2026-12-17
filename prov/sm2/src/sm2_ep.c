@@ -404,14 +404,16 @@ static int sm2_ep_close(struct fid *fid)
 		FI_WARN(&sm2_prov, FI_LOG_EP_CTRL,
 			"sm2 fast box: fbox_sent=%lu fbox_recvd=%lu "
 			"fifo_inject_sent=%lu boxes_held=%zu capped=%lu "
-			"drains=%lu drain_busy=%lu sas_fifo=%lu\n",
+			"drains=%lu drain_busy=%lu sas_fifo=%lu "
+			"rejected=%lu\n",
 			(unsigned long) ep->fbox_sent,
 			(unsigned long) ep->fbox_recvd,
 			(unsigned long) ep->fifo_sent, ep->fbox_out_count,
 			(unsigned long) ep->fbox_capped,
 			(unsigned long) ep->fbox_drains,
 			(unsigned long) ep->fbox_drain_busy,
-			(unsigned long) ep->fbox_sas_fifo);
+			(unsigned long) ep->fbox_sas_fifo,
+			(unsigned long) ep->fbox_rejected);
 
 	/* Which copy path ran. Printed whether or not the fast box is on,
 	 * because the receive side copy is shared with the FIFO path. */

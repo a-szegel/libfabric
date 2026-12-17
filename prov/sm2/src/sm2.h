@@ -368,6 +368,7 @@ struct sm2_ep {
 	uint64_t fbox_drains;	 /* FIFO sends that waited for the box to empty */
 	uint64_t fbox_drain_busy; /* drains that found the box not empty */
 	uint64_t fbox_sas_fifo;	 /* box sends routed to the FIFO to stay ordered */
+	uint64_t fbox_rejected;	 /* box entries refused by the dispatch check */
 	/*
 	 * FI_ORDER_SAS, second half. fifo_out[gid] counts this endpoint's
 	 * entries on that peer's FIFO that have not come home; fifo_dest[]
