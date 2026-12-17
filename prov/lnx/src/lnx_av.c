@@ -69,6 +69,8 @@ static int lnx_av_close(struct fid *fid)
 		 * opened.  lav_core_avs is calloc'd, so they are NULL rather
 		 * than absent, and fi_close() loads fid->ops.
 		 */
+		if (core_av->cav_map)
+			ofi_bufpool_destroy(core_av->cav_map);
 		if (!core_av->cav_av)
 			continue;
 		rc = fi_close(&core_av->cav_av->fid);
