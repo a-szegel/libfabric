@@ -164,6 +164,25 @@ small-peer cells run eight times longer (4096 messages per peer, where the
 one-off cost of claiming a box has amortised), 4 peers is 0.46 of the no-box
 run at 1 and 64 bytes, 0.58 at 1 KiB and 0.83 at 4 KiB.
 
+**The two-peer column here carries a larger claim transient than the aarch64
+one, and understates the win by more.**  At 512 messages per ordered pair the
+box share in these cells runs from 16% to 97% -- the claim can arrive as late as
+the 431st send of 512 -- so most of what that column measures is when the box was
+claimed.  Re-measured at 32,768 messages per pair, where the share is 99.9% in
+every run (20 runs per arm, arms interleaved): **0.56 at one byte, 0.56 at 64
+bytes and 0.88 at 4 KiB**, against the 0.76, 0.75 and 0.92 above.  So the
+two-peer win on this machine is about 44% rather than 25%, and on the aarch64
+machine about 39% rather than 33%: **the two tables' two-peer columns are the
+same measurement at two different effective run lengths**, which is why they
+disagree about which machine wins there.
+
+Two conditions belong with those numbers.  A box is claimed on the sixteenth
+send to a peer and the claim point is a fixed number of sends, not a fraction of
+the run, so a short two-peer run always reports less than the steady state; and
+a single two-peer ratio is worth little at any length, because with both
+processes pinned the box arm reproduces to 0.3% while the no-box arm it is
+divided by varies by 6% to 9% run to run.
+
 What x86_64 does lose is the two-process ping-pong, and that is the shape the
 figures this page used to carry came from.  A ping-pong also cannot reach the
 stall described under OVERSUBSCRIPTION: its receiver has consumed the previous
