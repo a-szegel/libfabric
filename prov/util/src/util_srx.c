@@ -167,6 +167,7 @@ static struct util_rx_entry *util_init_unexp(struct util_srx_ctx *srx,
 	if (!util_entry)
 		return NULL;
 
+	util_entry->unexp_src_queued = false;
 	util_entry->status = RX_ENTRY_UNEXP_UNQUEUED;
 	util_entry->peer_entry.owner_context = NULL;
 	util_entry->peer_entry.msg_size = attr->msg_size;
@@ -409,17 +410,16 @@ static int util_queue_msg(struct fi_peer_rx_entry *rx_entry)
 
 	util_entry = container_of(rx_entry, struct util_rx_entry, peer_entry);
 	assert(util_entry->status == RX_ENTRY_UNEXP_UNQUEUED);
-	util_entry->status = RX_ENTRY_UNEXP;
 	ofi_genlock_lock(&srx_ctx->unexp_lock);
 	unexp_peer = util_unexp_peer(srx_ctx, rx_entry->addr);
+	util_entry->unexp_src_queued = unexp_peer != NULL;
+	util_entry->status = RX_ENTRY_UNEXP;
 	if (unexp_peer) {
-		util_entry->unexp_src_queued = true;
 		slist_insert_tail(&util_entry->s_entry, &unexp_peer->msg_queue);
 		if (!unexp_peer->cnt++)
 			dlist_insert_tail(&unexp_peer->entry,
 					  &srx_ctx->unexp_peers);
 	} else {
-		util_entry->unexp_src_queued = false;
 		dlist_insert_tail(&util_entry->d_entry,
 				  &srx_ctx->unspec_unexp_msg_queue);
 	}
@@ -437,17 +437,16 @@ static int util_queue_tag(struct fi_peer_rx_entry *rx_entry)
 
 	util_entry = container_of(rx_entry, struct util_rx_entry, peer_entry);
 	assert(util_entry->status == RX_ENTRY_UNEXP_UNQUEUED);
-	util_entry->status = RX_ENTRY_UNEXP;
 	ofi_genlock_lock(&srx_ctx->unexp_lock);
 	unexp_peer = util_unexp_peer(srx_ctx, rx_entry->addr);
+	util_entry->unexp_src_queued = unexp_peer != NULL;
+	util_entry->status = RX_ENTRY_UNEXP;
 	if (unexp_peer) {
-		util_entry->unexp_src_queued = true;
 		slist_insert_tail(&util_entry->s_entry, &unexp_peer->tag_queue);
 		if (!unexp_peer->cnt++)
 			dlist_insert_tail(&unexp_peer->entry,
 					  &srx_ctx->unexp_peers);
 	} else {
-		util_entry->unexp_src_queued = false;
 		dlist_insert_tail(&util_entry->d_entry,
 				  &srx_ctx->unspec_unexp_tag_queue);
 	}
@@ -542,6 +541,9 @@ static void util_foreach_unspec(struct fid_peer_srx *srx,
 		if (!unexp_peer)
 			continue;
 
+		/* Membership of this queue is what makes the record below
+		 * meaningful, and nothing here tests the status it hangs on */
+		assert(rx_entry->status == RX_ENTRY_UNEXP);
 		dlist_remove(&rx_entry->d_entry);
 		rx_entry->unexp_src_queued = true;
 		slist_insert_tail(&rx_entry->s_entry, &unexp_peer->msg_queue);
@@ -565,6 +567,9 @@ static void util_foreach_unspec(struct fid_peer_srx *srx,
 		if (!unexp_peer)
 			continue;
 
+		/* Membership of this queue is what makes the record below
+		 * meaningful, and nothing here tests the status it hangs on */
+		assert(rx_entry->status == RX_ENTRY_UNEXP);
 		dlist_remove(&rx_entry->d_entry);
 		rx_entry->unexp_src_queued = true;
 		slist_insert_tail(&rx_entry->s_entry, &unexp_peer->tag_queue);

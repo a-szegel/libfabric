@@ -1338,8 +1338,16 @@ struct util_rx_entry {
 	 * recomputed: the side that removes it must reach the same answer as
 	 * the side that queued it, and the inputs to that decision (the
 	 * source address, and whether its per-source queue could be
-	 * allocated) can both change in between.  Only meaningful while
-	 * status is RX_ENTRY_UNEXP, and written before the status is set. */
+	 * allocated) can both change in between.
+	 *
+	 * Pinned to status, which is the only thing that says whether it
+	 * means anything: false from the moment util_init_unexp() makes the
+	 * entry unexpected, so it is never undefined, and written from the
+	 * lookup that decides it immediately before status becomes
+	 * RX_ENTRY_UNEXP, so it is already right whenever the status says to
+	 * read it.  A caller that sets status by hand without touching this
+	 * gets the unspecified queue, which is the answer that needs no
+	 * per-source bookkeeping to be true. */
 	bool			unexp_src_queued;
 	/* extra memory allocated at the end of each entry to hold iovecs and
 	 * MR descriptors. The amount of memory is determined by the provider's
