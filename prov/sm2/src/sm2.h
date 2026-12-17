@@ -367,6 +367,15 @@ struct sm2_ep {
 	uint64_t fbox_capped;	 /* sends that wanted a box and could not have one */
 	uint64_t fbox_drains;	 /* FIFO sends that waited for the box to empty */
 	uint64_t fbox_drain_busy; /* drains that found the box not empty */
+	uint64_t fbox_sas_fifo;	 /* box sends routed to the FIFO to stay ordered */
+	/*
+	 * FI_ORDER_SAS, second half. fifo_out[gid] counts this endpoint's
+	 * entries on that peer's FIFO that have not come home; fifo_dest[]
+	 * remembers which peer each of our entries went to, keyed by freestack
+	 * index, so the return leg can credit the right one.
+	 */
+	uint32_t fifo_out[SM2_MAX_UNIVERSE_SIZE];
+	int16_t *fifo_dest;
 };
 
 /* FI_SM2_FBOX: set from FI_SM2_FBOX at provider init.  Off by default, so
