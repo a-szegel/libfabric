@@ -204,16 +204,21 @@ at 2 and 4 peers the box takes 28% to 40% off total wall time at 1 and
 64 bytes.
 That is the case to reach for.
 .PP
+Five runs per arm, arms interleaved, one session.
 The peer count at which the win ends depends on the message size, and
 there is no single number to quote.
-From the same runs, the box is faster out to 16 peers at 1 byte, 8 peers
-at 64 bytes, 4 peers at 1 KiB and 4 peers at 4 KiB.
-\[lq]Faster to 16 peers\[rq] is therefore true at one byte and at no
-other size measured.
-A job sending kilobytes to eight peers is already past the turn and
-should leave the box off.
-At 64 peers the box ranges from break-even to 4.4% slower across the
-four sizes.
+Scoring each cell against the spread of its own paired ratio rather than
+against the no-box arm\[cq]s range, the box is resolvably faster out to
+16 peers at 1 byte (7.5 standard errors) and at 64 bytes (3.5), and out
+to 4 peers at 1 KiB (13.0) and 4 KiB (29.0); the 8-peer cell at 1 KiB is
+0.98 at 2.6 standard errors, which is a candidate rather than a win.
+A job sending kilobytes to eight peers is at or past the turn and should
+measure before leaving the box on.
+At 32 peers the box is break-even at every size, and at 64 peers it
+ranges from break-even to 4.4% slower.
+The turn should be read as the last peer count at which a win was
+resolvable in this one session, not as a boundary located to a peer
+count.
 .SS The same workload on x86_64
 .PP
 The table above is one machine.
