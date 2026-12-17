@@ -197,8 +197,11 @@ cannot separate "intrinsic to the protocol" from "intrinsic to this chip".  The 
 path bounces an entry between two address spaces and pays cross-node distance,
 where the box path writes once into a ring -- but at 4 KiB it also taxes the bulk
 copy, which is what makes that cell's win almost entirely a placement artefact.
-A job that pins its ranks together should expect most of the small-payload win
-and very little of the 4 KiB one.  The box share is identical across placements
+How much of the small-payload win a job keeps by pinning its ranks together
+falls with its rank count: two thirds at four ranks, a little over 40% at 16
+(45% and 42% in two independent sessions), and none at all at 48 and 64, where
+the packed box is the net loss reported below.  Of the 4 KiB win it keeps very
+little at any rank count.  The box share is identical across placements
 in every cell, so none of this is an arming difference.  Where placement stops mattering also depends on the
 payload: at 4 KiB it is 16 peers (1.06 there) and above that it reverses,
 because 24 cores per node is fewer than the ranks.  **At one byte there is no
