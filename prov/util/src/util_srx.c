@@ -665,6 +665,10 @@ static bool util_unexp_mrecv(struct util_srx_ctx *srx,
 
 }
 
+/* Defined below, beside the predicate it checks: an entry released while the
+ * peer may still hold it is reported rather than silently freed. */
+static inline void util_free_posted(struct util_rx_entry *rx_entry);
+
 static ssize_t util_generic_mrecv(struct util_srx_ctx *srx,
 		const struct iovec *iov, void **desc, size_t iov_count,
 		fi_addr_t addr, void *context, uint64_t flags)
@@ -676,6 +680,11 @@ static ssize_t util_generic_mrecv(struct util_srx_ctx *srx,
 
 	assert(flags & FI_MULTI_RECV && iov_count == 1);
 	addr = srx->dir_recv ? addr : FI_ADDR_UNSPEC;
+
+	/* Before the unexpected queues are searched, not after: searching
+	 * first widened a directed receive to any sender. */
+	if (!util_srx_src_postable(addr))
+		return -FI_EINVAL;
 
 	ofi_genlock_lock(srx->lock);
 	mrecv_entry = util_get_recv_entry(srx, iov, desc, iov_count, addr,
@@ -705,7 +714,9 @@ static ssize_t util_generic_mrecv(struct util_srx_ctx *srx,
 	queue = util_srx_post_queue(&srx->src_recv_queues, &srx->msg_queue,
 				    addr, &ret);
 	if (!queue) {
-		ofi_buf_free(mrecv_entry);
+		/* The loop above may have started children against this owner,
+		 * so this is the release util_posted_held() exists to check. */
+		util_free_posted(mrecv_entry);
 		goto out;
 	}
 	slist_insert_tail(&mrecv_entry->s_entry, queue);
@@ -848,6 +859,11 @@ ssize_t util_srx_generic_trecv(struct fid_ep *ep_fid, const struct iovec *iov,
 	assert(iov_count <= srx->iov_limit);
 	addr = srx->dir_recv ? addr : FI_ADDR_UNSPEC;
 
+	/* Before the unexpected queues are searched, not after: searching
+	 * first widened a directed receive to any sender. */
+	if (!util_srx_src_postable(addr))
+		return -FI_EINVAL;
+
 	ofi_genlock_lock(srx->lock);
 	if (flags & FI_PEEK) {
 		ret = util_srx_peek(srx, iov, desc, iov_count, addr,
@@ -926,6 +942,11 @@ ssize_t util_srx_generic_recv(struct fid_ep *ep_fid, const struct iovec *iov,
 
 	assert(iov_count <= srx->iov_limit);
 	addr = srx->dir_recv ? addr : FI_ADDR_UNSPEC;
+
+	/* Before the unexpected queues are searched, not after: searching
+	 * first widened a directed receive to any sender. */
+	if (!util_srx_src_postable(addr))
+		return -FI_EINVAL;
 
 	ofi_genlock_lock(srx->lock);
 	rx_entry = util_search_unexp_msg(srx, addr);

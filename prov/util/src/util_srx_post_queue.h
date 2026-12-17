@@ -77,4 +77,23 @@ static inline struct slist *util_srx_post_queue(struct ofi_dyn_arr *arr,
 	return queue;
 }
 
+/*
+ * Whether the post side may proceed with this source address at all.
+ *
+ * util_srx_src_keyed() answers a narrower question - can this address key a
+ * per-source queue - and it is false for two addresses that must be handled
+ * differently: FI_ADDR_UNSPEC, where searching the queues for any sender is
+ * precisely what the application asked for, and an address above
+ * OFI_IDX_MAX_INDEX, where it is not.  The post side used to search the
+ * unexpected queues before reaching the refusal in util_srx_post_queue()
+ * above, so a directed receive naming an address the array cannot hold
+ * matched another peer's message and returned success, and the FI_MULTI_RECV
+ * path returned -FI_EINVAL after delivering completions for it.  Asked before
+ * the search, this keeps the two cases apart.
+ */
+static inline bool util_srx_src_postable(fi_addr_t addr)
+{
+	return addr == FI_ADDR_UNSPEC || addr <= OFI_IDX_MAX_INDEX;
+}
+
 #endif /* _UTIL_SRX_POST_QUEUE_H_ */
