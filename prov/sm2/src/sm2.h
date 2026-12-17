@@ -238,6 +238,21 @@ static inline struct smr_freestack *sm2_freestack(struct sm2_region *smr)
 	return (struct smr_freestack *) ((char *) smr + smr->freestack_offset);
 }
 
+/* The fast box area in a peer region: box idx's metadata, and the ring that
+ * follows it.  Both are addressed from the region base, so they are valid in
+ * any process that has the region mapped. */
+static inline struct sm2_fbox_meta *sm2_fbox_meta(struct sm2_region *smr,
+						  int idx)
+{
+	return (struct sm2_fbox_meta *) ((char *) smr + smr->fbox_offset +
+					 (size_t) idx * SM2_FBOX_STRIDE);
+}
+
+static inline uint8_t *sm2_fbox_ring(struct sm2_region *smr, int idx)
+{
+	return (uint8_t *) (sm2_fbox_meta(smr, idx) + 1);
+}
+
 int sm2_fabric(struct fi_fabric_attr *attr, struct fid_fabric **fabric,
 	       void *context);
 

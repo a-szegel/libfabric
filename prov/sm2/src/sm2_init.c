@@ -43,7 +43,8 @@ size_t sm2_num_xfer_entries = SM2_NUM_XFER_ENTRIES_DEFAULT;
 size_t sm2_inject_size =
 	SM2_XFER_ENTRY_SIZE_DEFAULT - sizeof(struct sm2_xfer_hdr);
 
-size_t sm2_calculate_size_offsets(ptrdiff_t *rq_offset, ptrdiff_t *fs_offset)
+size_t sm2_calculate_size_offsets(ptrdiff_t *rq_offset, ptrdiff_t *fs_offset,
+				  ptrdiff_t *fbox_offset)
 {
 	size_t total_size;
 
@@ -57,18 +58,28 @@ size_t sm2_calculate_size_offsets(ptrdiff_t *rq_offset, ptrdiff_t *fs_offset)
 		*fs_offset = total_size;
 	total_size += freestack_size(sm2_xfer_entry_size, sm2_num_xfer_entries);
 
+	/* FI_SM2_FBOX: the fast box area is reserved for every
+	 * region whether or not the gate is on, because ep_region_size is
+	 * host wide and fixed by the process that created the file. */
+	total_size = (total_size + SM2_FBOX_ALIGNMENT - 1) &
+		     ~((size_t) SM2_FBOX_ALIGNMENT - 1);
+	if (fbox_offset)
+		*fbox_offset = total_size;
+	total_size += SM2_FBOX_NUM * SM2_FBOX_STRIDE;
+
 	return total_size;
 }
 
 int sm2_create(const struct fi_provider *prov, const struct sm2_attr *attr,
 	       struct sm2_mmap *sm2_mmap, sm2_gid_t *gid)
 {
-	ptrdiff_t recv_queue_offset, freestack_offset;
+	ptrdiff_t recv_queue_offset, freestack_offset, fbox_offset;
 	int ret;
 	void *mapped_addr;
 	struct sm2_region *smr;
 
-	sm2_calculate_size_offsets(&recv_queue_offset, &freestack_offset);
+	sm2_calculate_size_offsets(&recv_queue_offset, &freestack_offset,
+				   &fbox_offset);
 
 	FI_INFO(prov, FI_LOG_EP_CTRL, "Claiming an entry for (%s)\n",
 		attr->name);
@@ -97,6 +108,12 @@ int sm2_create(const struct fi_provider *prov, const struct sm2_attr *attr,
 	smr->flags = attr->flags;
 	smr->recv_queue_offset = recv_queue_offset;
 	smr->freestack_offset = freestack_offset;
+	smr->fbox_offset = fbox_offset;
+
+	/* FI_SM2_FBOX: zero the fast box area, so every box reads
+	 * as unclaimed and the first header of every ring reads as tag 0. */
+	memset((char *) smr + fbox_offset, 0,
+	       SM2_FBOX_NUM * SM2_FBOX_STRIDE);
 
 	sm2_fifo_init(sm2_recv_queue(smr));
 	smr_freestack_init(sm2_freestack(smr), sm2_num_xfer_entries,
@@ -177,7 +194,8 @@ static int sm2_shm_space_check(size_t tx_count, size_t rx_count)
 			strerror(errno));
 		return -errno;
 	}
-	shm_size_needed = num_of_core * sm2_calculate_size_offsets(NULL, NULL);
+	shm_size_needed =
+		num_of_core * sm2_calculate_size_offsets(NULL, NULL, NULL);
 	err = statvfs(shm_fs, &stat);
 	if (err) {
 		FI_WARN(&sm2_prov, FI_LOG_CORE,
@@ -288,7 +306,7 @@ static void sm2_init_env(void)
 		"xfer entry size %zu, inject size %zu, %zu entries per peer, "
 		"region size %zu\n",
 		sm2_xfer_entry_size, sm2_inject_size, sm2_num_xfer_entries,
-		sm2_calculate_size_offsets(NULL, NULL));
+		sm2_calculate_size_offsets(NULL, NULL, NULL));
 }
 
 struct fi_provider sm2_prov = {

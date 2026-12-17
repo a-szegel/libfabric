@@ -84,7 +84,8 @@ sm2_mmap_check_compatibility(struct sm2_coord_file_header *tmp_header)
 		return -FI_EAVAIL;
 	}
 
-	our_region_size = (int64_t) sm2_calculate_size_offsets(NULL, NULL);
+	our_region_size =
+		(int64_t) sm2_calculate_size_offsets(NULL, NULL, NULL);
 	if (tmp_header->ep_region_size != our_region_size) {
 		FI_WARN(&sm2_prov, FI_LOG_AV,
 			"Cannot open the sm2 coordination file because the "
@@ -261,7 +262,7 @@ ssize_t sm2_file_open_or_create(struct sm2_mmap *map_shared)
 	sm2_file_lock(&map_ours);
 
 	header->file_version = SM2_VERSION;
-	header->ep_region_size = sm2_calculate_size_offsets(NULL, NULL);
+	header->ep_region_size = sm2_calculate_size_offsets(NULL, NULL, NULL);
 	header->ep_allocation_offset = sizeof(*header);
 	header->ep_regions_offset = header->ep_allocation_offset +
 				    (SM2_MAX_UNIVERSE_SIZE * sizeof(*entries));
