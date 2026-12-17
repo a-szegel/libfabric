@@ -178,7 +178,15 @@ ssize_t sm2_verify_peer(struct sm2_ep *ep, fi_addr_t fi_addr, sm2_gid_t *gid)
 	if (entries[*gid].startup_ready == false)
 		return -FI_EAGAIN;
 
-	/* TODO: Check for PID that changes */
+	/* The slot this AV mapped may since have been released and claimed by
+	 * a different endpoint, whose pid sm2_cma_loop() would hand to
+	 * process_vm_readv().  The generation changes whenever a slot changes
+	 * hands, so a mismatch means the peer this address named is gone.
+	 * Fail closed: a stale read can only produce a spurious mismatch.
+	 */
+	if (sm2_av->generation[*gid] != entries[*gid].generation)
+		return -FI_EINVAL;
+
 	return 0;
 }
 

@@ -34,6 +34,7 @@
 #include "sm2.h"
 #include "sm2_atom.h"
 #include <fcntl.h>
+#include <inttypes.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <sys/mman.h>
@@ -543,12 +544,21 @@ retry_lookup:
 		peer_pid = entries[item].pid;
 		if (peer_pid == 0)
 			goto found;
-		if (peer_pid < 0)
-			/* A third peer might have entered this address into
-			 * their AV, and there is no current way to check
-			 * this... need to keep this entry in the file until we
-			 * clean up */
-			continue;
+		if (peer_pid < 0) {
+			/* A reservation.  Its reserver is the only process
+			 * that gives it back, so a reserver that died without
+			 * calling fi_av_remove() would pin the slot for the
+			 * life of the file.  Reclaiming it is safe now that a
+			 * change of tenancy bumps the generation: another
+			 * process that adopted this reservation finds the
+			 * mismatch in sm2_verify_peer() instead of addressing
+			 * whoever moves in.  A live reserver's slot is still
+			 * left alone - it is theirs until they release it. */
+			if (pid_lives(-peer_pid))
+				continue;
+			entries[item].pid = 0;
+			goto found;
+		}
 
 		if (!pid_lives(peer_pid)) {
 			entries = sm2_mmap_entries(map);
@@ -588,8 +598,21 @@ found:
 		"Using sm2 region at allocation entry[%d] for %s\n", item,
 		name);
 
-	strncpy(entries[item].ep_name, name, OFI_NAME_MAX - 1);
-	entries[item].ep_name[OFI_NAME_MAX - 1] = '\0';
+	/* A slot that changes hands gets a new generation, so that a process
+	 * still mapping the old name to this gid finds out instead of
+	 * addressing the new tenant.  Claiming a slot that already holds this
+	 * name is the same peer - an owner taking over its own reservation,
+	 * or either of the two name-preserving reclaims above - and must not
+	 * invalidate the referrers that are waiting for exactly it.
+	 */
+	if (strncmp(entries[item].ep_name, name, OFI_NAME_MAX)) {
+		strncpy(entries[item].ep_name, name, OFI_NAME_MAX - 1);
+		entries[item].ep_name[OFI_NAME_MAX - 1] = '\0';
+		entries[item].generation++;
+		/* publish the name and generation before anything can observe
+		 * the slot as ready */
+		atomic_wmb();
+	}
 
 	*gid = item;
 
@@ -628,6 +651,41 @@ int sm2_entry_lookup(const char *name, struct sm2_mmap *map)
 /*
  * Clear the pid for this entry.  must already hold lock.
  */
+/*
+ * Release a slot this process reserved for a peer that never created an
+ * endpoint.  sm2_av_insert() takes a slot on a named peer's behalf and marks
+ * it -getpid(); until now nothing gave it back, so a universe slot was spent
+ * for the lifetime of the file on every address ever inserted.
+ *
+ * Only a reservation this process made is released.  A slot with pid > 0
+ * belongs to a live endpoint and is that endpoint's to free: removing an
+ * address from an AV says nothing about whether the peer still exists, and
+ * the pid in the slot is what sm2_cma_loop() hands to process_vm_readv().
+ * A reservation made by another process is left for that process, or for the
+ * liveness reclaim in sm2_entry_allocate() if it has died.
+ */
+void sm2_entry_drop_reservation(struct sm2_mmap *map, sm2_gid_t gid)
+{
+	struct sm2_ep_allocation_entry *entries;
+
+	sm2_file_lock(map);
+	entries = sm2_mmap_entries(map);
+
+	if (entries[gid].pid == -getpid()) {
+		entries[gid].startup_ready = 0;
+		entries[gid].ep_name[0] = '\0';
+		entries[gid].generation++;
+		atomic_wmb();
+		entries[gid].pid = 0;
+		FI_INFO(&sm2_prov, FI_LOG_AV,
+			"Released reserved allocation entry[%u], generation "
+			"now %" PRIu64 "\n",
+			gid, entries[gid].generation);
+	}
+
+	sm2_file_unlock(map);
+}
+
 void sm2_entry_free(struct sm2_mmap *map, sm2_gid_t gid)
 {
 	struct sm2_ep_allocation_entry *entries;

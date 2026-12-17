@@ -110,6 +110,11 @@ static int sm2_av_insert(struct fid_av *av_fid, const void *addr, size_t count,
 			continue;
 		}
 
+		/* what this AV mapped; sm2_verify_peer() compares it before
+		 * using the slot */
+		sm2_av->generation[gid] =
+			sm2_mmap_entry_generation(&sm2_av->mmap, gid);
+
 		if (flags & FI_AV_USER_ID)
 			sm2_av->reverse_lookup[gid] = fi_addr[i];
 		else
@@ -148,8 +153,13 @@ static int sm2_av_remove(struct fid_av *av_fid, fi_addr_t *fi_addr,
 	ofi_genlock_lock(&util_av->lock);
 	for (i = 0; i < count; i++) {
 		gid = *((sm2_gid_t *) ofi_av_get_addr(util_av, fi_addr[i]));
-		if (gid > 0 && gid < sm2_universe_size)
+		if (gid > 0 && gid < sm2_universe_size) {
 			sm2_av->reverse_lookup[gid] = FI_ADDR_NOTAVAIL;
+			sm2_av->generation[gid] = 0;
+			/* give the slot back if this process is the one that
+			 * reserved it for a peer that never started */
+			sm2_entry_drop_reservation(&sm2_av->mmap, gid);
+		}
 
 		ret = ofi_av_remove_addr(util_av, fi_addr[i]);
 		if (ret) {
@@ -288,6 +298,8 @@ int sm2_av_open(struct fid_domain *domain, struct fi_av_attr *attr,
 	/* Initialize all addresses to FI_ADDR_NOTAVAIL */
 	for (i = 0; i < (int) sm2_universe_size; i++)
 		sm2_av->reverse_lookup[i] = FI_ADDR_NOTAVAIL;
+	for (i = 0; i < (int) sm2_universe_size; i++)
+		sm2_av->generation[i] = 0;
 
 	return 0;
 out:

@@ -75,7 +75,7 @@
 #define SM2_IOV_LIMIT		4
 #define SM2_PREFIX		"fi_sm2://"
 #define SM2_PREFIX_NS		"fi_ns://"
-#define SM2_VERSION		2
+#define SM2_VERSION		3
 #define SM2_IOV_LIMIT		4
 
 /*
@@ -244,6 +244,11 @@ int sm2_fabric(struct fi_fabric_attr *attr, struct fid_fabric **fabric,
 struct sm2_av {
 	struct util_av util_av;
 	fi_addr_t reverse_lookup[SM2_MAX_UNIVERSE_SIZE];
+	/* The generation each gid had when this AV mapped a name to it.  A
+	 * slot that has since changed hands no longer matches, and
+	 * sm2_verify_peer() refuses it rather than addressing the new tenant.
+	 */
+	uint64_t generation[SM2_MAX_UNIVERSE_SIZE];
 	struct sm2_mmap mmap;
 };
 

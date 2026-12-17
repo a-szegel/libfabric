@@ -124,6 +124,14 @@ struct sm2_ep_allocation_entry {
 	int pid; /* This is for allocation startup */
 	char ep_name[OFI_NAME_MAX];
 	bool startup_ready; /* TODO Do I need to make atomic */
+	/* Incremented every time this slot's ep_name changes, which is every
+	 * time it changes hands.  A process that mapped a name to this gid
+	 * keeps the value it saw and compares before using the slot, so a slot
+	 * can be reused without waiting for anyone to agree: a referrer that
+	 * missed the change finds out instead of addressing the new tenant.
+	 * 64 bits at one increment per change of tenancy does not wrap.
+	 */
+	uint64_t generation;
 };
 
 /*
@@ -182,6 +190,11 @@ ssize_t sm2_entry_allocate(const char *name, struct sm2_mmap *map,
 			   sm2_gid_t *gid, bool self);
 void sm2_entry_free(struct sm2_mmap *map, sm2_gid_t gid);
 
+/* Release a slot this process reserved for a peer that never started.  Does
+ * nothing to a slot owned by a live endpoint, which is the owner's to free.
+ * Takes the file lock. */
+void sm2_entry_drop_reservation(struct sm2_mmap *map, sm2_gid_t gid);
+
 /* Read FI_SM2_UNIVERSE_SIZE once.  Callers that need sm2_universe_size before
  * the coordination file is open call this first; it is idempotent. */
 void sm2_universe_init_env(void);
@@ -208,6 +221,14 @@ sm2_mmap_entries(struct sm2_mmap *map)
 	struct sm2_coord_file_header *header = (void *) map->base;
 	char *alloc_offset = map->base + header->ep_allocation_offset;
 	return (struct sm2_ep_allocation_entry *) alloc_offset;
+}
+
+/* The generation of a slot in an open file, for a referrer to store at
+ * insert and compare before use. */
+static inline uint64_t sm2_mmap_entry_generation(struct sm2_mmap *map,
+						 sm2_gid_t gid)
+{
+	return sm2_mmap_entries(map)[gid].generation;
 }
 
 static inline struct sm2_region *sm2_mmap_ep_region(struct sm2_mmap *map,
