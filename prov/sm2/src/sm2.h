@@ -365,6 +365,8 @@ struct sm2_ep {
 	int fbox_in_count;
 	size_t fbox_out_count;	 /* boxes this endpoint holds, against the cap */
 	uint64_t fbox_capped;	 /* sends that wanted a box and could not have one */
+	uint64_t fbox_drains;	 /* FIFO sends that waited for the box to empty */
+	uint64_t fbox_drain_busy; /* drains that found the box not empty */
 };
 
 /* FI_SM2_FBOX: set from FI_SM2_FBOX at provider init.  Off by default, so
@@ -378,6 +380,27 @@ extern bool sm2_fbox_enabled;
  * FI_SM2_INLINE_COPY_MAX at init; 0 turns the inline path off entirely.
  */
 extern size_t sm2_inline_copy_max;
+
+/*
+ * Ordering rule between the fast box and the FIFO; see sm2_fbox_active().
+ *
+ * A BUILD flag, deliberately not a runtime parameter. sm2 advertises
+ * FI_ORDER_SAS, and with this rule off it does not keep it: a mixed sequence
+ * to one peer is misdelivered and every send still reports success, so the
+ * failure is silent. A runtime variable is reachable by somebody who read a
+ * tuning guide and never saw this commit, and no environment variable should
+ * be able to make a packaged library violate a capability it advertises.
+ *
+ * Building with -DSM2_FBOX_TEST_NO_SAS=1 turns it off, which is how the
+ * hazard the rule prevents is provoked and seen - a rule whose absence cannot
+ * be observed has not been tested. That build is a test artefact and nobody
+ * ships it.
+ */
+#ifdef SM2_FBOX_TEST_NO_SAS
+#define sm2_fbox_sas false
+#else
+#define sm2_fbox_sas true
+#endif
 
 /*
  * Which copy path ran, per endpoint. Counted so that each condition in

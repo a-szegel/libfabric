@@ -457,8 +457,14 @@ SM2_INI
 			sm2_fbox_enabled = true;
 			FI_WARN(&sm2_prov, FI_LOG_CORE,
 				"sm2 fast box enabled: inject only, "
-				"single threaded, no FI_ORDER_SAS across "
-				"paths\n");
+				"single threaded\n");
+#ifdef SM2_FBOX_TEST_NO_SAS
+			FI_WARN(&sm2_prov, FI_LOG_CORE,
+				"sm2 built with SM2_FBOX_TEST_NO_SAS: the "
+				"fast box ordering rule is off and this "
+				"endpoint advertises an ordering it does not "
+				"keep. Test builds only\n");
+#endif
 			/* The envelope, where somebody who never read
 			 * fi_info -e will still see it. One line, at INFO: a
 			 * warn would cry wolf on a configuration that is
