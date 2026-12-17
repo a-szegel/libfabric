@@ -65,9 +65,10 @@ static int lnx_av_close(struct fid *fid)
 	for (i = 0; i < lav->lav_domain->ld_num_doms; i++) {
 		core_av = &lav->lav_core_avs[i];
 		/* lnx_av_open() unwinds through here when a core provider
-		 * refuses, so the AVs from the failing one on were never
-		 * opened.  lav_core_avs is calloc'd, so they are NULL rather
-		 * than absent, and fi_close() loads fid->ops.
+		 * refuses, so everything from the failing provider on was
+		 * never constructed.  lav_core_avs is calloc'd, so those
+		 * members are NULL rather than absent, and both of the calls
+		 * below dereference what they are given.
 		 */
 		if (core_av->cav_map)
 			ofi_bufpool_destroy(core_av->cav_map);
