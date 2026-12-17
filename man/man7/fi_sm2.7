@@ -513,19 +513,25 @@ ratio is worth little at any length, because with both processes pinned
 the box arm reproduces to 0.3% while the no-box arm it is divided by
 varies by 6% to 9% run to run.
 .PP
-\f[B]How much of the scatter in these tables is the no-box arm, by peer
-count.\f[R] Every ratio here divides by a no-box run, and that run\[cq]s
-own variation falls as the pair count rises: pinned, at one byte, 20
-runs per cell, its coefficient of variation is 6.6% at 2 peers, 4.2% at
-4, 3.2% at 8, 2.0% at 16 and 1.1% at 32, close to falling as the square
-root of the pair count.
-A figure from five runs therefore carries about 3% of its own value from
-the baseline alone at 2 peers, 1.4% at 8 and 0.9% at 16.
-\f[B]So the two-peer column is the one whose scatter is mostly the
-yardstick\[cq]s\f[R], and the rest of each table is limited by what it
-measures rather than by what it is divided by.
-This bounds how much a figure moves when nothing changes and says
-nothing about whether it is right: a cell can be reproducible and still
+\f[B]How much of the scatter in a table is the no-box arm, by peer
+count.\f[R] Every ratio on this page divides by a no-box run, and that
+run\[cq]s own variation falls as the pair count rises.
+\f[B]Measured on the c7gn of the section above, not on this
+section\[cq]s machine\f[R]: pinned, at one byte, 20 runs per cell, the
+no-box arm\[cq]s coefficient of variation is 6.6% at 2 peers, 4.2% at 4,
+3.2% at 8, 2.0% at 16 and 1.1% at 32, close to falling as the square
+root of the pair count, so a figure from five runs there carries about
+3% of its own value from the baseline alone at 2 peers, 1.4% at 8 and
+0.9% at 16.
+\f[B]On the four-node x86_64 machine the same quantity has not been
+measured\f[R], so whether its two-peer column is likewise the one whose
+scatter is mostly the yardstick\[cq]s is not something this page can
+say.
+A dispersion falling with the pair count is a counting argument that
+should hold on any machine, and should-hold is not was-measured.
+What a figure of this kind bounds, on whichever machine it was taken, is
+how much a cell moves when nothing changes; it says nothing about
+whether the cell is right, and a cell can be reproducible and still
 measure the wrong thing.
 .PP
 What x86_64 does lose is the two-process ping-pong, and that is the
