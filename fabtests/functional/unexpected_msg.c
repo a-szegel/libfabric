@@ -52,6 +52,10 @@
 
 static size_t concurrent_msgs = 4;
 static bool send_data = false;
+/* Post the first receive too short on purpose, so the provider completes it
+ * with an error. Used to exercise the error-reporting path deterministically;
+ * see the -T option. */
+static bool force_trunc = false;
 
 
 /* Common code will free allocated buffers and MR */
@@ -115,6 +119,14 @@ static int wait_recv(void)
 		} while (ret == -FI_EAGAIN);
 	}
 
+	/* -FI_EAVAIL only says an error entry is waiting. Read it, so the
+	 * failure is reported instead of being left on the queue: without
+	 * this the test prints a bare -259 and exits, the peer is left
+	 * waiting for completions that will never come, and the run looks
+	 * like a hang with no cause anywhere in the output. */
+	if (ret == -FI_EAVAIL)
+		return ft_cq_readerr(rxcq);
+
 	if ((ret == 1) && send_data) {
 		if (entry.data != opts.transfer_size) {
 			printf("ERROR incorrect remote CQ data value. Got %lu,"
@@ -165,8 +177,16 @@ static int run_test_loop(void)
 			return ret;
 
 		for (j = 0; j < concurrent_msgs; j++) {
+			size_t rx_len = opts.transfer_size;
+
+			/* -T: one short receive, to make the provider raise an
+			 * error completion on demand. main() has already
+			 * refused a transfer size this cannot shorten. */
+			if (force_trunc && i == 0 && j == 0 && rx_len > 1)
+				rx_len /= 2;
+
 			op_buf = get_rx_buf(j);
-			ret = ft_post_rx_buf(ep, remote_fi_addr, opts.transfer_size,
+			ret = ft_post_rx_buf(ep, remote_fi_addr, rx_len,
 					     &rx_ctx_arr[j].context, op_buf,
 					     mr_desc,
 					     op_tag + (concurrent_msgs - 1) - j);
@@ -336,7 +356,7 @@ int main(int argc, char **argv)
 	if (!hints)
 		return EXIT_FAILURE;
 
-	while ((op = getopt_long(argc, argv, "vCUM:h" CS_OPTS INFO_OPTS,
+	while ((op = getopt_long(argc, argv, "vCUTM:h" CS_OPTS INFO_OPTS,
 				 long_opts, &lopt_idx)) != -1) {
 		switch (op) {
 		default:
@@ -355,6 +375,9 @@ int main(int argc, char **argv)
 		case 'U':
 			hints->tx_attr->op_flags |= FI_DELIVERY_COMPLETE;
 			break;
+		case 'T':
+			force_trunc = true;
+			break;
 		case 'M':
 			concurrent_msgs = strtoul(optarg, NULL, 0);
 			break;
@@ -365,6 +388,9 @@ int main(int argc, char **argv)
 			FT_PRINT_OPTS_USAGE("-C", "transfer remote CQ data");
 			FT_PRINT_OPTS_USAGE("-M <count>", "number of concurrent msgs");
 			FT_PRINT_OPTS_USAGE("-U", "Do transmission with FI_DELIVERY_COMPLETE");
+			FT_PRINT_OPTS_USAGE("-T", "post one short receive, so the "
+					    "provider raises an error completion "
+					    "(tests error reporting)");
 			ft_longopts_usage();
 			return EXIT_FAILURE;
 		}
@@ -372,6 +398,19 @@ int main(int argc, char **argv)
 
 	if (optind < argc)
 		opts.dst_addr = argv[optind];
+
+	/* -T halves the first receive, but ft_post_rx_buf() then floors every
+	 * post at FT_MAX_CTRL_MSG, so below 2 * FT_MAX_CTRL_MSG the halved
+	 * receive is not short and nothing truncates. Refuse rather than run:
+	 * such a run passes and proves nothing, which is worse than no run. */
+	if (force_trunc && opts.transfer_size <= 2 * FT_MAX_CTRL_MSG) {
+		FT_ERR("-T needs a transfer size above %d, got %zu: "
+		       "ft_post_rx_buf() floors the halved receive at "
+		       "FT_MAX_CTRL_MSG (%d), so nothing would truncate",
+		       2 * FT_MAX_CTRL_MSG, opts.transfer_size,
+		       FT_MAX_CTRL_MSG);
+		return EXIT_FAILURE;
+	}
 
 	hints->mode = FI_CONTEXT | FI_CONTEXT2;
 	hints->domain_attr->mr_mode = opts.mr_mode;
