@@ -541,12 +541,27 @@ The feature neither helps nor hurts there; it is simply inert.
 Driven: the same cell with the threshold lowered to 1 claims on the
 first send and then carries 100% of the traffic.
 .PP
+\f[B]What sets the share, since the figures below quote it.\f[R] With
+uniform traffic the share is arithmetic rather than luck: every
+region\[cq]s \f[I]FI_SM2_FBOX_NUM\f[R] slots fill, every send after the
+threshold to a boxed pair uses the box, so the share is the slots times
+the peers over the ordered pairs, times the post-threshold fraction of
+the run \[en] 56.7% at 8 peers, 26.5% at 16 and 6.3% at 64 for the
+default settings.
+\f[B]That is a property of the traffic and not of the provider.\f[R]
+Measured: ranks released from one barrier reproduce the share to five
+parts in ten thousand, and the same job with its ranks started a
+millisecond apart carries 4% fewer messages in boxes, because the
+ordering rule reroutes more sends before a slot is ever claimed.
+A job whose peers are unevenly loaded, or whose pairs do not all reach
+the threshold, will see a different share again.
+.PP
 \f[B]Where it does still carry traffic, large payloads get much
-worse.\f[R] At 64 ranks on 16 cores, 4 KiB, with the box carrying its
-usual 6.2% at that peer count, the run takes 2.6 times as long as with
-no box (3.49 s against 1.33 s, five runs each with no overlap between
-the two arms), and the sender\[cq]s \f[I]-FI_EAGAIN\f[R] count rises to
-394 per send against 104.
+worse.\f[R] At 64 ranks on 16 cores, 4 KiB, with the box carrying the
+6.2% that peer count gives, the run takes 2.6 times as long as with no
+box (3.49 s against 1.33 s, five runs each with no overlap between the
+two arms), and the sender\[cq]s \f[I]-FI_EAGAIN\f[R] count rises to 394
+per send against 104.
 A full ring cannot fall back to the FIFO: the message has to go in the
 box to stay ordered behind what the box already holds, so the sender
 waits for a receiver that is not running.
