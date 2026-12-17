@@ -34,6 +34,7 @@
 #include <rdma/fi_errno.h>
 
 #include "sm2.h"
+#include "sm2_fbox.h"
 #include "sm2_fifo.h"
 #include <ofi_hmem.h>
 #include <ofi_prov.h>
@@ -65,7 +66,7 @@ size_t sm2_calculate_size_offsets(ptrdiff_t *rq_offset, ptrdiff_t *fs_offset,
 		     ~((size_t) SM2_FBOX_ALIGNMENT - 1);
 	if (fbox_offset)
 		*fbox_offset = total_size;
-	total_size += SM2_FBOX_NUM * SM2_FBOX_STRIDE;
+	total_size += sm2_fbox_num * sm2_fbox_stride();
 
 	return total_size;
 }
@@ -113,7 +114,7 @@ int sm2_create(const struct fi_provider *prov, const struct sm2_attr *attr,
 	/* FI_SM2_FBOX: zero the fast box area, so every box reads
 	 * as unclaimed and the first header of every ring reads as tag 0. */
 	memset((char *) smr + fbox_offset, 0,
-	       SM2_FBOX_NUM * SM2_FBOX_STRIDE);
+	       sm2_fbox_num * sm2_fbox_stride());
 
 	sm2_fifo_init(sm2_recv_queue(smr));
 	smr_freestack_init(sm2_freestack(smr), sm2_num_xfer_entries,
@@ -302,10 +303,35 @@ static void sm2_init_env(void)
 
 	sm2_inject_size = sm2_xfer_entry_size - sizeof(struct sm2_xfer_hdr);
 
+	value = sm2_param_get_size("fbox_num", "FI_SM2_FBOX_NUM",
+				   SM2_FBOX_NUM_MIN, SM2_FBOX_NUM_MAX);
+	if (value)
+		sm2_fbox_num = value;
+
+	value = sm2_param_get_size("fbox_threshold", "FI_SM2_FBOX_THRESHOLD",
+				   SM2_FBOX_THRESHOLD_MIN,
+				   SM2_FBOX_THRESHOLD_MAX);
+	if (value)
+		sm2_fbox_threshold = value;
+
+	value = sm2_param_get_size("fbox_out_max", "FI_SM2_FBOX_OUT_MAX",
+				   SM2_FBOX_OUT_MAX_MIN, SM2_FBOX_OUT_MAX_MAX);
+	if (value)
+		sm2_fbox_out_max = value;
+
+	/* The ring carries whole entries under the 25% refusal rule, so it
+	 * needs four of them, rounded up to a power of two because the ring
+	 * is indexed with a mask. */
+	sm2_fbox_size = roundup_power_of_two(4 * sm2_xfer_entry_size);
+
 	FI_INFO(&sm2_prov, FI_LOG_CORE,
 		"xfer entry size %zu, inject size %zu, %zu entries per peer, "
-		"region size %zu\n",
+		"fast box ring %zu x %zu slots (%zu bytes), threshold %zu, "
+		"out cap %zu, region size %zu\n",
 		sm2_xfer_entry_size, sm2_inject_size, sm2_num_xfer_entries,
+		sm2_fbox_size, sm2_fbox_num,
+		sm2_fbox_num * sm2_fbox_stride(), sm2_fbox_threshold,
+		sm2_fbox_out_max,
 		sm2_calculate_size_offsets(NULL, NULL, NULL));
 }
 
@@ -326,6 +352,11 @@ struct util_prov sm2_util_prov = {
 
 /* FI_SM2_FBOX: off by default. */
 bool sm2_fbox_enabled = false;
+
+size_t sm2_fbox_size = 4 * SM2_XFER_ENTRY_SIZE_DEFAULT;
+size_t sm2_fbox_num = SM2_FBOX_NUM_DEFAULT;
+size_t sm2_fbox_threshold = SM2_FBOX_THRESHOLD_DEFAULT;
+size_t sm2_fbox_out_max = SM2_FBOX_OUT_MAX_DEFAULT;
 
 SM2_INI
 {
@@ -348,6 +379,32 @@ SM2_INI
 			SM2_NUM_XFER_ENTRIES_MIN, SM2_NUM_XFER_ENTRIES_MAX,
 			SM2_NUM_XFER_ENTRIES_DEFAULT);
 
+	fi_param_define(&sm2_prov, "fbox_num", FI_PARAM_SIZE_T,
+			"Fast box slots reserved in each peer region. A cap on "
+			"how many peers can hold a box at once, not an "
+			"allocation: slots are claimed lazily, and each "
+			"reserved slot costs one page of the coordination "
+			"file per region. RAISING THIS CAN COST A GREAT DEAL "
+			"OF PERFORMANCE at many peers, because the slot count "
+			"decides how much traffic goes through boxes and at "
+			"many peers box traffic is the slower path. The "
+			"default is low because a low cap is what bounds that "
+			"regression. The measured figures are at the top of "
+			"sm2_fbox.h, which is the only place they are kept. "
+			"Range: [%d, %d]. Default: %d",
+			SM2_FBOX_NUM_MIN, SM2_FBOX_NUM_MAX,
+			SM2_FBOX_NUM_DEFAULT);
+	fi_param_define(&sm2_prov, "fbox_threshold", FI_PARAM_SIZE_T,
+			"Inject sends to one peer before a fast box slot is "
+			"claimed in that peer's region. Range: [%d, %d]. "
+			"Default: %d",
+			SM2_FBOX_THRESHOLD_MIN, SM2_FBOX_THRESHOLD_MAX,
+			SM2_FBOX_THRESHOLD_DEFAULT);
+	fi_param_define(&sm2_prov, "fbox_out_max", FI_PARAM_SIZE_T,
+			"Fast boxes this endpoint will claim across all peers. "
+			"Range: [%d, %d]. Default: %d",
+			SM2_FBOX_OUT_MAX_MIN, SM2_FBOX_OUT_MAX_MAX,
+			SM2_FBOX_OUT_MAX_DEFAULT);
 	sm2_init_env();
 
 	fi_param_define(&sm2_prov, "fbox", FI_PARAM_BOOL,
@@ -364,18 +421,32 @@ SM2_INI
 			"sm2_fbox.h and is the only place the figures are "
 			"kept; read it before turning this on (default: no)");
 	if (!fi_param_get_bool(&sm2_prov, "fbox", &val) && val) {
-		sm2_fbox_enabled = true;
-		FI_WARN(&sm2_prov, FI_LOG_CORE,
-			"sm2 fast box enabled: inject only, "
-			"single threaded, no FI_ORDER_SAS across paths\n");
-		/* The envelope, where someone who never read fi_info -e will
-		 * still see it. One line, at INFO: a warn would cry wolf on a
-		 * configuration that is correct and measurably faster. */
-		FI_INFO(&sm2_prov, FI_LOG_CORE,
-			"sm2 fast box envelope: faster to 16 peers at 1 byte, "
-			"8 peers at 64 bytes, 4 peers at 1 KiB, break-even or "
-			"worse above that, and slower at every size on x86_64; "
-			"see sm2_fbox.h\n");
+		if (!sm2_fbox_fits()) {
+			FI_WARN(&sm2_prov, FI_LOG_CORE,
+				"sm2 fast box NOT enabled: an inject "
+				"of %zu bytes plus a %zu byte header does not "
+				"fit a quarter of the %zu byte ring, so every "
+				"send would fall back to the FIFO. Lower "
+				"FI_SM2_XFER_ENTRY_SIZE\n",
+				sm2_inject_size,
+				sizeof(struct sm2_xfer_hdr), sm2_fbox_size);
+		} else {
+			sm2_fbox_enabled = true;
+			FI_WARN(&sm2_prov, FI_LOG_CORE,
+				"sm2 fast box enabled: inject only, "
+				"single threaded, no FI_ORDER_SAS across "
+				"paths\n");
+			/* The envelope, where somebody who never read
+			 * fi_info -e will still see it. One line, at INFO: a
+			 * warn would cry wolf on a configuration that is
+			 * correct and measurably faster. */
+			FI_INFO(&sm2_prov, FI_LOG_CORE,
+				"sm2 fast box envelope: faster to 16 peers at "
+				"1 byte, 8 peers at 64 bytes, 4 peers at "
+				"1 KiB, break-even or worse above that, and "
+				"slower at every size on x86_64; see "
+				"sm2_fbox.h\n");
+		}
 	}
 
 	return &sm2_prov;
