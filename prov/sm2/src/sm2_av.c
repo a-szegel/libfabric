@@ -144,7 +144,8 @@ static int sm2_av_remove(struct fid_av *av_fid, fi_addr_t *fi_addr,
 {
 	struct util_av *util_av;
 	struct sm2_av *sm2_av;
-	int ret, i;
+	/* the loop does not run at count == 0, and ret is what we return */
+	int ret = 0, i;
 	sm2_gid_t gid;
 
 	util_av = container_of(av_fid, struct util_av, av_fid);
