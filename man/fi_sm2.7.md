@@ -204,30 +204,36 @@ x86_64 direction is a statement about what the quarter-ring rule and the
 default should be, not advice a user can act on, and it is not offered here as
 a configuration.
 
-**And at many peers the ring does not appear to matter either way.**  All the
+**And at many peers a bigger ring is slower, by a few percent.**  All the
 figures above come from two processes on one pair of cores, where a rank holds
 one box.  In the all-to-all this page's own envelope is about, a rank holds up
-to twelve rings at once, and sweeping the ring across the whole legal range at
-one rank per core moves nothing that can be distinguished from the no-box
-arm's own run-to-run spread:
+to twelve rings at once.  Sweeping the ring across the whole legal range at one
+rank per core moves less than the no-box arm's own run-to-run spread, which is
+why an earlier version of this page said it moved nothing; scored against the
+spread of the quantity actually being compared -- the armed run divided by its
+own paired unarmed run -- the bigger rings are consistently the slower ones:
 
 | ring | 32 KiB | 64 KiB | 128 KiB | 256 KiB | 512 KiB |
 |---|---|---|---|---|---|
 | 8 peers | 0.900 | 0.895 | 0.887 | 0.912 | 0.912 |
 | 16 peers | 0.952 | 0.954 | 0.946 | 0.960 | 0.955 |
 
-Medians of five runs per arm.  The no-box arm's own spread in those cells is
-1.0% to 4.6% at 8 peers and 0.8% to 3.4% at 16, over those same five.  No ring
-differs from the default by more than 1.3 points against a band of 3.4 to
-4.6, and the stall counter that sets the floor at two
-processes
-(*drain_busy*) is zero per send in every one of those cells.  A bigger ring
-does cost memory that is touched -- minor faults in the timed window rise from
-1,621 to 9,341 at 8 peers across that range, and the same figures are
-repeatable to within 5% over those five runs -- but at these peer counts that cost does not reach
-the wall clock.  At 64 peers the same sweep is unreadable: the no-box arm's
-spread there is 32% to 40% over five runs, which is wider than any ring effect
-in the table.
+Medians of five runs per arm, x86_64 at 4 KiB; the differences in that table
+are small and not ordered.  The ordered effect is clearest where the box
+carries most of the traffic: on a Graviton3 at 8 peers and one byte, 30 runs
+per ring in each of three different cell orderings pooled to 90 runs, the 256
+KiB and 512 KiB rings cost 3.2% and 2.6% of the armed run against the shipped
+32 KiB (5.4 and 4.7 standard errors), and at 16 peers about 2% (3.1 and 3.6).  The paired no-box
+arm stays flat to within 0.7% across the same rings, so this is the ring and
+not a drift across the session, and the amplitude falls with the share of
+traffic the box carries -- in a cell where only a quarter of the ordered pairs
+hold a box it is not resolvable at all.  The mechanism is the memory the ring
+occupies: minor faults in the timed window rise from 1,621 to 9,341 at 8 peers
+across that range.  The stall counter that sets the floor at two processes
+(*drain_busy*) is zero per send in all of these cells -- 1,563 of 1,565 armed
+runs at 8 and 16 peers across this work, over 574 million messages.  At 64
+peers the sweep is unreadable either way: the no-box arm's spread there is 32%
+to 40% over five runs, wider than any ring effect in the table.
 
 ## What the slot count costs
 
