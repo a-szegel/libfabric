@@ -312,6 +312,12 @@ KiB.
 .PP
 What x86_64 does lose is the two-process ping-pong, and that is the
 shape the figures this page used to carry came from.
+A ping-pong also cannot reach the stall described under
+OVERSUBSCRIPTION: its receiver has consumed the previous entry before
+the next send is issued, so the ring never fills.
+Measured, 4 KiB, 20,000 iterations each way: \f[I]drain_busy\f[R] and
+\f[I]capped\f[R] are both 0.
+No ping-pong figure anywhere says anything about that path.
 On the same hpc6a machine as the table above, fi_rdm_pingpong with
 20,000 iterations, 7 runs per arm, the two processes pinned to cores 0
 and 1: 0.21 us against 0.19 at 1 byte, 0.21 against 0.20 at 8 bytes, no
@@ -405,6 +411,60 @@ using the FIFO.
 .PP
 With the box off, the FIFO path is the unmodified one plus a load of the
 gate flag and a predicted branch where the box would have been taken.
+.SS Oversubscription
+.PP
+Every ratio above is one process per core.
+Running more ranks than cores changes the picture, and a job that
+oversubscribes should read this before the tables.
+Measured on the same idle hpc6a by confining a fixed number of ranks to
+a shrinking set of cores with taskset, so the peer count and the work
+stay put and the multiple is the only variable; median of 5, arms
+rotated.
+.PP
+\f[B]With the shipped settings the box mostly stops claiming.\f[R] At 4
+ranks on 1 core, no box is ever claimed: the share goes from 96% at one
+rank per core to zero.
+A slot is claimed only at a moment when this endpoint has nothing
+outstanding to that peer, because the ordering rule routes to the FIFO
+until then, and after \f[I]FI_SM2_FBOX_THRESHOLD\f[R] sends on a machine
+with no spare core that moment does not arrive.
+The feature neither helps nor hurts there; it is simply inert.
+Driven: the same cell with the threshold lowered to 1 claims on the
+first send and then carries 100% of the traffic.
+.PP
+\f[B]Where it does still carry traffic, large payloads get much
+worse.\f[R] At 64 ranks on 16 cores, 4 KiB, with the box carrying its
+usual 6.2% at that peer count, the run takes 2.6 times as long as with
+no box (3.49 s against 1.33 s, five runs each with no overlap between
+the two arms), and the sender\[cq]s \f[I]-FI_EAGAIN\f[R] count rises to
+394 per send against 104.
+A full ring cannot fall back to the FIFO: the message has to go in the
+box to stay ordered behind what the box already holds, so the sender
+waits for a receiver that is not running.
+At 1 byte and 64 bytes the same cells show no measurable difference,
+because a 32 KiB ring holds about 250 one-byte messages and only 7 of 4
+KiB.
+.PP
+That wait is counted rather than inferred, and the counter is on the
+endpoint close line.
+Of the 878 million refusals in one of those box-on runs, 837 million are
+\f[I]drain_busy\f[R], which is the sender being told that the peer\[cq]s
+ring is not \f[B]empty\f[R] \[en] not that it is full.
+A send that is one entry short of room waits for the whole ring to
+drain, because the wait it ends up in is the ordering rule\[cq]s, which
+has to see the box empty before a message may go round it.
+The same run reports \f[I]drains\f[R], the number of times that wait was
+satisfied, as 150.
+A job hitting this will see \f[I]drain_busy\f[R] climb into the hundreds
+of millions while \f[I]drains\f[R] stays in the hundreds.
+.PP
+\f[B]Lowering the threshold on a busy machine is the worst thing to
+do.\f[R] With \f[I]FI_SM2_FBOX_THRESHOLD=1\f[R], so that the box is
+armed under the same load, 4 ranks on 1 core take 10 times as long at 1
+KiB and 44 times as long at 4 KiB as with no box, with over 12,000
+refusals per send.
+The shipped threshold of 16 is what keeps the shipped configuration out
+of that, and it does so by accident rather than by design.
 .SS What is not known
 .IP \[bu] 2
 41% of the 54.5% cost at 64 slots is not attributed to anything.
@@ -419,8 +479,8 @@ turn falls at 1 KiB.
 .IP \[bu] 2
 Both all-to-all tables come from one process per core on an otherwise
 idle machine.
-A busy machine was attempted and produced run-to-run spreads of up to
-618% on the no-box arm, so nothing is known about the box under load.
+What happens when the machine is oversubscribed is in OVERSUBSCRIPTION
+below, and it is not what the tables suggest.
 .IP \[bu] 2
 The default being off is a decision taken before the x86_64 all-to-all
 was measured, when the only x86_64 evidence was the ping-pong loss.
@@ -487,6 +547,8 @@ Default 4
 \f[I]FI_SM2_FBOX_THRESHOLD\f[R]
 Inject sends to one peer before a fast box slot is claimed in that
 peer\[cq]s region.
+Lowering it on an oversubscribed machine is measurably the worst thing
+that can be done to this provider; see OVERSUBSCRIPTION.
 Range [1, 1048576].
 Default 16
 .TP

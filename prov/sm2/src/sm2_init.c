@@ -420,7 +420,11 @@ SM2_INI
 			SM2_FBOX_NUM_DEFAULT);
 	fi_param_define(&sm2_prov, "fbox_threshold", FI_PARAM_SIZE_T,
 			"Inject sends to one peer before a fast box slot is "
-			"claimed in that peer's region. Range: [%d, %d]. "
+			"claimed in that peer's region. LOWERING THIS ON AN "
+			"OVERSUBSCRIBED MACHINE is measurably the worst thing "
+			"that can be done to this provider: see the "
+			"OVERSUBSCRIPTION section of fi_sm2(7). "
+			"Range: [%d, %d]. "
 			"Default: %d",
 			SM2_FBOX_THRESHOLD_MIN, SM2_FBOX_THRESHOLD_MAX,
 			SM2_FBOX_THRESHOLD_DEFAULT);
