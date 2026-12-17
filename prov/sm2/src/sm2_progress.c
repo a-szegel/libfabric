@@ -248,7 +248,11 @@ static int sm2_progress_cma(struct sm2_ep *ep,
 	if (!ret)
 		*total_len = xfer_entry->hdr.size;
 
-	return -ret;
+	/* sm2_cma_loop() already returns a negative fabric errno, the way the
+	 * two early returns above do. Negating it here handed sm2_start_common
+	 * a positive value, which sm2_write_err_comp() negates again, so a CMA
+	 * failure reached the application as err = -FI_EIO. */
+	return ret;
 }
 
 static int sm2_progress_inject(struct sm2_xfer_entry *xfer_entry,
