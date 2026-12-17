@@ -191,7 +191,7 @@ ssize_t sm2_verify_peer(struct sm2_ep *ep, fi_addr_t fi_addr, sm2_gid_t *gid)
 	entries = sm2_mmap_entries(ep->mmap);
 	/* Acquire pairs with the release in sm2_create(), so that a peer that
 	 * reads startup_ready also sees the initialized fifo and freestack. */
-	if (!atomic_load_bool_acquire(&entries[*gid].startup_ready))
+	if (!atomic_load_bool_acquire(&entries[*gid].startup_ready.v))
 		return -FI_EAGAIN;
 
 	/* The slot this AV mapped may since have been released and claimed by

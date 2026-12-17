@@ -584,7 +584,7 @@ retry_lookup:
 				sm2_mmap_ep_region(map, item);
 
 			if (atomic_load_bool_acquire(
-				    &entries[item].startup_ready) &&
+				    &entries[item].startup_ready.v) &&
 			    smr_freestack_isfull(sm2_freestack(peer_region))) {
 				/* we found a slot with a dead PID and
 				 * the freestack is full */
@@ -602,13 +602,13 @@ retry_lookup:
 
 found:
 	if (self) {
-		atomic_store_bool_release(&entries[item].startup_ready, false);
+		atomic_store_bool_release(&entries[item].startup_ready.v, false);
 		atomic_wmb();
 		entries[item].pid = pid;
 	}
 
 	if (!self && entries[item].pid == 0) {
-		atomic_store_bool_release(&entries[item].startup_ready, false);
+		atomic_store_bool_release(&entries[item].startup_ready.v, false);
 		atomic_wmb();
 		entries[item].pid = -pid;
 	}
@@ -690,7 +690,7 @@ void sm2_entry_drop_reservation(struct sm2_mmap *map, sm2_gid_t gid)
 	struct sm2_ep_allocation_entry *entries = sm2_mmap_entries(map);
 
 	if (entries[gid].pid == -getpid()) {
-		atomic_store_bool_release(&entries[gid].startup_ready, false);
+		atomic_store_bool_release(&entries[gid].startup_ready.v, false);
 		entries[gid].ep_name[0] = '\0';
 		entries[gid].generation++;
 		atomic_wmb();

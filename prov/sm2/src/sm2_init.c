@@ -108,7 +108,7 @@ int sm2_create(const struct fi_provider *prov, const struct sm2_attr *attr,
 	 */
 	assert(sm2_mmap_entries(sm2_mmap)[*gid].pid == getpid());
 	atomic_store_bool_release(
-		&sm2_mmap_entries(sm2_mmap)[*gid].startup_ready, true);
+		&sm2_mmap_entries(sm2_mmap)[*gid].startup_ready.v, true);
 
 	/* Need to unlock coordinator so that others can add themselves to
 	 * header */

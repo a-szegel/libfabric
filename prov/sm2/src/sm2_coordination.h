@@ -133,9 +133,16 @@ struct sm2_ep_allocation_entry {
 	char ep_name[OFI_NAME_MAX];
 	/* Published with a release store and read with an acquire load, so
 	 * that a peer reading it true also sees the initialized region.
-	 * Only touch it through atomic_store_bool_release() and
-	 * atomic_load_bool_acquire(). */
-	bool startup_ready;
+	 *
+	 * Wrapped in a struct rather than left a bare bool so that
+	 * `entries[gid].startup_ready = 0` does not compile and the ordering
+	 * has to be chosen deliberately.  Reach the bool as .v, and only
+	 * through atomic_store_bool_release() and atomic_load_bool_acquire().
+	 * It does not stop a determined `.v = 0`; it stops the accident, which
+	 * is what happened once already in this file. */
+	struct {
+		bool v;
+	} startup_ready;
 	/* Incremented every time this slot's ep_name changes, which is every
 	 * time it changes hands.  A process that mapped a name to this gid
 	 * keeps the value it saw and compares before using the slot, so a slot
@@ -193,6 +200,14 @@ struct sm2_coord_file_header {
 #ifdef static_assert
 static_assert(offsetof(struct sm2_coord_file_header, file_version) == 0,
 	      "file_version must be the first field of the coordination file");
+/* The stride between allocation entries is stamped in the header and checked
+ * by every joining process, so a change to this struct's size is a format
+ * change.  Wrapping startup_ready was meant to be a style change: hold it to
+ * that.  A compiler where the wrapper is not bool-shaped fails here rather
+ * than at a mismatched file. */
+static_assert(sizeof(struct sm2_ep_allocation_entry) == 80,
+	      "allocation entry size moved; this is a format change and needs "
+	      "an SM2_VERSION bump, not just a rebuild");
 #endif
 
 struct sm2_attr {
