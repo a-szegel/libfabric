@@ -542,6 +542,10 @@ ssize_t ofi_cq_readfrom(struct fid_cq *cq_fid, void *buf, size_t count,
 		fi_addr_t *src_addr);
 ssize_t ofi_cq_readerr(struct fid_cq *cq_fid, struct fi_cq_err_entry *buf,
 		uint64_t flags);
+/* Reports a blocking CQ read on a CQ with no wait object of its own, and
+ * returns -FI_EINVAL.  Shared because a provider with its own sreadfrom has
+ * the same precondition and should say the same thing about it. */
+ssize_t ofi_cq_warn_no_own_wait(struct util_cq *cq);
 ssize_t ofi_cq_sread(struct fid_cq *cq_fid, void *buf, size_t count,
 		const void *cond, int timeout);
 ssize_t ofi_cq_sreadfrom(struct fid_cq *cq_fid, void *buf, size_t count,

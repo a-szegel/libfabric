@@ -1244,7 +1244,20 @@ ssize_t rxd_cq_sreadfrom(struct fid_cq *cq_fid, void *buf, size_t count,
 	int ep_retry;
 
 	cq = container_of(cq_fid, struct util_cq, cq_fid);
-	assert(cq->wait && cq->internal_wait);
+
+	/* Same precondition, same answer and the same reason as prov/util's
+	 * ofi_cq_sreadfrom(): fi_cq(3) states this call is invalid on a CQ
+	 * configured with FI_WAIT_NONE or FI_WAIT_SET, the condition was an
+	 * assert, and configure.ac puts -DNDEBUG in CFLAGS for every build that
+	 * is not --enable-debug - so in anything anyone installs the assert was
+	 * absent and the ofi_wait() below dereferenced a wait object that is not
+	 * there. */
+	if (OFI_UNLIKELY(!cq->wait || !cq->internal_wait)) {
+		ret = ofi_cq_warn_no_own_wait(cq);
+		assert(!"fi_cq_sread on a CQ with no wait object of its own");
+		return ret;
+	}
+
 	endtime = ofi_timeout_time(timeout);
 
 	do {

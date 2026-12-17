@@ -377,7 +377,7 @@ unlock:
  * the CQ's own fields can still show.  A CQ whose wait object was valid at open
  * and has since been closed underneath it is not visible here.
  */
-static ssize_t util_cq_warn_no_own_wait(struct util_cq *cq)
+ssize_t ofi_cq_warn_no_own_wait(struct util_cq *cq)
 {
 	FI_WARN(cq->domain->prov, FI_LOG_CQ,
 		"fi_cq_sread/sreadfrom called on a CQ with %s.  fi_cq(3) states "
@@ -399,7 +399,7 @@ ssize_t ofi_cq_sreadfrom(struct fid_cq *cq_fid, void *buf, size_t count,
 
 	cq = container_of(cq_fid, struct util_cq, cq_fid);
 	if (OFI_UNLIKELY(!cq->wait || !cq->internal_wait)) {
-		ret = util_cq_warn_no_own_wait(cq);
+		ret = ofi_cq_warn_no_own_wait(cq);
 		assert(!"fi_cq_sread on a CQ with no wait object of its own");
 		return ret;
 	}
