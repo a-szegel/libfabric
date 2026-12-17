@@ -70,6 +70,25 @@ int ofi_trywait(struct fid_fabric *fabric, struct fid **fids, int count)
 			return -FI_EINVAL;
 		}
 
+		/* A CQ, EQ or counter opened with FI_WAIT_NONE has no wait
+		 * object at all, and a FI_WAIT_YIELD object has no wait_try:
+		 * ofi_wait_yield_open() leaves it NULL because yielding has
+		 * nothing to arm.  Neither is an application error - nothing
+		 * in fi_trywait(3) forbids either fid - so say the call is
+		 * unavailable rather than dereferencing nothing.
+		 *
+		 * -FI_ENOSYS is what fi_no_trywait() returns, and what
+		 * xnet_trywait()'s default arm returns, for a fid the call
+		 * cannot serve.  Not what the default case below returns:
+		 * that one is -FI_EINVAL, and it answers a different
+		 * question - an fclass this function does not handle at all,
+		 * which is the caller passing the wrong kind of thing.  A
+		 * CQ that simply has no wait object is not an invalid
+		 * argument, so it does not belong in that arm.
+		 */
+		if (!wait || !wait->wait_try)
+			return -FI_ENOSYS;
+
 		ret = wait->wait_try(wait);
 		if (ret)
 			return ret;
