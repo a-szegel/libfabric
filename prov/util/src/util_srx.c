@@ -50,6 +50,22 @@ static inline bool util_srx_src_keyed(fi_addr_t addr)
 	return addr != FI_ADDR_UNSPEC && addr <= OFI_IDX_MAX_INDEX;
 }
 
+/*
+ * The per-source unexpected queue for addr, or NULL when this peer has none:
+ * either the address cannot key one, or directed receives are not in use, or
+ * the array could not grow to hold it.  A caller that gets NULL uses the
+ * queues searched for any sender instead, which costs the per-source fast path
+ * and loses nothing else - those queues are searched by the generic matcher.
+ */
+static inline struct util_unexp_peer *
+util_unexp_peer(struct util_srx_ctx *srx_ctx, fi_addr_t addr)
+{
+	if (!srx_ctx->dir_recv || !util_srx_src_keyed(addr))
+		return NULL;
+
+	return ofi_array_at(&srx_ctx->src_unexp_peers, addr);
+}
+
 static struct util_rx_entry *util_alloc_rx_entry(struct util_srx_ctx *srx)
 {
 	return (struct util_rx_entry *) ofi_buf_alloc(srx->rx_pool);
@@ -362,17 +378,17 @@ static int util_queue_msg(struct fi_peer_rx_entry *rx_entry)
 	assert(util_entry->status == RX_ENTRY_UNEXP_UNQUEUED);
 	util_entry->status = RX_ENTRY_UNEXP;
 	ofi_genlock_lock(&srx_ctx->unexp_lock);
-	if (!srx_ctx->dir_recv || !util_srx_src_keyed(rx_entry->addr)) {
-		dlist_insert_tail(&util_entry->d_entry,
-				  &srx_ctx->unspec_unexp_msg_queue);
-	} else {
-		unexp_peer = ofi_array_at(&srx_ctx->src_unexp_peers,
-					  rx_entry->addr);
-		assert(unexp_peer);
+	unexp_peer = util_unexp_peer(srx_ctx, rx_entry->addr);
+	if (unexp_peer) {
+		util_entry->unexp_src_queued = true;
 		slist_insert_tail(&util_entry->s_entry, &unexp_peer->msg_queue);
 		if (!unexp_peer->cnt++)
 			dlist_insert_tail(&unexp_peer->entry,
 					  &srx_ctx->unexp_peers);
+	} else {
+		util_entry->unexp_src_queued = false;
+		dlist_insert_tail(&util_entry->d_entry,
+				  &srx_ctx->unspec_unexp_msg_queue);
 	}
 	ofi_genlock_unlock(&srx_ctx->unexp_lock);
 	return FI_SUCCESS;
@@ -390,18 +406,17 @@ static int util_queue_tag(struct fi_peer_rx_entry *rx_entry)
 	assert(util_entry->status == RX_ENTRY_UNEXP_UNQUEUED);
 	util_entry->status = RX_ENTRY_UNEXP;
 	ofi_genlock_lock(&srx_ctx->unexp_lock);
-	if (!srx_ctx->dir_recv || !util_srx_src_keyed(rx_entry->addr)) {
-		dlist_insert_tail(&util_entry->d_entry,
-				  &srx_ctx->unspec_unexp_tag_queue);
-	} else {
-		unexp_peer = ofi_array_at(&srx_ctx->src_unexp_peers,
-					  rx_entry->addr);
-		assert(unexp_peer);
+	unexp_peer = util_unexp_peer(srx_ctx, rx_entry->addr);
+	if (unexp_peer) {
+		util_entry->unexp_src_queued = true;
 		slist_insert_tail(&util_entry->s_entry, &unexp_peer->tag_queue);
 		if (!unexp_peer->cnt++)
 			dlist_insert_tail(&unexp_peer->entry,
 					  &srx_ctx->unexp_peers);
-
+	} else {
+		util_entry->unexp_src_queued = false;
+		dlist_insert_tail(&util_entry->d_entry,
+				  &srx_ctx->unspec_unexp_tag_queue);
 	}
 	ofi_genlock_unlock(&srx_ctx->unexp_lock);
 	return FI_SUCCESS;
@@ -438,12 +453,15 @@ static void util_free_entry(struct fi_peer_rx_entry *entry)
 	 * never queued needs nothing unwound here. */
 	if (util_entry->status == RX_ENTRY_UNEXP) {
 		ofi_genlock_lock(&srx->unexp_lock);
-		if (!srx->dir_recv ||
-		    !util_srx_src_keyed(util_entry->peer_entry.addr)) {
+		if (!util_entry->unexp_src_queued) {
 			dlist_remove(&util_entry->d_entry);
 		} else {
+			/* The chunk holding this peer was allocated when the
+			 * entry was queued, and chunks live until the array is
+			 * destroyed, so the lookup cannot fail here */
 			unexp_peer = ofi_array_at(&srx->src_unexp_peers,
 						  util_entry->peer_entry.addr);
+			assert(unexp_peer);
 			queue = util_entry->peer_entry.flags & FI_TAGGED ?
 					&unexp_peer->tag_queue :
 					&unexp_peer->msg_queue;
@@ -486,10 +504,13 @@ static void util_foreach_unspec(struct fid_peer_srx *srx,
 		    !srx_ctx->dir_recv)
 			continue;
 
+		unexp_peer = util_unexp_peer(srx_ctx,
+					     rx_entry->peer_entry.addr);
+		if (!unexp_peer)
+			continue;
+
 		dlist_remove(&rx_entry->d_entry);
-		unexp_peer = ofi_array_at(&srx_ctx->src_unexp_peers,
-					  rx_entry->peer_entry.addr);
-		assert(unexp_peer);
+		rx_entry->unexp_src_queued = true;
 		slist_insert_tail(&rx_entry->s_entry, &unexp_peer->msg_queue);
 		if (!unexp_peer->cnt++)
 			dlist_insert_tail(&unexp_peer->entry,
@@ -506,10 +527,13 @@ static void util_foreach_unspec(struct fid_peer_srx *srx,
 		    !srx_ctx->dir_recv)
 			continue;
 
+		unexp_peer = util_unexp_peer(srx_ctx,
+					     rx_entry->peer_entry.addr);
+		if (!unexp_peer)
+			continue;
+
 		dlist_remove(&rx_entry->d_entry);
-		unexp_peer = ofi_array_at(&srx_ctx->src_unexp_peers,
-					  rx_entry->peer_entry.addr);
-		assert(unexp_peer);
+		rx_entry->unexp_src_queued = true;
 		slist_insert_tail(&rx_entry->s_entry, &unexp_peer->tag_queue);
 		if (!unexp_peer->cnt++)
 			dlist_insert_tail(&unexp_peer->entry,

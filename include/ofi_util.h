@@ -1334,6 +1334,13 @@ struct util_rx_entry {
 	uint64_t		ignore;
 	int			multi_recv_ref;
 	enum util_rx_entry_status	status;
+	/* Which unexpected queue this entry went on, recorded rather than
+	 * recomputed: the side that removes it must reach the same answer as
+	 * the side that queued it, and the inputs to that decision (the
+	 * source address, and whether its per-source queue could be
+	 * allocated) can both change in between.  Only meaningful while
+	 * status is RX_ENTRY_UNEXP, and written before the status is set. */
+	bool			unexp_src_queued;
 	/* extra memory allocated at the end of each entry to hold iovecs and
 	 * MR descriptors. The amount of memory is determined by the provider's
 	 * iov limit.
