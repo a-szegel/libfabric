@@ -1,5 +1,6 @@
 import re
-import subprocess
+
+from common import _run_ssh_probe
 
 _limits_cache = {}
 
@@ -49,16 +50,10 @@ def sm2_provider_limits(cmdline_args):
         return _limits_cache[key]
 
     env = cmdline_args.environments + " " if cmdline_args.environments else ""
-    command = "ssh {} '{}fi_info -p {} -v'".format(cmdline_args.server_id, env,
-                                                   cmdline_args.provider)
-    proc = subprocess.run(command, stdout=subprocess.PIPE,
-                          stderr=subprocess.STDOUT, shell=True,
-                          universal_newlines=True)
-    if proc.returncode != 0:
-        raise RuntimeError("could not read provider limits, {} failed: {}"
-                           .format(command, proc.stdout))
+    command = "{}fi_info -p {} -v".format(env, cmdline_args.provider)
+    output = _run_ssh_probe(cmdline_args.server_id, command)
 
-    _limits_cache[key] = parse_provider_limits(proc.stdout)
+    _limits_cache[key] = parse_provider_limits(output)
     return _limits_cache[key]
 
 
