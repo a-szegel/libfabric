@@ -51,6 +51,39 @@ static inline bool util_srx_src_keyed(fi_addr_t addr)
 }
 
 /*
+ * The queue a posted receive goes on, for a source address the application
+ * supplied rather than one a provider resolved.
+ *
+ * FI_ADDR_UNSPEC is the application asking for an undirected receive, and gets
+ * the queue searched for any sender.  A directed receive names one peer, so an
+ * address the per-source array cannot hold is a permanent error in the request:
+ * answering it with the undirected queue would widen what was asked for, and
+ * that is the difference between this side and the receive side, where an
+ * address with no per-source queue simply means the peer has none.  A NULL from
+ * an address that is in range is the array failing to grow, which is transient.
+ */
+static inline struct slist *util_srx_post_queue(struct ofi_dyn_arr *arr,
+						struct slist *any_queue,
+						fi_addr_t addr, ssize_t *err)
+{
+	struct slist *queue;
+
+	if (addr == FI_ADDR_UNSPEC)
+		return any_queue;
+
+	if (addr > OFI_IDX_MAX_INDEX) {
+		*err = -FI_EINVAL;
+		return NULL;
+	}
+
+	queue = ofi_array_at(arr, addr);
+	if (!queue)
+		*err = -FI_ENOMEM;
+
+	return queue;
+}
+
+/*
  * The per-source unexpected queue for addr, or NULL when this peer has none:
  * either the address cannot key one, or directed receives are not in use, or
  * the array could not grow to hold it.  A caller that gets NULL uses the
@@ -690,9 +723,12 @@ static ssize_t util_generic_mrecv(struct util_srx_ctx *srx,
 		rx_entry = util_search_unexp_msg(srx, addr);
 	}
 
-	queue = addr == FI_ADDR_UNSPEC ? &srx->msg_queue:
-		ofi_array_at(&srx->src_recv_queues, addr);
-	assert(queue);
+	queue = util_srx_post_queue(&srx->src_recv_queues, &srx->msg_queue,
+				    addr, &ret);
+	if (!queue) {
+		ofi_buf_free(mrecv_entry);
+		goto out;
+	}
 	slist_insert_tail(&mrecv_entry->s_entry, queue);
 out:
 	ofi_genlock_unlock(srx->lock);
@@ -851,9 +887,11 @@ ssize_t util_srx_generic_trecv(struct fid_ep *ep_fid, const struct iovec *iov,
 	} else {
 		rx_entry = util_search_unexp_tag(srx, addr, tag, ignore, true);
 		if (!rx_entry) {
-			queue = addr == FI_ADDR_UNSPEC ? &srx->tag_queue:
-				ofi_array_at(&srx->src_trecv_queues, addr);
-			assert(queue);
+			queue = util_srx_post_queue(&srx->src_trecv_queues,
+						    &srx->tag_queue, addr,
+						    &ret);
+			if (!queue)
+				goto out;
 			rx_entry = util_get_recv_entry(srx, iov, desc,
 						iov_count, addr, context, tag,
 						ignore,
@@ -897,9 +935,10 @@ ssize_t util_srx_generic_recv(struct fid_ep *ep_fid, const struct iovec *iov,
 	ofi_genlock_lock(srx->lock);
 	rx_entry = util_search_unexp_msg(srx, addr);
 	if (!rx_entry) {
-		queue = addr == FI_ADDR_UNSPEC ? &srx->msg_queue :
-			ofi_array_at(&srx->src_recv_queues, addr);
-		assert(queue);
+		queue = util_srx_post_queue(&srx->src_recv_queues,
+					    &srx->msg_queue, addr, &ret);
+		if (!queue)
+			goto out;
 		rx_entry = util_get_recv_entry(srx, iov, desc, iov_count, addr,
 					       context, 0, 0,
 					       flags | FI_MSG | FI_RECV);
