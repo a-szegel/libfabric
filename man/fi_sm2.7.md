@@ -562,9 +562,18 @@ stay under.**  Measured on the same c7gn and the same cell at ten slot counts --
 4, 8, 9, 12, 16, 20, 24, 32, 48 and 64, all at the shipped outgoing cap, 20
 paired reps each, with the 4-slot and 64-slot arms reproducing their earlier
 figures inside the combined standard error -- the cost climbs **about 0.85% per
-reserved slot** from 9 slots to 64 with no step anywhere: the largest single
-interval carries 15.0 points of a 51.4-point rise, where a step would have
-needed 30.9.  **So no slot count can be named as the one to stay below**: the
+reserved slot** from 9 slots to 64 with **no step between the slot counts
+measured**: the largest single interval carries 15.0 points of a 51.4-point
+rise, against the 30.9 points a step was defined to need and the 15.4 a knee
+was, both set before the run, **so it clears the knee band by half a point**.
+**And that statistic cannot see a step narrower than the spacing of the arms.**
+The two widest gaps span 16 slots each, and on a perfectly straight line at this
+slope either would carry 13.7 points unaided -- 27% of the 30% a knee needs --
+so the margin above is 1.3 points of departure from a straight line, and a step
+hidden inside 32 to 48 or 48 to 64 slots would not move the statistic at all.
+**What is measured is that there is no step between the points, and the test is
+weakest where the points are sparsest.**  **So no slot count can be named as the
+one to stay below**: the
 only number this page can give is the shipped default, and every slot above it
 costs about that much.  Two candidate boundaries were computed from the region
 layout before the sweep ran -- 16 slots is half this chip's private L2 and 32
@@ -947,7 +956,11 @@ The *sm2* provider checks for the following environment variables:
   region at the default 4 slots and 2.0 MiB per region at 64 slots, so a 64-rank
   job reserves 8.0 MiB of coordination file at the default and 128.5 MiB at 64
   slots.**  Size `/dev/shm` from the job figure, and note that the 8.0 MiB is a
-  whole job at the default rather than one region at 64 slots.  All four are
+  whole job at the default rather than one region at 64 slots.  The first and
+  last figures share their digits for a reason rather than by accident: a
+  64-rank job at 64 slots is **exactly 1,024 times** one region at the default,
+  64 regions by sixteen times the slots, which is the same 1,024 that turns the
+  KiB into a MiB.  All four are
   derived from the slot count, the ring size and the 128-byte metadata, not
   measured.  Of that reservation one 4 KiB page
   per slot becomes **resident** with the box off, measured, which is the figure
