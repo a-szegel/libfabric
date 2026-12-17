@@ -473,7 +473,28 @@ dist-hook: libfabric.spec
 	perl $(top_srcdir)/config/distscript.pl "$(distdir)" "$(PACKAGE_VERSION)"
 
 TESTS = \
-	util/fi_info
+	util/fi_info \
+	prov/util/test/ofi_array_bound_test \
+	prov/util/test/util_srx_post_queue_test
+
+# Two checks for prov/util that need neither the library nor cmocka: each one's
+# function is the whole of a header, and the one external both reach,
+# ofi_array_grow(), is defined by the test so an allocation failure is a case
+# rather than a hope.  They run under "make check" on any host.
+noinst_PROGRAMS += \
+	prov/util/test/ofi_array_bound_test \
+	prov/util/test/util_srx_post_queue_test
+
+prov_util_test_ofi_array_bound_test_SOURCES = \
+	prov/util/test/ofi_array_bound_test.c
+prov_util_test_ofi_array_bound_test_CPPFLAGS = \
+	$(AM_CPPFLAGS) -I$(top_srcdir)/include
+
+prov_util_test_util_srx_post_queue_test_SOURCES = \
+	prov/util/test/util_srx_post_queue_test.c \
+	prov/util/src/util_srx_post_queue.h
+prov_util_test_util_srx_post_queue_test_CPPFLAGS = \
+	$(AM_CPPFLAGS) -I$(top_srcdir)/include -I$(top_srcdir)/prov/util/src
 
 test:
 	./util/fi_info

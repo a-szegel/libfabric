@@ -35,6 +35,7 @@
 #include "ofi_enosys.h"
 #include "ofi_iov.h"
 #include "ofi_util.h"
+#include "util_srx_post_queue.h"
 
 /*
  * A source address can only key a per-source queue if the dynamic array can
@@ -50,38 +51,6 @@ static inline bool util_srx_src_keyed(fi_addr_t addr)
 	return addr != FI_ADDR_UNSPEC && addr <= OFI_IDX_MAX_INDEX;
 }
 
-/*
- * The queue a posted receive goes on, for a source address the application
- * supplied rather than one a provider resolved.
- *
- * FI_ADDR_UNSPEC is the application asking for an undirected receive, and gets
- * the queue searched for any sender.  A directed receive names one peer, so an
- * address the per-source array cannot hold is a permanent error in the request:
- * answering it with the undirected queue would widen what was asked for, and
- * that is the difference between this side and the receive side, where an
- * address with no per-source queue simply means the peer has none.  A NULL from
- * an address that is in range is the array failing to grow, which is transient.
- */
-static inline struct slist *util_srx_post_queue(struct ofi_dyn_arr *arr,
-						struct slist *any_queue,
-						fi_addr_t addr, ssize_t *err)
-{
-	struct slist *queue;
-
-	if (addr == FI_ADDR_UNSPEC)
-		return any_queue;
-
-	if (addr > OFI_IDX_MAX_INDEX) {
-		*err = -FI_EINVAL;
-		return NULL;
-	}
-
-	queue = ofi_array_at(arr, addr);
-	if (!queue)
-		*err = -FI_ENOMEM;
-
-	return queue;
-}
 
 /*
  * The per-source unexpected queue for addr, or NULL when this peer has none:
