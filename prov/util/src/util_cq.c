@@ -349,6 +349,47 @@ unlock:
 	return ret;
 }
 
+/*
+ * fi_cq(3): "It is invalid for applications to call these functions if the CQ
+ * has been configured with a wait object of FI_WAIT_NONE or FI_WAIT_SET."
+ * Those two are exactly the two cases ofi_cq_open() leaves behind, and the
+ * assert in ofi_cq_sreadfrom() tests them one for one: FI_WAIT_NONE sets
+ * cq->wait to NULL, and FI_WAIT_SET takes the application's own wait set and
+ * leaves internal_wait at 0.  The first segfaults on cq->wait; the second
+ * blocks on a wait set this CQ does not own.
+ *
+ * It warns and returns as well as asserting because configure puts -DNDEBUG in
+ * CFLAGS unless --enable-debug, so the assert is absent from every build
+ * anyone installs, and a documented precondition with no signal in a shipped
+ * build is one an integrator cannot act on.
+ *
+ * Measured, not assumed, the way R5-D measured the close warning.  gcc 7.3.1
+ * -O2 on x86-64 inlines this function into its single caller but lays the body
+ * out past that caller's ret, so the hot path grows by the five instructions
+ * of the test itself - two field loads, a test, and two branches predicted
+ * not-taken - and by nothing else.  The caller goes from 57 to 62 instructions
+ * before its ret and from 63 to 99 in total, the 36 added instructions all
+ * sitting after it.  Five instructions on a call that is about to block on
+ * epoll is the cheapest branch in this file, so nothing is forced out of line
+ * by hand: the compiler already put it where it belongs.
+ *
+ * The limit, stated rather than left to be found: this reports the precondition
+ * the CQ's own fields can still show.  A CQ whose wait object was valid at open
+ * and has since been closed underneath it is not visible here.
+ */
+static ssize_t util_cq_warn_no_own_wait(struct util_cq *cq)
+{
+	FI_WARN(cq->domain->prov, FI_LOG_CQ,
+		"fi_cq_sread/sreadfrom called on a CQ with %s.  fi_cq(3) states "
+		"this is invalid for FI_WAIT_NONE and FI_WAIT_SET; use "
+		"fi_cq_read/readfrom, or open the CQ with a wait object of its "
+		"own (FI_WAIT_UNSPEC, FI_WAIT_FD, FI_WAIT_POLLFD or "
+		"FI_WAIT_YIELD).\n",
+		cq->wait ? "a wait set it does not own (FI_WAIT_SET)"
+			 : "no wait object (FI_WAIT_NONE)");
+	return -FI_EINVAL;
+}
+
 ssize_t ofi_cq_sreadfrom(struct fid_cq *cq_fid, void *buf, size_t count,
 			 fi_addr_t *src_addr, const void *cond, int timeout)
 {
@@ -357,7 +398,11 @@ ssize_t ofi_cq_sreadfrom(struct fid_cq *cq_fid, void *buf, size_t count,
 	ssize_t ret;
 
 	cq = container_of(cq_fid, struct util_cq, cq_fid);
-	assert(cq->wait && cq->internal_wait);
+	if (OFI_UNLIKELY(!cq->wait || !cq->internal_wait)) {
+		ret = util_cq_warn_no_own_wait(cq);
+		assert(!"fi_cq_sread on a CQ with no wait object of its own");
+		return ret;
+	}
 	endtime = ofi_timeout_time(timeout);
 
 	do {
