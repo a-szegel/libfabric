@@ -121,6 +121,11 @@ static void util_init_rx_entry(struct util_rx_entry *entry,
 			       size_t count, fi_addr_t addr, void *context,
 			       uint64_t tag, uint64_t flags)
 {
+	/* The status reset is load-bearing, not housekeeping.  A claimed entry
+	 * arrives here still carrying RX_ENTRY_UNEXP from when it was queued,
+	 * and already off its queue - util_srx_peek() removed it.  Without this
+	 * line util_free_entry() would later unwind a queue the entry is no
+	 * longer on.  See the FI_CLAIM branch of util_srx_generic_trecv(). */
 	entry->status = RX_ENTRY_POSTED;
 	memcpy(entry->peer_entry.iov, iov, sizeof(*iov) * count);
 	if (desc)
@@ -834,6 +839,18 @@ static ssize_t util_srx_peek(struct util_srx_ctx *srx, const struct iovec *iov,
 					"Error discarding message with peer\n");
 			}
 		} else {
+			/* The search above removed this entry from its queue,
+			 * and for a per-source queue decremented that peer's
+			 * count.  It is now on no queue at all, with its status
+			 * still RX_ENTRY_UNEXP and unexp_src_queued still
+			 * naming the queue it came off - the one place in this
+			 * file where the record and the entry's whereabouts
+			 * disagree on purpose.  What makes that safe is that
+			 * every path out of the claim rewrites the status
+			 * before anything reads the record again:
+			 * util_init_rx_entry() on the claim itself, while a
+			 * discard - here or in util_srx_generic_trecv() - frees
+			 * the entry outright and never calls free_entry(). */
 			((struct fi_context *)context)->internal[0] = rx_entry;
 		}
 	}
@@ -887,6 +904,10 @@ ssize_t util_srx_generic_trecv(struct fid_ep *ep_fid, const struct iovec *iov,
 	}
 
 	if (flags & FI_CLAIM) {
+		/* Off every queue since the peek that claimed it, so nothing
+		 * is removed here; util_init_rx_entry() below resets the
+		 * status, which is what stops util_free_entry() unwinding a
+		 * queue this entry has already left. */
 		rx_entry = (struct util_rx_entry *)
 				(((struct fi_context *) context)->internal[0]);
 	} else {
