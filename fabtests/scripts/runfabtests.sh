@@ -250,6 +250,7 @@ unit_tests=(
 	"fi_dom_test -n 2"
 	"fi_eq_test"
 	"fi_cq_test"
+	"fi_cq_err_test"
 	"fi_mr_test"
 	"fi_cntr_test"
 	"fi_setopt_test"
