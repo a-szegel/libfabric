@@ -317,6 +317,7 @@ struct sm2_ep {
 	const char *name;
 	struct sm2_mmap *mmap;
 	struct sm2_region *self_region;
+	size_t min_multi_recv_size;
 	sm2_gid_t gid;
 	struct fid_ep *srx;
 	/* The owner's srx lock, resolved once at FI_ENABLE when sm2 is a peer
