@@ -283,6 +283,16 @@ before attempting to block.  Applications can make use of a fabric
 poll set to identify completion queues and counters that may require
 processing.
 
+fi_trywait() returns -FI_ENOSYS for a fabric descriptor it cannot serve: one
+with no wait object at all, which is any event queue, completion queue or
+counter opened with FI_WAIT_NONE, and one whose wait object cannot be armed,
+which includes FI_WAIT_YIELD.  Neither is an application error - this page does
+not restrict which descriptors may be passed in - so an application that passes
+a descriptor it did not choose the wait object for should treat -FI_ENOSYS as
+"this descriptor cannot be blocked on natively" and poll it instead.  It is
+distinct from -FI_EINVAL, which this call returns for a descriptor class it
+does not handle at all.
+
 ## fi_control
 
 The fi_control call is used to access provider or implementation specific

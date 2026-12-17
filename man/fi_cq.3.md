@@ -455,6 +455,9 @@ the timeout has not occurred or was specified as infinite.
 
 It is invalid for applications to call these functions if the CQ
 has been configured with a wait object of FI_WAIT_NONE or FI_WAIT_SET.
+Such a call returns -FI_EINVAL.  An application may rely on that return
+rather than on the behaviour of a build with asserts enabled: the condition
+is reported in every build, not only in a debug one.
 
 ## fi_cq_readerr
 
