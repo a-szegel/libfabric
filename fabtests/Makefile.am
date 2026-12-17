@@ -106,10 +106,12 @@ dist_bin_SCRIPTS = \
 	scripts/rft_yaml_to_junit_xml
 
 dist_noinst_SCRIPTS = \
-	scripts/parseyaml.py
+	scripts/parseyaml.py \
+	scripts/check-data-list.sh
 
 nobase_dist_config_DATA = \
 	test_configs/osx.exclude \
+	test_configs/freebsd.exclude \
         test_configs/eq_cq.test \
         test_configs/lat_bw.test \
 	test_configs/tcp/all.test \
@@ -805,6 +807,13 @@ EXTRA_DIST += \
 
 dist-hook: fabtests.spec
 	cp fabtests.spec $(distdir)
+
+# A pytest file or test config that is not in nobase_dist_config_DATA is not
+# installed, and nothing else notices: it still collects and still runs from the
+# source tree. "make check" compares the two.
+check-local:
+	@$(SHELL) $(srcdir)/scripts/check-data-list.sh $(srcdir) \
+		$(nobase_dist_config_DATA)
 
 test:
 	./scripts/runfabtests.sh -vvv -S $(os_excludes) -f ./test_configs/sockets/sockets.exclude sockets
