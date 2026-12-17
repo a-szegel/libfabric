@@ -528,10 +528,18 @@ peer count, and it is the wrong one -- though the measurement behind that
 warning raised a second parameter alongside it, and a reader needs to know
 which configuration was measured.  **Measured on the c7gn**, in that machine's
 own all-to-all at 64 peers, 512 messages per peer, **a 64-byte payload**, median
-of 5 runs, **one session whose raw data was not kept**: the default is within
-run-to-run spread of no fast box at all, and **with *FI_SM2_FBOX_NUM* and
-*FI_SM2_FBOX_OUT_MAX* both raised to 16 and then to 64**, the run is 9.9% and
-54.5% slower.  **The 16/16 arm has since been re-measured in a second session at
+of 5 runs, **one session whose raw data was not kept**: **with *FI_SM2_FBOX_NUM*
+and *FI_SM2_FBOX_OUT_MAX* both raised to 16 and then to 64**, the run is 9.9%
+and 54.5% slower.  That session also put the shipped default within run-to-run
+spread of no fast box at all, and **that verdict is withdrawn**.  Two later
+sessions each measured the default arm against no fast box in a paired pass of
+20 reps with the arms rotated inside each rep: **+2.5%** and **+3.8%**, agreeing
+inside their combined standard error, with the box arm slower in **37 of those
+40 paired reps**.  **So the shipped default costs about 3% on this cell rather
+than nothing**, resolved by both yardsticks this page uses -- a cell scored
+against the spread of its own paired ratio, and agreement between independent
+sessions.  The withdrawn verdict came from a median of 5 unpaired runs, the
+weaker of the two statistics.  **The 16/16 arm has since been re-measured in a second session at
 14.0%, and the page gives it as 10% to 14% rather than either figure**: one
 session each, no band on either, and the session difference does not explain the
 gap, since the 64/64 arm moved only from 54.5% to 57.4% between the same two
@@ -548,6 +556,28 @@ and **+54.2%** from a paired pass of 20 reps with the arms rotated inside each
 rep.  The paired 64/64 arm re-measured in the same session at +57.4%, inside the
 band its published 54.5% sets, which is what makes the two comparable.  **That
 is measured, not derived.**
+
+**The cost is proportional to the slots reserved, and there is no threshold to
+stay under.**  Measured on the same c7gn and the same cell at ten slot counts --
+4, 8, 9, 12, 16, 20, 24, 32, 48 and 64, all at the shipped outgoing cap, 20
+paired reps each, with the 4-slot and 64-slot arms reproducing their earlier
+figures inside the combined standard error -- the cost climbs **about 0.85% per
+reserved slot** from 9 slots to 64 with no step anywhere: the largest single
+interval carries 15.0 points of a 51.4-point rise, where a step would have
+needed 30.9.  **So no slot count can be named as the one to stay below**: the
+only number this page can give is the shipped default, and every slot above it
+costs about that much.  Two candidate boundaries were computed from the region
+layout before the sweep ran -- 16 slots is half this chip's private L2 and 32
+slots is all of it -- and the curve walks past both without a kink.  The 8- and
+9-slot arms sit 2.0 and 3.7 points **below** that line, which is the one feature
+of the curve that is not straight and is not explained here.
+
+**The 16-slot arm at the shipped outgoing cap is +12.7%, and that is not a
+confirmation of the 10% to 14% above.**  They are different configurations: the
+16/16 arm claims twice as many boxes per region and carries twice the box share,
+23.9% measured against about 12.3% from the arithmetic above.  Two different
+configurations landing near the same number at the same slot count is a
+coincidence of this cell and not a second measurement of one thing.
 
 **Half of what this page said about that configuration is confirmed exactly and
 half is wrong.**  The share half is confirmed: 12.33% measured against 12.30%
