@@ -65,7 +65,14 @@
  * never fires.
  */
 #define SM2_FBOX_NUM	   8
-#define SM2_FBOX_SIZE	   16384
+/*
+ * The ring must hold the largest inject message under the 25% refusal rule
+ * inherited from btl/sm, so it follows the configured transfer entry size:
+ * 4 x SM2_XFER_ENTRY_SIZE_DEFAULT (4160) rounded up to a power of two. A
+ * larger FI_SM2_XFER_ENTRY_SIZE outgrows it, and sm2_fbox_fits() turns the
+ * fast box off rather than silently refusing every message into the FIFO.
+ */
+#define SM2_FBOX_SIZE	   32768
 #define SM2_FBOX_ALIGNMENT 64
 #define SM2_FBOX_POLL_COUNT 31
 
@@ -82,7 +89,7 @@
  * for a copy larger than an entry can hold.
  */
 #define SM2_INLINE_COPY_MAX_DEFAULT 1024
-#define SM2_INLINE_COPY_MAX_LIMIT   SM2_XFER_ENTRY_SIZE
+#define SM2_INLINE_COPY_MAX_LIMIT   SM2_XFER_ENTRY_SIZE_MAX
 /* TODO: Tune max GDRCopy size for SM2 */
 #define SM2_MAX_GDRCOPY_SIZE 3072
 
