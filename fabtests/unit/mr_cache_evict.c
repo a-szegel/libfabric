@@ -55,6 +55,13 @@ enum alloc_type {
 
 static void *reuse_addr = NULL;
 static char err_buf[512];
+
+/* How many cases ran to the end without an error. Zero with nothing failed
+ * means the provider never let the cache be exercised, which is a skip and
+ * not a pass. Counting the first successful registration instead would have
+ * counted tcp, where the prime buffer registers and the typed allocation is
+ * the one fi_mr_reg refuses. */
+static int cases_ran;
 static size_t mr_buf_size = 16384;
 
 /* Given a time value, determine the expected cached time value. The assumption
@@ -679,6 +686,15 @@ cleanup:
 		}
 	}
 
+	/* A provider with no fi_mr_reg for this memory type cannot have its MR
+	 * cache exercised, which is not a failure of the cache. TEST_RET_VAL
+	 * maps ENOSYS and ENODATA; EOPNOTSUPP is what tcp returns and belongs
+	 * with them, here rather than in the shared macro because this is the
+	 * only caller that means it. */
+	if (ret == -FI_EOPNOTSUPP)
+		return NOTSUPP;
+	if (testret == PASS)
+		cases_ran++;
 	return TEST_RET_VAL(ret, testret);
 }
 
@@ -835,8 +851,16 @@ int main(int argc, char **argv)
 		}
 	}
 
-	if (!ft_info_to_mr_access(fi))
+	if (!ft_info_to_mr_access(fi)) {
+		/* Nothing to register means nothing to cache. This used to
+		 * fall through to out: with ret still 0, so the run printed
+		 * nothing at all and reported success. */
+		FT_ERR("provider %s needs no memory registration for these "
+		       "capabilities, so there is no MR cache to evict",
+		       fi->fabric_attr->prov_name);
+		ret = -FI_ENODATA;
 		goto out;
+	}
 
 	if (fi->domain_attr->mr_iov_limit == 0) {
 		ret = -EINVAL;
@@ -852,10 +876,14 @@ int main(int argc, char **argv)
 	       fi->fabric_attr->name, fi->domain_attr->name);
 
 	failed = run_tests(test_array, err_buf);
-	if (failed > 0)
+	if (failed > 0) {
 		printf("Summary: %d tests failed\n", failed);
-	else
+	} else if (!cases_ran) {
+		printf("Summary: no case reached the MR cache\n");
+		ret = -FI_ENODATA;
+	} else {
 		printf("Summary: all tests passed\n");
+	}
 
 out:
 	cleanup_ret = ft_free_res();
