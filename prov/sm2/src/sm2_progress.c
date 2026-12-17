@@ -192,6 +192,29 @@ static inline int sm2_cma_loop(struct sm2_ep *ep,
 		ofi_consume_iov(rx_entry->iov, &rx_entry->count, (size_t) ret);
 		ofi_consume_iov(cma_data->iov, &cma_data->iov_count,
 				(size_t) ret);
+
+		/* A receive shorter than the message runs one side's iov out
+		 * with bytes still to move. The copy then has nothing to move
+		 * and returns 0, which is not negative, and total is unsigned,
+		 * so it never reaches zero: neither the error branch above nor
+		 * the loop's own test terminates. Report the shortfall the way
+		 * sm2_progress_inject() does and let sm2_start_common() turn it
+		 * into the same FI_ETRUNC completion. */
+		if (!rx_entry->count || !cma_data->iov_count) {
+			FI_WARN(&sm2_prov, FI_LOG_EP_CTRL,
+				"CMA %s left %zu bytes with no buffer to put "
+				"them in\n", write ? "write" : "read", total);
+			return -FI_ETRUNC;
+		}
+
+		/* Both sides still have buffer and the copy moved nothing, so
+		 * another identical call will move nothing either. */
+		if (!ret) {
+			FI_WARN(&sm2_prov, FI_LOG_EP_CTRL,
+				"CMA %s made no progress with %zu bytes left\n",
+				write ? "write" : "read", total);
+			return -FI_EIO;
+		}
 	}
 }
 
