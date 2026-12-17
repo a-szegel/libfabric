@@ -690,7 +690,7 @@ void sm2_entry_drop_reservation(struct sm2_mmap *map, sm2_gid_t gid)
 	struct sm2_ep_allocation_entry *entries = sm2_mmap_entries(map);
 
 	if (entries[gid].pid == -getpid()) {
-		entries[gid].startup_ready = 0;
+		atomic_store_bool_release(&entries[gid].startup_ready, false);
 		entries[gid].ep_name[0] = '\0';
 		entries[gid].generation++;
 		atomic_wmb();
