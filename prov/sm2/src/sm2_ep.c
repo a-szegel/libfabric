@@ -42,6 +42,7 @@
 #include "ofi_mr.h"
 #include "sm2.h"
 #include "sm2_fbox.h"
+#include "fi_ext_sm2.h"
 #include "sm2_fifo.h"
 
 pthread_mutex_t sm2_ep_list_lock = PTHREAD_MUTEX_INITIALIZER;
@@ -656,12 +657,73 @@ static int sm2_ep_ctrl(struct fid *fid, int command, void *arg)
 	return ret;
 }
 
+/*
+ * FI_SM2_EP_OPS: what the fast box did on this endpoint, readable while the
+ * job runs.
+ *
+ * Every counter here is also printed when the endpoint closes, and two of them
+ * are reported from the paths that produce them, but all of that is log
+ * output and FI_LOG_LEVEL is unset unless somebody sets it, so a running job
+ * has no way to ask. The profiling interface (fi_profile_open) would be the
+ * other idiom and is compiled out unless libfabric is configured with
+ * --enable-profile; this one is always present, and follows prov/efa's
+ * fi_ext_efa.h pattern.
+ */
+static int sm2_ep_get_box_stats(struct fid_ep *ep_fid,
+				struct fi_sm2_box_stats *stats)
+{
+	struct fi_sm2_box_stats local = {0};
+	struct sm2_ep *ep;
+	size_t copy;
+
+	if (!stats || stats->size <= offsetof(struct fi_sm2_box_stats,
+					      fbox_sent))
+		return -FI_EINVAL;
+
+	ep = container_of(ep_fid, struct sm2_ep, util_ep.ep_fid);
+
+	local.size = sizeof(local);
+	local.fbox_sent = ep->fbox_sent;
+	local.fbox_recvd = ep->fbox_recvd;
+	local.fifo_inject_sent = ep->fifo_sent;
+	local.capped = ep->fbox_capped;
+	local.sas_fifo = ep->fbox_sas_fifo;
+	local.drains = ep->fbox_drains;
+	local.drain_busy = ep->fbox_drain_busy;
+	local.rejected = ep->fbox_rejected;
+	local.boxes_held = ep->fbox_out_count;
+	local.enabled = sm2_fbox_enabled;
+
+	copy = MIN(stats->size, sizeof(local));
+	memcpy(stats, &local, copy);
+	stats->size = copy;
+
+	return FI_SUCCESS;
+}
+
+static struct fi_sm2_ops_ep sm2_ops_ep = {
+	.get_box_stats = sm2_ep_get_box_stats,
+};
+
+static int sm2_ep_ops_open(struct fid *fid, const char *name, uint64_t flags,
+			   void **ops, void *context)
+{
+	if (!strcasecmp(name, FI_SM2_EP_OPS)) {
+		*ops = &sm2_ops_ep;
+		return FI_SUCCESS;
+	}
+
+	FI_INFO(&sm2_prov, FI_LOG_EP_CTRL, "unknown endpoint ops <%s>\n",
+		name);
+	return -FI_ENOSYS;
+}
+
 static struct fi_ops sm2_ep_fi_ops = {
 	.size = sizeof(struct fi_ops),
 	.close = sm2_ep_close,
 	.bind = sm2_ep_bind,
 	.control = sm2_ep_ctrl,
-	.ops_open = fi_no_ops_open,
+	.ops_open = sm2_ep_ops_open,
 };
 
 static int sm2_endpoint_name(struct sm2_ep *ep, char *name, char *addr,

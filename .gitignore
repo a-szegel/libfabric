@@ -110,3 +110,6 @@ prov/efa/docs/doxygen/latex
 # EFA test binaries (build outputs)
 prov/efa/test/gtest/efa_gtest
 prov/efa/test/efa_unit_test
+
+# SM2 test binary (build output)
+prov/sm2/test/sm2_fbox_report_test

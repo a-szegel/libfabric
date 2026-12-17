@@ -269,14 +269,40 @@ it.  The same run reports *drains*, the number of times that wait was
 satisfied, as 150.  A job hitting this will see *drain_busy* climb into the
 hundreds of millions while *drains* stays in the hundreds.
 
-**Both states say so in the log while the job is still running**, rather than
-only at endpoint close.  A box that is enabled and has never carried a message
-reports at *FI_LOG_LEVEL=info*, naming the peer and the number of sends the
-ordering rule has routed to the FIFO; a stalling box reports at
-*FI_LOG_LEVEL=warn*, carrying *drain_busy*, *drains*, *fbox_sent*, *capped*
-and *sas_fifo* in one line.  Each reports once and then once per decade of
-occurrences, so a run that stalls ten million times prints seven lines.  A
-healthy run prints neither.
+**Both states say so while the job is still running**, rather than only at
+endpoint close.  A box that is enabled and has never carried a message reports
+at *FI_LOG_LEVEL=info*, naming the peer and the number of sends the ordering
+rule has routed to the FIFO; a stalling box reports at *FI_LOG_LEVEL=warn*,
+carrying *drain_busy*, *drains*, *fbox_sent*, *capped* and *sas_fifo* in one
+line.  Each reports once and then once per decade of occurrences, so a run
+that stalls ten million times prints seven lines, and a healthy run prints
+neither.
+
+Both are log lines, and **libfabric's log level is unset unless the
+application or the user sets it**, so neither reaches a job that has not asked
+for logging: measured, the stalling case above prints 0 lines with
+*FI_LOG_LEVEL* unset and 32 with it set to warn.  A job that wants to know
+what its own fast box is doing, without reading a log, asks the provider:
+
+```c
+#include <rdma/fi_ext_sm2.h>
+
+struct fi_sm2_ops_ep *ops;
+struct fi_sm2_box_stats stats = { .size = sizeof(stats) };
+
+if (!fi_open_ops(&ep->fid, FI_SM2_EP_OPS, 0, (void **) &ops, NULL) &&
+    !ops->get_box_stats(ep, &stats))
+        /* stats.fbox_sent of (stats.fbox_sent + stats.fifo_inject_sent)
+           is this endpoint's box share so far */
+```
+
+`fi_open_ops` returns *-FI_ENOSYS* on an endpoint belonging to any other
+provider, which is what an application portable across providers has to
+expect.  The structure carries the counters this section quotes --
+*fbox_sent*, *fbox_recvd*, *fifo_inject_sent*, *capped*, *sas_fifo*,
+*drains*, *drain_busy*, *rejected*, *boxes_held* and whether the box is
+enabled at all -- and its *size* field is set by the caller so that a program
+built against one version of the header works with another.
 
 **Lowering the threshold on a busy machine is the worst thing to do.**  With
 *FI_SM2_FBOX_THRESHOLD=1*, so that the box is armed under the same load, 4

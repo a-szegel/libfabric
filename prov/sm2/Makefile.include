@@ -18,6 +18,7 @@ _sm2_files = \
 	prov/sm2/src/sm2_fifo.h		\
 	prov/sm2/src/sm2_fbox.h		\
 	prov/sm2/src/sm2_fbox_report.h	\
+	prov/sm2/src/fi_ext_sm2.h	\
 	prov/sm2/src/sm2_atomic.c
 
 
@@ -36,6 +37,8 @@ endif !HAVE_SM2_DL
 # faults found while driving it were in that counting. The function is the
 # whole of sm2_fbox_report.h and has no other dependency, so the check needs
 # neither the library nor cmocka and runs under "make check" everywhere.
+rdmainclude_HEADERS += prov/sm2/src/fi_ext_sm2.h
+
 noinst_PROGRAMS += prov/sm2/test/sm2_fbox_report_test
 TESTS += prov/sm2/test/sm2_fbox_report_test
 prov_sm2_test_sm2_fbox_report_test_SOURCES = \

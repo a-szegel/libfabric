@@ -458,8 +458,8 @@ satisfied, as 150.
 A job hitting this will see \f[I]drain_busy\f[R] climb into the hundreds
 of millions while \f[I]drains\f[R] stays in the hundreds.
 .PP
-\f[B]Both states say so in the log while the job is still running\f[R],
-rather than only at endpoint close.
+\f[B]Both states say so while the job is still running\f[R], rather than
+only at endpoint close.
 A box that is enabled and has never carried a message reports at
 \f[I]FI_LOG_LEVEL=info\f[R], naming the peer and the number of sends the
 ordering rule has routed to the FIFO; a stalling box reports at
@@ -467,8 +467,40 @@ ordering rule has routed to the FIFO; a stalling box reports at
 \f[I]drains\f[R], \f[I]fbox_sent\f[R], \f[I]capped\f[R] and
 \f[I]sas_fifo\f[R] in one line.
 Each reports once and then once per decade of occurrences, so a run that
-stalls ten million times prints seven lines.
-A healthy run prints neither.
+stalls ten million times prints seven lines, and a healthy run prints
+neither.
+.PP
+Both are log lines, and \f[B]libfabric\[cq]s log level is unset unless
+the application or the user sets it\f[R], so neither reaches a job that
+has not asked for logging: measured, the stalling case above prints 0
+lines with \f[I]FI_LOG_LEVEL\f[R] unset and 32 with it set to warn.
+A job that wants to know what its own fast box is doing, without reading
+a log, asks the provider:
+.IP
+.nf
+\f[C]
+#include <rdma/fi_ext_sm2.h>
+
+struct fi_sm2_ops_ep *ops;
+struct fi_sm2_box_stats stats = { .size = sizeof(stats) };
+
+if (!fi_open_ops(&ep->fid, FI_SM2_EP_OPS, 0, (void **) &ops, NULL) &&
+    !ops->get_box_stats(ep, &stats))
+        /* stats.fbox_sent of (stats.fbox_sent + stats.fifo_inject_sent)
+           is this endpoint\[aq]s box share so far */
+\f[R]
+.fi
+.PP
+\f[C]fi_open_ops\f[R] returns \f[I]-FI_ENOSYS\f[R] on an endpoint
+belonging to any other provider, which is what an application portable
+across providers has to expect.
+The structure carries the counters this section quotes \[en]
+\f[I]fbox_sent\f[R], \f[I]fbox_recvd\f[R], \f[I]fifo_inject_sent\f[R],
+\f[I]capped\f[R], \f[I]sas_fifo\f[R], \f[I]drains\f[R],
+\f[I]drain_busy\f[R], \f[I]rejected\f[R], \f[I]boxes_held\f[R] and
+whether the box is enabled at all \[en] and its \f[I]size\f[R] field is
+set by the caller so that a program built against one version of the
+header works with another.
 .PP
 \f[B]Lowering the threshold on a busy machine is the worst thing to
 do.\f[R] With \f[I]FI_SM2_FBOX_THRESHOLD=1\f[R], so that the box is
