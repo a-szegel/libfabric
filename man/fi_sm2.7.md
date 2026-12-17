@@ -149,9 +149,20 @@ Five runs per arm, arms interleaved, one session.  The peer count at which the
 win ends depends on the message size, and there is no single number to quote.
 Scoring each cell against the spread of its own paired ratio rather than against
 the no-box arm's range, the box is resolvably faster out to 16 peers at 1 byte
-(7.5 standard errors) and at 64 bytes (3.5), and out to 4 peers at 1 KiB (13.0)
-and 4 KiB (29.0); the 8-peer cell at 1 KiB is 0.98 at 2.6 standard errors, which
-is a candidate rather than a win.  A job sending kilobytes to eight peers is at
+(6.7 standard errors), out to 8 peers at 64 bytes, and out to 4 peers at 1 KiB
+(11.7) and 4 KiB (26.0); the 8-peer cell at 1 KiB is 0.98 at 2.3 standard
+errors, which is a candidate rather than a win.  **Those four scores are not
+computed from the table above.**  They come from a re-run of the identical sweep
+on the same machine at a later commit, whose cells agree with the table to
+within 0.03 but are not the same measurement, and the paired spreads this page
+can show are that session's.  **The 64-byte edge is given at 8 peers and not 16
+for that reason**: its 16-peer cell scores 3.1 standard errors in the re-run and
+sits inside the no-box arm's own spread in the session the table is from, so it
+is resolvable in one of the two and the report that measured both declined to
+move it.  A score from one session's own spread is the weaker of the two
+yardsticks this project uses; the stronger one is agreement between independent
+sessions, and these cells have that for their ratios and not for their
+resolvability.  A job sending kilobytes to eight peers is at
 or past the turn and should measure before leaving the box on.  At 32 peers the
 box is break-even at every size, and at 64 peers it ranges from break-even to
 4.4% slower.  The turn should be read as the last peer count at which a win was
