@@ -436,7 +436,11 @@ static int exchange_info(void)
 	me.max_size = max_size;
 	me.addr = fi->domain_attr->mr_mode & FI_MR_VIRT_ADDR ?
 		  (uint64_t) (uintptr_t) mi_buf : 0;
-	me.key = fi_mr_key(buf_mr);
+	/* ft_reg_mr() returns 0 without registering when the test asks for
+	 * FI_MSG alone, so buf_mr is still NULL in MI_MSG mode and
+	 * fi_mr_key() would dereference it. Nothing reads this key in that
+	 * mode: it is the RMA half that uses it. */
+	me.key = buf_mr ? fi_mr_key(buf_mr) : 0;
 
 	if (opts.dst_addr) {
 		ret = ft_sock_send(oob_sock, &me, sizeof(me));
