@@ -349,6 +349,59 @@ static inline ssize_t sm2_fbox_send(struct sm2_ep *ep, sm2_gid_t peer_gid,
 	return FI_SUCCESS;
 }
 
+/*
+ * FI_ORDER_SAS across the two paths.
+ *
+ * sm2 advertises FI_ORDER_SAS in all four attribute blocks, so two message
+ * sends to one peer must arrive in the order they were issued. A fast box and
+ * the FIFO are independent queues: a message in the box and a later one on the
+ * FIFO can be consumed in either order, because the receiver drains the boxes
+ * first and then reads the FIFO head.
+ *
+ * The rule this implements: once a peer holds a box, every inject-protocol
+ * message to it goes through the box, and any message forced onto the FIFO
+ * instead - CMA, IPC, or a box with no room - first waits until the receiver's
+ * published read offset shows the box drained.
+ *
+ * Returns FI_SUCCESS when the box is empty, or there is no box, and
+ * -FI_EAGAIN when it did not drain inside the spin budget. Returning EAGAIN
+ * rather than spinning forever keeps a receiver that has stopped polling from
+ * deadlocking the sender; the application retries, which is what EAGAIN means.
+ */
+#define SM2_FBOX_DRAIN_SPINS 100000
+
+static inline ssize_t sm2_fbox_drain(struct sm2_ep *ep, sm2_gid_t peer_gid)
+{
+	struct sm2_fbox_out *out = &ep->fbox_out[peer_gid];
+	int i;
+
+	if (!out->ring || out->start == out->end)
+		return FI_SUCCESS;
+
+	for (i = 0; i < SM2_FBOX_DRAIN_SPINS; i++) {
+		out->start = out->meta->start;
+		atomic_rmb();
+		if (out->start == out->end) {
+			ep->fbox_drains++;
+			return FI_SUCCESS;
+		}
+	}
+
+	ep->fbox_drain_timeouts++;
+	return -FI_EAGAIN;
+}
+
+/* True once this peer holds a box, so a message that cannot use it has to be
+ * ordered against what the box still holds. */
+static inline bool sm2_fbox_active(struct sm2_ep *ep, sm2_gid_t peer_gid)
+{
+	/* FI_SM2_FBOX_SAS=0 turns the ordering rule off. It exists so that
+	 * the hazard the rule prevents can be provoked and seen, which is the
+	 * only way to know the rule does anything. Never a shipping setting:
+	 * with it off sm2 advertises FI_ORDER_SAS and does not honour it. */
+	return sm2_fbox_sas && ep->fbox_out[peer_gid].ring != NULL;
+}
+
 int sm2_fbox_dispatch(struct sm2_ep *ep, struct sm2_xfer_entry *xfer_entry);
 
 /* Drain one box.  Returns how many entries were consumed. */

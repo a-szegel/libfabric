@@ -344,6 +344,8 @@ struct sm2_ep {
 	int fbox_in_count;
 	size_t fbox_out_count;	 /* boxes this endpoint holds, against the cap */
 	uint64_t fbox_capped;	 /* sends that wanted a box and could not have one */
+	uint64_t fbox_drains;	 /* FIFO sends that waited for the box to empty */
+	uint64_t fbox_drain_timeouts; /* drains that gave up and returned EAGAIN */
 };
 
 /* PROTOTYPE (FI_SM2_FBOX): set from FI_SM2_FBOX at provider init.  Off by
@@ -356,6 +358,9 @@ extern bool sm2_fbox_enabled;
  * FI_SM2_INLINE_COPY_MAX at init; 0 turns the inline path off entirely.
  */
 extern size_t sm2_inline_copy_max;
+
+/* Ordering rule between the fast box and the FIFO; see sm2_fbox_active(). */
+extern bool sm2_fbox_sas;
 
 /*
  * Which copy path ran, per endpoint. Counted so that each condition in
