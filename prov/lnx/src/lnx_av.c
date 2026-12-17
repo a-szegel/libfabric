@@ -219,7 +219,7 @@ static bool lnx_addr_prov_is_local(struct lnx_domain *domain,
 	for (i = 0; i < domain->ld_num_doms; i++) {
 		cd = &domain->ld_core_domains[i];
 		if (!strcmp(cd->cd_info->fabric_attr->name, addr->lea_prov))
-			return lnx_info_is_local(cd->cd_info);
+			return cd->cd_local;
 	}
 
 	return false;
@@ -245,7 +245,7 @@ static int lnx_insert_addr(struct lnx_core_av *core_av,
 	if (strcmp(prov_name, addr->lea_prov))
 		return FI_SUCCESS;
 	/* a local provider cannot reach a peer on another host */
-	if (!local && lnx_info_is_local(core_av->cav_domain->cd_info))
+	if (!local && core_av->cav_domain->cd_local)
 		return FI_SUCCESS;
 
 	/* cache the endpoint information */

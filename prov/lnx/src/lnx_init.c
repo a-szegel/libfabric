@@ -201,12 +201,15 @@ struct dlist_entry lnx_links;
 struct lnx_fi_cache_entry {
 	struct dlist_entry entry;
 	struct fi_info *fi;
+	/* its provider reaches peers on this host and nowhere else */
+	bool e_local;
 };
 
 struct lnx_link_info {
 	struct dlist_entry entry;
 	struct dlist_entry link_providers;
 	struct fi_info *fi_link;
+	bool fi_link_local;
 };
 
 static void lnx_trim(char *str)
@@ -250,6 +253,7 @@ static void lnx_free_links(struct dlist_entry *links)
 }
 
 static int lnx_cache_info(struct dlist_entry *head, struct fi_info *info,
+			  bool local,
 			  bool new_prov)
 {
 	struct lnx_fi_cache_entry *e;
@@ -282,11 +286,12 @@ insert:
 		return -FI_ENOMEM;
 	dlist_init(&e->entry);
 	e->fi = info;
+	e->e_local = local;
 
 	/* the local provider goes first, so that an address built from this
 	 * list carries it as its first entry
 	 */
-	if (lnx_info_is_local(e->fi))
+	if (e->e_local)
 		dlist_insert_head(&e->entry, head);
 	else
 		dlist_insert_tail(&e->entry, head);
@@ -346,11 +351,12 @@ static int lnx_generate_link_info(uint32_t version, const struct fi_info *hints,
 			 * the host, so a local one only stands in until one
 			 * turns up
 			 */
-			if (!link->fi_link || lnx_info_is_local(link->fi_link)) {
+			if (!link->fi_link || link->fi_link_local) {
 				if (link->fi_link)
 					fi_freeinfo(link->fi_link);
 				link->fi_link = fi_dupinfo(e->fi);
 				link->fi_link->next = NULL;
+				link->fi_link_local = e->e_local;
 			}
 
 			mr_mode |= e->fi->domain_attr->mr_mode;
@@ -462,7 +468,8 @@ static int lnx_generate_link_info(uint32_t version, const struct fi_info *hints,
 	return FI_SUCCESS;
 }
 
-static struct fi_info *lnx_filter_info(struct fi_info *fi, char *domain)
+static struct fi_info *lnx_filter_info(struct fi_info *fi, char *domain,
+				       bool local)
 {
 	struct fi_info *itr, *tmp, *filtered_head = NULL, *filtered_tail = NULL;
 
@@ -471,7 +478,7 @@ static struct fi_info *lnx_filter_info(struct fi_info *fi, char *domain)
 		 * the whole of it and the rest are duplicates of the same
 		 * domain under different caps
 		 */
-		if (lnx_info_is_local(itr) ||
+		if (local ||
 		    (domain && !strcmp(itr->domain_attr->name, domain))) {
 			tmp = fi_dupinfo(itr);
 			if (!tmp && filtered_head) {
@@ -525,7 +532,7 @@ static bool lnx_prov_is_local(uint32_t version, const char *prov)
 
 	if (!fi_getinfo(version, NULL, NULL, OFI_GETINFO_HIDDEN, hints,
 			&info)) {
-		local = lnx_info_is_local(info);
+		local = lnx_prov_info_is_local(info);
 		fi_freeinfo(info);
 	}
 
@@ -573,9 +580,9 @@ static int lnx_getinfo_helper(uint32_t version, char *prov, char *domain,
 	if (local)
 		lnx_hints->caps = caps;
 
-	core_info = lnx_filter_info(core_info, domain);
+	core_info = lnx_filter_info(core_info, domain, local);
 
-	rc = lnx_cache_info(link, core_info, new_prov);
+	rc = lnx_cache_info(link, core_info, local, new_prov);
 
 	return rc;
 }

@@ -95,6 +95,8 @@ struct lnx_core_domain {
 	struct fid_domain *cd_domain;
 	struct lnx_core_fabric *cd_fabric;
 	struct fi_info *cd_info;
+	/* its provider reaches peers on this host and nowhere else */
+	bool cd_local;
 	uint64_t cd_num_sends;
 };
 
@@ -251,15 +253,26 @@ extern ofi_spin_t global_bplock;
  * reach the rest of the fabric. A provider belongs to the first group when it
  * offers FI_LOCAL_COMM and not FI_REMOTE_COMM, which is the provider's own
  * statement about how far it reaches.
+ *
+ * Ask it of the provider, never of one of its fi_infos. A provider that does
+ * reach other hosts still publishes infos without FI_REMOTE_COMM - tcp
+ * publishes one per loopback address - and judging such an info on its own
+ * puts tcp where shm belongs. A provider is local when nothing it offers
+ * leaves the host, so the whole list has to say so.
  */
-static inline bool lnx_caps_are_local(uint64_t caps)
+static inline bool lnx_prov_info_is_local(const struct fi_info *list)
 {
-	return (caps & FI_LOCAL_COMM) && !(caps & FI_REMOTE_COMM);
-}
+	const struct fi_info *itr;
 
-static inline bool lnx_info_is_local(const struct fi_info *info)
-{
-	return info && lnx_caps_are_local(info->caps);
+	if (!list || !(list->caps & FI_LOCAL_COMM))
+		return false;
+
+	for (itr = list; itr; itr = itr->next) {
+		if (itr->caps & FI_REMOTE_COMM)
+			return false;
+	}
+
+	return true;
 }
 
 int lnx_setup_fabrics(char *name, struct lnx_fabric *lnx_fab, void *context);

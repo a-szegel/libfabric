@@ -122,9 +122,13 @@ static int lnx_open_core_domains(struct lnx_fabric *lnx_fab, void *context,
 	lnx_dom->ld_num_doms = 0;
 
 	for (i = 0; i < lnx_fab->lf_num_fabs; i++) {
+		bool local;
+
 		cf = &lnx_fab->lf_core_fabrics[i];
 
 		prov_name = cf->cf_info->fabric_attr->name;
+		/* one answer for the provider, shared by all its domains */
+		local = lnx_prov_info_is_local(cf->cf_info);
 		/* special case for CXI provider. We need to turn off tag
 		 * matching HW offload if we're going to support shared
 		 * receive queues.
@@ -133,15 +137,16 @@ static int lnx_open_core_domains(struct lnx_fabric *lnx_fab, void *context,
 			setenv("FI_CXI_RX_MATCH_MODE", "software", 1);
 
 		for (itr = cf->cf_info; itr; itr = itr->next) {
-			/* The shm domain should be at the head of the list.
-			 * This will cause all the other shm constructs to
-			 * be the head of their respective lists, ex: av.
-			 * The purpose is to optimize the shm path for
+			/* The local provider's domain should be at the head of
+			 * the list. This will cause all its other constructs
+			 * to be the head of their respective lists, ex: av.
+			 * The purpose is to optimize the local path for
 			 * local peers.
 			 */
 			cd = &lnx_dom->ld_core_domains[lnx_dom->ld_num_doms];
 
 			cd->cd_info = itr;
+			cd->cd_local = local;
 
 			rc = fi_domain(cf->cf_fabric, cd->cd_info,
 				       &cd->cd_domain, context);
