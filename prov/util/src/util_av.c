@@ -686,6 +686,19 @@ int ofi_ip_av_insertv(struct util_av *av, const void *addr, size_t addrlen,
 	int *sync_err = NULL;
 	size_t i;
 
+	/* Here rather than in the callers: ofi_ip_av_insert() is one of four
+	 * entry points that reach this function, and it was the only one
+	 * verifying.  ofi_ip_av_insertsym() and rxm_av_insertsym() come
+	 * straight here with the count their own symbolic expansion produced,
+	 * and ofi_ip_av_insertsvc() and rxm_av_insertsvc() come through those
+	 * two, so an above-bound user id entered through any of them was
+	 * accepted.  The check is before the !count early-out because
+	 * FI_AV_USER_ID with no fi_addr is a breach whatever the count is,
+	 * which is the answer ofi_ip_av_insert() gave before this moved. */
+	ret = ofi_verify_av_user_ids(av, fi_addr, count, flags);
+	if (ret)
+		return ret;
+
 	if (!count)
 		goto done;
 
@@ -729,10 +742,6 @@ int ofi_ip_av_insert(struct fid_av *av_fid, const void *addr, size_t count,
 
 	av = container_of(av_fid, struct util_av, av_fid);
 	ret = ofi_verify_av_insert(av, flags, context);
-	if (ret)
-		return ret;
-
-	ret = ofi_verify_av_user_ids(av, fi_addr, count, flags);
 	if (ret)
 		return ret;
 
