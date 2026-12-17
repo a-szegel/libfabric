@@ -276,14 +276,21 @@ int sm2_av_open(struct fid_domain *domain, struct fi_av_attr *attr,
 	util_attr.addrlen = sizeof(sm2_gid_t);
 	util_attr.context_len = 0;
 	util_attr.flags = 0;
-	/* the count check below needs the configured universe, and this is the
-	 * first thing in the provider to ask for it */
 	sm2_universe_init_env();
-	if (attr->count > sm2_universe_size) {
+	/* Bound by the ceiling, which is what ep_cnt advertises, and not by
+	 * this file's universe_size.  An application that sizes its AV from
+	 * ep_cnt - lnx does, at lnx_av.c:480 - must not be refused for asking
+	 * for exactly what the provider published.  How many addresses this
+	 * file can really hold is enforced per address by
+	 * sm2_entry_allocate(), which returns -FI_EAVAIL when the table is
+	 * full; av_attr.count is the expected number of addresses, not a
+	 * reservation.
+	 */
+	if (attr->count > SM2_MAX_UNIVERSE_SIZE) {
 		FI_INFO(&sm2_prov, FI_LOG_AV,
-			"count %d exceeds the %zu endpoints this universe "
-			"holds\n",
-			(int) attr->count, sm2_universe_size);
+			"count %d exceeds the %d endpoints this provider can "
+			"address\n",
+			(int) attr->count, SM2_MAX_UNIVERSE_SIZE);
 		free(sm2_av);
 		return -FI_ENOSYS;
 	}
@@ -301,11 +308,14 @@ int sm2_av_open(struct fid_domain *domain, struct fi_av_attr *attr,
 	(*av)->fid.ops = &sm2_av_fi_ops;
 	(*av)->ops = &sm2_av_ops;
 
-	/* Initialize all addresses to FI_ADDR_NOTAVAIL */
-	for (i = 0; i < (int) sm2_universe_size; i++)
+	/* Initialize all addresses to FI_ADDR_NOTAVAIL.  Over the whole array,
+	 * which is ceiling-sized, not over universe_size: zero is a valid
+	 * fi_addr, so a half-initialised tail would read as a live address if
+	 * a gid above the universe ever reached here. */
+	for (i = 0; i < SM2_MAX_UNIVERSE_SIZE; i++) {
 		sm2_av->reverse_lookup[i] = FI_ADDR_NOTAVAIL;
-	for (i = 0; i < (int) sm2_universe_size; i++)
 		sm2_av->generation[i] = 0;
+	}
 
 	return 0;
 out:
