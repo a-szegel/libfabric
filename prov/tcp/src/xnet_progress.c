@@ -1639,15 +1639,25 @@ void xnet_progress_all(struct xnet_eq *eq)
 	xnet_progress(&eq->progress, false);
 }
 
-static void xnet_reset_wait(struct util_wait *wait)
+/*
+ * Arm the wait object so a native block will be woken, and say whether there
+ * was one.  A CQ, EQ or counter opened with FI_WAIT_NONE has none, and returning
+ * early here used to leave xnet_trywait()'s ret at 0 - telling the caller it was
+ * safe to block natively on a descriptor with nothing to block on, which is the
+ * answer most likely to hang an application.  -FI_ENOSYS is what prov/util's
+ * ofi_trywait() answers for the same descriptor, and what fi_no_trywait()
+ * answers for a fabric that does not implement the call at all.
+ */
+static int xnet_reset_wait(struct util_wait *wait)
 {
 	struct util_wait_fd *wait_fd;
 
 	if (!wait)
-		return;
+		return -FI_ENOSYS;
 
 	wait_fd = container_of(wait, struct util_wait_fd, util_wait);
 	fd_signal_reset(&wait_fd->signal);
+	return 0;
 }
 
 /* The epoll fd is updated dynamically for polling/pollout events on the
@@ -1678,7 +1688,7 @@ int xnet_trywait(struct fid_fabric *fabric_fid, struct fid **fid, int count)
 					  util_cq.cq_fid.fid);
 			ofi_genlock_lock(xnet_cq2_progress(cq)->active_lock);
 			if (ofi_cirque_isempty(cq->util_cq.cirq))
-				xnet_reset_wait(cq->util_cq.wait);
+				ret = xnet_reset_wait(cq->util_cq.wait);
 			else
 				ret = -FI_EAGAIN;
 			ofi_genlock_unlock(xnet_cq2_progress(cq)->active_lock);
@@ -1691,7 +1701,7 @@ int xnet_trywait(struct fid_fabric *fabric_fid, struct fid **fid, int count)
 				ret = -FI_EAGAIN;
 			ofi_mutex_unlock(&eq->util_eq.lock);
 			if (!ret)
-				xnet_reset_wait(eq->util_eq.wait);
+				ret = xnet_reset_wait(eq->util_eq.wait);
 			break;
 		case FI_CLASS_CNTR:
 			/* The user must read the counter before and after
@@ -1701,7 +1711,7 @@ int xnet_trywait(struct fid_fabric *fabric_fid, struct fid **fid, int count)
 			cntr = container_of(fid[i], struct util_cntr,
 					    cntr_fid.fid);
 			ofi_genlock_lock(xnet_cntr2_progress(cntr)->active_lock);
-			xnet_reset_wait(cntr->wait);
+			ret = xnet_reset_wait(cntr->wait);
 			ofi_genlock_unlock(xnet_cntr2_progress(cntr)->active_lock);
 			break;
 		case FI_CLASS_WAIT:
