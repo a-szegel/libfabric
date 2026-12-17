@@ -48,8 +48,14 @@
  * single plain store.  The sender reads that offset only when it runs short of
  * room.  No atomic read-modify-write on either path after the one-time claim.
  *
- * This file holds the ring's own format.  The per-peer state and the send and
- * receive paths that use it are added by the following commit.
+ * Limits taken here, all of them deliberate:
+ *   - gated behind FI_SM2_FBOX=1, so the unmodified path is the default;
+ *   - single threaded only;
+ *   - inject protocol only, routed AFTER sm2_select_proto, so CMA and IPC
+ *     keep their return leg;
+ *   - no FI_ORDER_SAS guarantee between the fast box and the FIFO yet;
+ *   - correctness is only claimed for fi_rdm_pingpong and
+ *     fi_rdm_tagged_pingpong.
  *
  * Ring entry layout, SM2_FBOX_ALIGNMENT aligned:
  *
@@ -140,6 +146,256 @@ static inline union sm2_fbox_hdr sm2_fbox_read_hdr(void *src)
 	atomic_rmb();
 	tmp.halves.high = p->halves.high;
 	return tmp;
+}
+
+/* Bytes we may write at fbox_out->end without passing the receiver's read
+ * offset or running off the end of the ring. */
+static inline uint64_t sm2_fbox_out_free(struct sm2_fbox_out *out)
+{
+	uint64_t masked_end = out->end & SM2_FBOX_OFFSET_MASK;
+	uint64_t avail;
+
+	if (OFI_UNLIKELY(out->end <= SM2_FBOX_SIZE &&
+			 out->start > SM2_FBOX_SIZE))
+		avail = (out->start & SM2_FBOX_OFFSET_MASK) - masked_end;
+	else
+		avail = SM2_FBOX_SIZE - (out->end - out->start);
+
+	return MIN(avail, SM2_FBOX_SIZE - masked_end);
+}
+
+/* One-time claim of a box in the peer's region.  Takes the lowest free index,
+ * so a receiver that has seen n boxes claimed knows they are 0..n-1. */
+static inline void sm2_fbox_out_claim(struct sm2_ep *ep, sm2_gid_t peer_gid)
+{
+	struct sm2_fbox_out *out = &ep->fbox_out[peer_gid];
+	struct sm2_region *peer_region;
+	struct sm2_fbox_meta *meta;
+	uintptr_t expect;
+	int i;
+
+	out->tried = true;
+	peer_region = sm2_peer_region(ep, peer_gid);
+
+	for (i = 0; i < SM2_FBOX_NUM; i++) {
+		meta = sm2_fbox_meta(peer_region, i);
+		expect = 0;
+		if (!atomic_compare_exchange(&meta->owner_gid_p1, &expect,
+					     (uintptr_t) ep->gid + 1))
+			continue;
+
+		out->meta = meta;
+		out->start = 0;
+		out->end = 0;
+		out->seq = 0;
+		/* Published last: nothing above may be reordered past the
+		 * pointer a later send tests to decide the box is usable. */
+		atomic_wmb();
+		out->ring = sm2_fbox_ring(peer_region, i);
+		return;
+	}
+
+	FI_WARN(&sm2_prov, FI_LOG_EP_CTRL,
+		"No free sm2 fast box in peer %u's region, using the FIFO\n",
+		peer_gid);
+}
+
+/* Reserve room for one entry and draw its sequence number.  Called with
+ * ep->util_ep.lock held, which the send path already takes: the number must
+ * be drawn under the same lock as the slot, or two senders to one peer swap
+ * numbers and the receiver waits forever for a number that never comes. */
+static inline uint8_t *sm2_fbox_reserve(struct sm2_fbox_out *out,
+					uint32_t data_size, uint16_t *seq)
+{
+	uint64_t need = sm2_fbox_align(data_size + sizeof(uint64_t));
+	uint64_t avail;
+	uint8_t *dst;
+
+	/* Same refusal rule as btl/sm: never let one message take more than a
+	 * quarter of the box.  With a 16 KiB box this never fires for the
+	 * inject range. */
+	if (OFI_UNLIKELY(data_size > (SM2_FBOX_SIZE >> 2)))
+		return NULL;
+
+	avail = sm2_fbox_out_free(out);
+	dst = out->ring + (out->end & SM2_FBOX_OFFSET_MASK);
+
+	if (OFI_UNLIKELY(avail < need)) {
+		/* Only now is it worth reading the receiver's offset. */
+		out->start = out->meta->start;
+		atomic_rmb();
+		avail = sm2_fbox_out_free(out);
+
+		/* At the end of the ring with a gap too small for the entry:
+		 * mark the gap to be skipped and start again at offset 0. */
+		if (OFI_UNLIKELY(avail > 0 && avail < need &&
+				 ((out->end + avail) & SM2_FBOX_OFFSET_MASK) ==
+					 0)) {
+			uint64_t gap = avail;
+
+			out->end += gap;
+			avail = sm2_fbox_out_free(out);
+			if (OFI_UNLIKELY(avail < need)) {
+				out->end -= gap;
+				return NULL;
+			}
+
+			*(volatile uint64_t *) out->ring = 0;
+			atomic_wmb();
+			sm2_fbox_set_hdr(dst, SM2_FBOX_TAG_SKIP, out->seq++,
+					 (uint32_t) (gap - sizeof(uint64_t)));
+			dst = out->ring;
+		}
+
+		if (avail < need)
+			return NULL;
+	}
+
+	*seq = out->seq++;
+	out->end += need;
+
+	/* Leave the next header reading as tag 0 so the receiver stops there. */
+	if (avail > need) {
+		*(volatile uint64_t *) (out->ring +
+					(out->end & SM2_FBOX_OFFSET_MASK)) = 0;
+		atomic_wmb();
+	}
+
+	return dst;
+}
+
+/* Inject send over the fast box.  Returns FI_SUCCESS, or -FI_EAGAIN when the
+ * caller should fall back to the FIFO path. */
+static inline ssize_t sm2_fbox_send(struct sm2_ep *ep, sm2_gid_t peer_gid,
+				    uint32_t op, uint64_t tag, uint64_t data,
+				    uint64_t op_flags, struct ofi_mr **mr,
+				    const struct iovec *iov, size_t iov_count,
+				    size_t total_len, void *context)
+{
+	struct sm2_fbox_out *out = &ep->fbox_out[peer_gid];
+	struct sm2_xfer_entry *xfer;
+	uint32_t data_size;
+	uint16_t seq;
+	uint8_t *dst;
+	ssize_t copied;
+
+	if (OFI_UNLIKELY(!out->ring)) {
+		if (out->tried)
+			return -FI_EAGAIN;
+		sm2_fbox_out_claim(ep, peer_gid);
+		if (!out->ring)
+			return -FI_EAGAIN;
+	}
+
+	data_size = (uint32_t) (sizeof(struct sm2_xfer_hdr) + total_len);
+
+	dst = sm2_fbox_reserve(out, data_size, &seq);
+	if (OFI_UNLIKELY(!dst))
+		return -FI_EAGAIN;
+
+	xfer = (struct sm2_xfer_entry *) (dst + sizeof(uint64_t));
+
+	sm2_generic_format(xfer, ep->gid, op, tag, data, op_flags, context);
+	xfer->hdr.proto = sm2_proto_inject;
+	xfer->hdr.proto_flags = SM2_FBOX;
+	xfer->hdr.next = 0;
+
+	copied = ofi_copy_from_mr_iov(xfer->user_data, total_len, mr, iov,
+				      iov_count, 0);
+	if (OFI_UNLIKELY(copied < 0 || (size_t) copied != total_len)) {
+		/* Give the slot back: nothing has been published, so winding
+		 * end and seq back is enough. */
+		out->end -= sm2_fbox_align(data_size + sizeof(uint64_t));
+		out->seq--;
+		return copied < 0 ? copied : -FI_EAGAIN;
+	}
+	xfer->hdr.size = total_len;
+
+	sm2_fbox_set_hdr(dst, SM2_FBOX_TAG_MSG, seq, data_size);
+	ep->fbox_sent++;
+	return FI_SUCCESS;
+}
+
+int sm2_fbox_dispatch(struct sm2_ep *ep, struct sm2_xfer_entry *xfer_entry);
+
+/* Drain one box.  Returns how many entries were consumed. */
+static inline int sm2_fbox_poll_one(struct sm2_ep *ep, struct sm2_fbox_in *in)
+{
+	union sm2_fbox_hdr hdr;
+	uint64_t off;
+	int n = 0;
+
+	for (; n < SM2_FBOX_POLL_COUNT; n++) {
+		off = in->start & SM2_FBOX_OFFSET_MASK;
+		hdr = sm2_fbox_read_hdr(in->ring + off);
+
+		if (hdr.data.tag == 0 || hdr.data.seq != in->seq)
+			break;
+
+		in->seq++;
+		atomic_rmb();
+
+		if (OFI_LIKELY(hdr.data.tag == SM2_FBOX_TAG_MSG)) {
+			struct sm2_xfer_entry *xfer =
+				(struct sm2_xfer_entry *) (in->ring + off +
+							   sizeof(uint64_t));
+
+			/* The payload is copied out, or copied to an
+			 * xfer_ctx when the receive is not yet posted,
+			 * before start moves, so the sender may reuse the
+			 * slot the moment it sees the new start. */
+			if (sm2_fbox_dispatch(ep, xfer))
+				break;
+			ep->fbox_recvd++;
+		}
+
+		in->start += sm2_fbox_align(hdr.data.size + sizeof(uint64_t));
+	}
+
+	if (n) {
+		/* One plain store, once per batch: this is the whole of the
+		 * back pressure the sender ever reads. */
+		atomic_mb();
+		in->meta->start = in->start;
+	}
+
+	return n;
+}
+
+/* Learn about a box claimed since we last looked.  Only ever runs on a poll
+ * that found nothing, so it is never on a message's arrival path. */
+static inline void sm2_fbox_in_discover(struct sm2_ep *ep)
+{
+	struct sm2_fbox_meta *meta;
+	struct sm2_fbox_in *in;
+
+	if (ep->fbox_in_count >= SM2_FBOX_NUM)
+		return;
+
+	meta = sm2_fbox_meta(ep->self_region, ep->fbox_in_count);
+	if (!meta->owner_gid_p1)
+		return;
+
+	atomic_rmb();
+	in = &ep->fbox_in[ep->fbox_in_count];
+	in->meta = meta;
+	in->ring = sm2_fbox_ring(ep->self_region, ep->fbox_in_count);
+	in->start = 0;
+	in->seq = 0;
+	ep->fbox_in_count++;
+}
+
+static inline int sm2_fbox_check(struct sm2_ep *ep)
+{
+	int i, n = 0;
+
+	for (i = 0; i < ep->fbox_in_count; i++)
+		n += sm2_fbox_poll_one(ep, &ep->fbox_in[i]);
+
+	if (!n)
+		sm2_fbox_in_discover(ep);
+
+	return n;
 }
 
 #endif /* _SM2_FBOX_H_ */

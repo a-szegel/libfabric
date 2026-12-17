@@ -324,8 +324,13 @@ struct util_prov sm2_util_prov = {
 	.flags = 0,
 };
 
+/* FI_SM2_FBOX: off by default. */
+bool sm2_fbox_enabled = false;
+
 SM2_INI
 {
+	int val = 0;
+
 	fi_param_define(&sm2_prov, "xfer_entry_size", FI_PARAM_SIZE_T,
 			"Size in bytes of one transfer entry. A message of up "
 			"to this size minus the %zu byte header is copied into "
@@ -344,6 +349,17 @@ SM2_INI
 			SM2_NUM_XFER_ENTRIES_DEFAULT);
 
 	sm2_init_env();
+
+	fi_param_define(&sm2_prov, "fbox", FI_PARAM_BOOL,
+			"Carry inject sends in a per-peer fast box "
+			"instead of a freestack xfer_entry round trip "
+			"(default: no)");
+	if (!fi_param_get_bool(&sm2_prov, "fbox", &val) && val) {
+		sm2_fbox_enabled = true;
+		FI_WARN(&sm2_prov, FI_LOG_CORE,
+			"sm2 fast box enabled: inject only, "
+			"single threaded, no FI_ORDER_SAS across paths\n");
+	}
 
 	return &sm2_prov;
 }
