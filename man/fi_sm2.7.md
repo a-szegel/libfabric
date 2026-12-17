@@ -120,10 +120,12 @@ ranks against 1.06 at 16.  So the small-peer columns of the table below rest on
 the single-NUMA mechanism and not on a measurement.  Dispersion does move --
 at 64 peers and one byte, 20 runs per cell, unpinned is up to three times
 wider, 4.50% against 1.57% -- so the figures in this section are
-steadier pinned than the scheduler leaves them, but their central values do not
-depend on where the ranks sit.  **The placement conditions in the x86_64 section
-below do not apply here**, and a reader comparing the two tables is not
-comparing a conditioned one with an unchecked one.
+steadier pinned than the scheduler leaves them.  **Where placement was varied
+here -- 32 and 64 ranks -- the central values did not move; at 2, 4, 8 and 16 it
+was not varied, so for those columns this is an argument and not a result.**  The
+x86_64 section below varied placement at every rank count it reports, so a reader
+comparing the two tables is comparing a measured arrangement with an argued one,
+and the small-peer columns are where that difference bites.
 
 Wall time with the fast box divided by wall time without it, so below 1.00 is
 a win:
@@ -498,9 +500,13 @@ hpc6a.48xlarge, **at 4 KiB**, with four ranks confined to one core and
 *FI_SM2_FBOX_THRESHOLD* lowered to 1, 2,048 messages per peer, median of 5:
 every doubling of the ring halves the regression -- 48.9x, 22.9x, 10.3x, 5.2x,
 3.0x from 32 KiB to 512 KiB, with the drain's wait count halving in step.  **The
-relief is a 4 KiB result**: at one byte and 64 bytes the same cells show no
-measurable difference, because a 32 KiB ring holds about 250 one-byte messages
-and only 7 of 4 KiB.  At the shipped threshold that cell claims
+relief is a 4 KiB result and the ring was swept at no other payload.**  The
+nearest evidence at one byte and 64 bytes is a different sweep -- the same four
+ranks on one core at the shipped ring, median of 5 -- where the box runs
+1.089 and 1.088 times the no-box arm, about 9% slower: the one-byte figure sits
+inside that cell's 13.8% box-off spread and the 64-byte one just outside its
+7.8%.  A 32 KiB ring holds about 250 one-byte messages and only 7 of 4 KiB.
+At the shipped threshold that cell claims
 no boxes at all, so there is no stall to relieve; at one rank per core the
 drain counter is zero per send in 1,563 of 1,565 armed runs over 574 million
 messages.  **So the honest summary is that a bigger ring costs a few percent of
@@ -907,16 +913,24 @@ The *sm2* provider checks for the following environment variables:
 : Fast box slots reserved in each peer region.  This is a cap on how many peers
   can hold a box at once, but the area **is** allocated: the region layout
   reserves *FI_SM2_FBOX_NUM* times the ring plus 128 bytes of metadata whether
-  or not the gate is on, which is 128 KiB per region at the default and 8 MiB
-  at 64 slots.  Size `/dev/shm` from those.  Of that reservation one 4 KiB page
+  or not the gate is on.  **At the shipped 32 KiB ring that is 128.5 KiB per
+  region at the default 4 slots and 2.0 MiB per region at 64 slots, so a 64-rank
+  job reserves 8.0 MiB of coordination file at the default and 128.5 MiB at 64
+  slots.**  Size `/dev/shm` from the job figure, and note that the 8.0 MiB is a
+  whole job at the default rather than one region at 64 slots.  All four are
+  derived from the slot count, the ring size and the 128-byte metadata, not
+  measured.  Of that reservation one 4 KiB page
   per slot becomes **resident** with the box off, measured, which is the figure
   the slot-count section quotes.  **Every process sharing a host must use the
   same value**, because the fast-box area is part of the region size the
   coordination file compares, and a process whose value differs is refused.
-  Raising it is not useful: past *FI_SM2_FBOX_OUT_MAX* it buys no additional box
-  traffic and costs the memory above.  **The large slowdown FAST BOX reports at
-  64 slots was measured with this parameter and *FI_SM2_FBOX_OUT_MAX* raised
-  together**; what this one costs on its own is not derived.  Range [1, 64].
+  Raising it past *FI_SM2_FBOX_OUT_MAX* buys no additional box traffic, which is
+  measured: at 64 slots with the outgoing cap left at its shipped 8 the box
+  carries 12.33% of sends.  **The large slowdown FAST BOX reports at 64 slots
+  was measured with this parameter and *FI_SM2_FBOX_OUT_MAX* raised together,
+  and this one has since been measured on its own at +51.7%** against no fast
+  box, nine tenths of the paired cost.  **What that cost is made of is not
+  known**, and the reservation above is not it.  See FAST BOX.  Range [1, 64].
   Default 4
 
 *FI_SM2_FBOX_THRESHOLD*
