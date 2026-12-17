@@ -879,30 +879,51 @@ sending one message with the box off (4096, 4267 and 4224 bytes across
 three deltas), so it is a property of the reservation and does not grow
 with the length of the run.
 .PP
-As far as the 54.5% has been taken apart, in the same all-to-all:
+As far as the 54.5% has been taken apart.
+\f[B]The parts below are not four shares of one measurement.\f[R] One is
+an ablation on the cell itself; one is a per-operation figure measured in
+a different workload and multiplied into this one; one bounds a
+memory-write pattern measured with no provider in it; the fourth is what
+is left after subtracting the other three.
+They are nested rather than added, and the nesting is the honest way to
+read them: the ablation splits the 15.6 ms gap into 6.2 ms that
+prefaulting removes and \f[B]9.4 ms that survives it\f[R], and the
+projected scan term is a claim about roughly a third of that surviving
+9.4 ms.
 .TP
 \f[I]Page faults inside the measured interval\f[R]
-40%.
+\f[B]At most 40%\f[R], and both reports behind it say upper bound rather
+than figure, because prefaulting warms caches as well as page tables.
 Prefaulting every ring page before timing removes 6.2 ms of the 15.6 ms
-gap with delivery unchanged.
-5 runs, 2,064,384 messages per run.
+gap with delivery unchanged \[em] 2,064,384 of 2,064,384 in all six arms.
+An ablation on this cell, 5 runs.
+\f[B]A real job pays those faults\f[R]: the prefault pass is a harness
+feature and nothing in the series prefaults.
 .TP
 \f[I]The receive-side scan over claimed boxes\f[R]
-19%.
-Measured fault-free, and in-window faults fall from 188 at 0 claimed
-boxes to 81 at 62, so this does not overlap the 40%.
-5 runs, 20,000 iterations per run.
+19% of the gap, \f[B]projected rather than observed in this run\f[R].
+The per-operation delta is measured \[em] a two-process ping-pong while
+other ranks hold \f[I]idle\f[R] boxes, 0.302 us at 0 boxes rising to
+0.395 us at 62, 5 runs, 20,000 iterations \[em] and the 19% is that delta
+multiplied by this run\[cq]s receive count, which is arithmetic across two
+workloads.
+It does not overlap the fault term: in-window faults \f[I]fall\f[R] as
+boxes rise, 188 at 0 claimed boxes to 81 at 62.
+Against the 9.4 ms that survives prefaulting it is about a third.
 .TP
 \f[I]The sender writing into many rings rather than one\f[R]
-Effectively 0%.
-A standalone benchmark of that write pattern, with no provider and
-nothing to drain, gives 5.67 to 6.13 ns per write from 1 ring to 63 and
-is not monotone in between.
+Effectively 0%, and it bounds the write pattern rather than the send
+path.
+A standalone benchmark, \f[B]with no provider and nothing to drain\f[R],
+gives 5.67 to 6.13 ns per write from 1 ring to 63 and is not monotone in
+between.
 20,000,000 writes per cell, pinned to one core, pages prefaulted.
 At most 0.37 ns per send, under 0.1% of the gap.
+What the provider\[cq]s send path costs at 63 rings is not measured.
 .TP
 \f[I]Unattributed\f[R]
-41%.
+\f[B]At least 41%.\f[R] It is a remainder, and because the fault term
+above is an upper bound the remainder is a lower bound.
 .SS Send shapes that never claim a box
 .PP
 The box only helps a program whose sends can claim one, and several
