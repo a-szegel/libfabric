@@ -58,23 +58,55 @@
  * only their USE is gated by FI_SM2_FBOX - so that a process with the gate off
  * computes the same stride as one with it on.
  *
- * SM2_FBOX_SIZE is a power of two and must be at least 4x the largest entry a
- * fast box will carry (btl/sm refuses anything over 25% of the box). The
- * largest inject message is sizeof(sm2_xfer_hdr) + SM2_INJECT_SIZE = 4096
- * bytes of data, so 16 KiB covers the whole inject range and the 25% rule
- * never fires.
+ * The ring size follows the configured transfer entry size; see sm2_fbox_size
+ * below.
  */
-#define SM2_FBOX_NUM	   8
-/*
- * The ring must hold the largest inject message under the 25% refusal rule
- * inherited from btl/sm, so it follows the configured transfer entry size:
- * 4 x SM2_XFER_ENTRY_SIZE_DEFAULT (4160) rounded up to a power of two. A
- * larger FI_SM2_XFER_ENTRY_SIZE outgrows it, and sm2_fbox_fits() turns the
- * fast box off rather than silently refusing every message into the FIFO.
- */
-#define SM2_FBOX_SIZE	   32768
 #define SM2_FBOX_ALIGNMENT 64
 #define SM2_FBOX_POLL_COUNT 31
+
+/*
+ * Ring bytes per fast box.  The ring must hold the largest inject message
+ * under the 25% refusal rule inherited from btl/sm, and the inject size is a
+ * runtime parameter, so the ring follows it: the next power of two at or above
+ * 4 x the configured transfer entry size.  Set once in sm2_init_env(), before
+ * any region exists, and read-only after that.  sm2_fbox_fits() remains as a
+ * backstop for the case this arithmetic ever fails to cover.
+ */
+extern size_t sm2_fbox_size;
+
+/*
+ * Boxes reserved in each region.  This is a CAP, not an allocation: a region
+ * reserves this many slots and senders claim them one at a time, so a host
+ * with two peers pays the reservation and uses one slot.  The stride is fixed
+ * at file creation and sm2 has no allocator inside a region, so the array has
+ * to be reserved even though it is used lazily.
+ */
+#define SM2_FBOX_NUM_MIN     1
+#define SM2_FBOX_NUM_MAX     64
+#define SM2_FBOX_NUM_DEFAULT 4
+extern size_t sm2_fbox_num;
+
+/*
+ * Sends to one peer before this process will claim a box in that peer's
+ * region.  btl/sm counts the same way, for the same reason: a peer a process
+ * exchanges two messages with should not take a slot a busy peer needs, and
+ * the count costs one increment on a path that is already slow.
+ */
+#define SM2_FBOX_THRESHOLD_MIN	   1
+#define SM2_FBOX_THRESHOLD_MAX	   (1 << 20)
+#define SM2_FBOX_THRESHOLD_DEFAULT 16
+extern size_t sm2_fbox_threshold;
+
+/*
+ * Boxes this process will claim across all peers.  Bounds what one sender
+ * costs in touched pages and what its receive side costs in poll work, which
+ * the slot count alone does not: a process could otherwise hold a box in every
+ * peer's region on the host.
+ */
+#define SM2_FBOX_OUT_MAX_MIN	 1
+#define SM2_FBOX_OUT_MAX_MAX	 256
+#define SM2_FBOX_OUT_MAX_DEFAULT 8
+extern size_t sm2_fbox_out_max;
 
 /*
  * Largest payload copied inline rather than through ofi_copy_*_mr_iov.
@@ -196,7 +228,10 @@ struct sm2_region {
 };
 
 /* PROTOTYPE (FI_SM2_FBOX): bytes used by one fast box, metadata plus ring. */
-#define SM2_FBOX_STRIDE (sizeof(struct sm2_fbox_meta) + SM2_FBOX_SIZE)
+static inline size_t sm2_fbox_stride(void)
+{
+	return sizeof(struct sm2_fbox_meta) + sm2_fbox_size;
+}
 
 size_t sm2_calculate_size_offsets(ptrdiff_t *rq_offset, ptrdiff_t *fs_offset,
 				  ptrdiff_t *fbox_offset);
