@@ -387,9 +387,14 @@ The ring is derived from *FI_SM2_XFER_ENTRY_SIZE* rather than set directly,
 and the smaller ring the x86_64 measurement points at cannot be configured
 with a 4 KiB payload: the box refuses to enable unless the header plus the
 inject size fits a quarter of the ring, and a quarter of 16 KiB is 4096
-against the 4160 such a message needs.  Driven, with the default entry size:
+against the 4160 such a message needs.  **At the shipped entry size the gate
+passes and the box enables**: 4 x 4160 rounds up to a 32 KiB ring whose quarter
+is 8192 bytes, and the 4160 a default-sized message needs fits it.  The refusal
+below was driven against a **three-entry measurement build**, whose span is
+16 KiB and which no *FI_SM2_\** value produces, and it is shown because it is the
+only place this page prints what the gate says when it declines:
 
-    FI_SM2_XFER_ENTRY_SIZE default, 16 KiB ring
+    three-entry build, 16 KiB ring (not reachable from any FI_SM2_* value)
       "sm2 fast box NOT enabled: an inject of 4104 bytes plus a 56 byte
        header does not fit a quarter of the 16384 byte ring"
 
@@ -458,11 +463,14 @@ and the part that becomes resident grows with it: minor faults in the timed
 window go from 1,621 to 9,341 across that range.
 
 What a bigger ring buys is stall relief, and only in a configuration the
-shipped settings do not reach.  Measured on the Graviton3, not on this
-section's machine: with four ranks on one core and *FI_SM2_FBOX_THRESHOLD*
-lowered to 1, every doubling of the ring halves the regression -- 48.9x, 22.9x,
-10.3x, 5.2x, 3.0x from 32 KiB to 512 KiB, with the drain's wait count halving in
-step.  At the shipped threshold that cell claims
+shipped settings do not reach.  Measured on this section's own
+hpc6a.48xlarge, **at 4 KiB**, with four ranks confined to one core and
+*FI_SM2_FBOX_THRESHOLD* lowered to 1, 2,048 messages per peer, median of 5:
+every doubling of the ring halves the regression -- 48.9x, 22.9x, 10.3x, 5.2x,
+3.0x from 32 KiB to 512 KiB, with the drain's wait count halving in step.  **The
+relief is a 4 KiB result**: at one byte and 64 bytes the same cells show no
+measurable difference, because a 32 KiB ring holds about 250 one-byte messages
+and only 7 of 4 KiB.  At the shipped threshold that cell claims
 no boxes at all, so there is no stall to relieve; at one rank per core the
 drain counter is zero per send in 1,563 of 1,565 armed runs over 574 million
 messages.  **So the honest summary is that a bigger ring costs a few percent of
@@ -633,10 +641,16 @@ no-box median; at 4 ranks on 2 cores the median is break-even, the mean is 3.6
 times and the worst run is 58.6 times.  A job judged on its median sees almost
 nothing; a job judged on its mean, or holding a latency bound, sees all of it.
 
-The shipped *FI_SM2_FBOX_THRESHOLD* of 16 is what keeps the 4-ranks-on-1-core
-case at zero: lowered to 1, a claim lands on the first send before any backlog
-exists to block it, every pair claims, and all 20 runs collapse -- 5,850 ms
-against 73 ms, with 183 million sender refusals.  **Whether the threshold should
+The shipped *FI_SM2_FBOX_THRESHOLD* of 16 is what keeps the box from claiming
+where the geometry cannot service it: lowered to 1, a claim lands on the first
+send before any backlog exists to block it and every pair claims.  **Measured at
+four ranks on two cores**, 4 KiB, 20 runs per threshold: all 20 runs collapse,
+5,850 ms against the shipped threshold's 73.5 ms, with 183 million sender
+refusals.  **Both of those are box-on runs**, so the 80-fold figure prices
+lowering the threshold and not the box: against that cell's no-box arm of 115.5
+ms the collapse is 50.7 times, and it is the 50.7 that is comparable with the
+ratios elsewhere in this section.  At four ranks on **one** core the shipped
+threshold claims no boxes at all, so there is no stall to relieve there.  **Whether the threshold should
 scale with the ratio of ranks to cores, or the box should refuse to claim at all
 when ranks exceed cores, is an open question this page does not answer.**  The
 measurement above is here so that a job with more ranks than cores can see what

@@ -604,11 +604,17 @@ points at cannot be configured with a 4 KiB payload: the box refuses to
 enable unless the header plus the inject size fits a quarter of the
 ring, and a quarter of 16 KiB is 4096 against the 4160 such a message
 needs.
-Driven, with the default entry size:
+\f[B]At the shipped entry size the gate passes and the box enables\f[R]:
+4 x 4160 rounds up to a 32 KiB ring whose quarter is 8192 bytes, and the
+4160 a default-sized message needs fits it.
+The refusal below was driven against a \f[B]three-entry measurement
+build\f[R], whose span is 16 KiB and which no \f[I]FI_SM2_*\f[R] value
+produces, and it is shown because it is the only place this page prints
+what the gate says when it declines:
 .IP
 .nf
 \f[C]
-FI_SM2_XFER_ENTRY_SIZE default, 16 KiB ring
+three-entry build, 16 KiB ring (not reachable from any FI_SM2_* value)
   \[dq]sm2 fast box NOT enabled: an inject of 4104 bytes plus a 56 byte
    header does not fit a quarter of the 16384 byte ring\[dq]
 \f[R]
@@ -772,11 +778,15 @@ range.
 .PP
 What a bigger ring buys is stall relief, and only in a configuration the
 shipped settings do not reach.
-Measured on the Graviton3, not on this section\[cq]s machine: with four
-ranks on one core and \f[I]FI_SM2_FBOX_THRESHOLD\f[R] lowered to 1,
-every doubling of the ring halves the regression \[en] 48.9x,
-22.9x, 10.3x, 5.2x, 3.0x from 32 KiB to 512 KiB, with the drain\[cq]s
-wait count halving in step.
+Measured on this section\[cq]s own hpc6a.48xlarge, \f[B]at 4 KiB\f[R],
+with four ranks confined to one core and
+\f[I]FI_SM2_FBOX_THRESHOLD\f[R] lowered to 1, 2,048 messages per peer,
+median of 5: every doubling of the ring halves the regression \[en]
+48.9x, 22.9x, 10.3x, 5.2x, 3.0x from 32 KiB to 512 KiB, with the
+drain\[cq]s wait count halving in step.
+\f[B]The relief is a 4 KiB result\f[R]: at one byte and 64 bytes the same
+cells show no measurable difference, because a 32 KiB ring holds about
+250 one-byte messages and only 7 of 4 KiB.
 At the shipped threshold that cell claims no boxes at all, so there is
 no stall to relieve; at one rank per core the drain counter is zero per
 send in 1,563 of 1,565 armed runs over 574 million messages.
@@ -1056,10 +1066,18 @@ A job judged on its median sees almost nothing; a job judged on its
 mean, or holding a latency bound, sees all of it.
 .PP
 The shipped \f[I]FI_SM2_FBOX_THRESHOLD\f[R] of 16 is what keeps the
-4-ranks-on-1-core case at zero: lowered to 1, a claim lands on the first
-send before any backlog exists to block it, every pair claims, and all
-20 runs collapse \[en] 5,850 ms against 73 ms, with 183 million sender
-refusals.
+box from claiming where the geometry cannot service it: lowered to 1, a
+claim lands on the first send before any backlog exists to block it and
+every pair claims.
+\f[B]Measured at four ranks on two cores\f[R], 4 KiB, 20 runs per
+threshold: all 20 runs collapse, 5,850 ms against the shipped
+threshold\[cq]s 73.5 ms, with 183 million sender refusals.
+\f[B]Both of those are box-on runs\f[R], so the 80-fold figure prices
+lowering the threshold and not the box: against that cell\[cq]s no-box
+arm of 115.5 ms the collapse is 50.7 times, and it is the 50.7 that is
+comparable with the ratios elsewhere in this section.
+At four ranks on \f[B]one\f[R] core the shipped threshold claims no boxes
+at all, so there is no stall to relieve there.
 \f[B]Whether the threshold should scale with the ratio of ranks to
 cores, or the box should refuse to claim at all when ranks exceed cores,
 is an open question this page does not answer.\f[R] The measurement
