@@ -206,13 +206,25 @@ static ssize_t sm2_do_inject(struct sm2_ep *ep, struct sm2_region *peer_smr,
 	/* PROTOTYPE (FI_SM2_FBOX): routed here, after sm2_select_proto has
 	 * already chosen inject.  Trying the fast box before the protocol
 	 * table would hijack CMA and IPC, which genuinely need their return
-	 * leg.  -FI_EAGAIN means the box was full or unavailable, so fall
-	 * through to the normal freestack and FIFO path. */
+	 * leg. */
 	if (sm2_fbox_enabled) {
 		ret = sm2_fbox_send(ep, peer_gid, op, tag, data, op_flags, mr,
 				    iov, iov_count, total_len, context);
 		if (ret != -FI_EAGAIN)
 			return ret;
+
+		/* FI_ORDER_SAS: a peer that holds a box may not have a message
+		 * put on the FIFO behind what the box still holds. The box was
+		 * out of room, so wait for the receiver to drain it and send
+		 * through the box after all. */
+		if (sm2_fbox_active(ep, peer_gid)) {
+			ret = sm2_fbox_drain(ep, peer_gid);
+			if (ret)
+				return ret;
+			return sm2_fbox_send(ep, peer_gid, op, tag, data,
+					     op_flags, mr, iov, iov_count,
+					     total_len, context);
+		}
 	}
 
 	ret = sm2_pop_xfer_entry(ep, &xfer_entry);
@@ -372,11 +384,14 @@ static int sm2_ep_close(struct fid *fid)
 	if (sm2_fbox_enabled)
 		FI_WARN(&sm2_prov, FI_LOG_EP_CTRL,
 			"sm2 fast box PROTOTYPE: fbox_sent=%lu fbox_recvd=%lu "
-			"fifo_inject_sent=%lu boxes_held=%zu capped=%lu\n",
+			"fifo_inject_sent=%lu boxes_held=%zu capped=%lu "
+			"drains=%lu drain_timeouts=%lu\n",
 			(unsigned long) ep->fbox_sent,
 			(unsigned long) ep->fbox_recvd,
 			(unsigned long) ep->fifo_sent, ep->fbox_out_count,
-			(unsigned long) ep->fbox_capped);
+			(unsigned long) ep->fbox_capped,
+			(unsigned long) ep->fbox_drains,
+			(unsigned long) ep->fbox_drain_timeouts);
 
 	/* Which copy path ran. Printed whether or not the fast box is on,
 	 * because the receive side copy is shared with the FIFO path. */
