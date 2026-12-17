@@ -525,20 +525,34 @@ own all-to-all at 64 peers, 512 messages per peer, **a 64-byte payload**, median
 of 5 runs, **one session whose raw data was not kept**: the default is within
 run-to-run spread of no fast box at all, and **with *FI_SM2_FBOX_NUM* and
 *FI_SM2_FBOX_OUT_MAX* both raised to 16 and then to 64**, the run is 9.9% and
-54.5% slower.  The box shares of those arms -- 6.2%, 23.9% and 97.1% -- are the
+54.5% slower.  **The 16/16 arm has since been re-measured in a second session at
+14.0%, and the page gives it as 10% to 14% rather than either figure**: one
+session each, no band on either, and the session difference does not explain the
+gap, since the 64/64 arm moved only from 54.5% to 57.4% between the same two
+sessions.  The box shares of those arms -- 6.2%, 23.9% and 97.1% -- are the
 shares the two-cap arithmetic above gives for the **paired** settings and not for
 the slot count alone, which is how the pairing can be read off the published
 figures.  The equivalent sweep has not been run on the four-node x86_64 machine.
 
-**What raising the slot count alone costs is not derived here**, in either
-direction.  With the outgoing cap left at its shipped 8, the binding cap at 64
-peers is the sender's rather than the receiver's, so the box share no longer
-follows the slot count the way the measured arms do -- and no arm in that
-configuration has been run.  The warning stands on the narrower ground that
-survives: **raising *FI_SM2_FBOX_NUM* past the outgoing cap buys no additional
-box traffic and still costs the memory below.**  The sentence that used to say a
-higher cap buys more of the slower path is true of the paired configuration that
-was measured and not of the parameter on its own.
+**Raising the slot count alone has since been measured, and it costs almost as
+much as the paired arm.**  On the same c7gn, 64 peers, 512 messages per peer, a
+64-byte payload, with *FI_SM2_FBOX_NUM* at 64 and *FI_SM2_FBOX_OUT_MAX* left at
+its shipped 8: **+51.7%** against no fast box, from medians of 5 runs a cell,
+and **+54.2%** from a paired pass of 20 reps with the arms rotated inside each
+rep.  The paired 64/64 arm re-measured in the same session at +57.4%, inside the
+band its published 54.5% sets, which is what makes the two comparable.  **That
+is measured, not derived.**
+
+**Half of what this page said about that configuration is confirmed exactly and
+half is wrong.**  The share half is confirmed: 12.33% measured against 12.30%
+from the arithmetic above, so raising the slot count past the outgoing cap does
+buy almost no additional box traffic.  The cost half said it *"still costs the
+memory below"*, and that is withdrawn -- it costs about 52%, which is nine tenths
+of what the arm this page priced costs.  **What the cost is made of is not
+known.**  The same sweep takes 29% of the cliff arm's in-window page faults while
+paying 90% of its wall cost, so faults are not the dominant term, and no
+measurement anyone has run says what the rest is.  The page states the cost and
+declines to state a cause.
 
 Each reserved slot also costs one 4 KiB page of the coordination file per
 region: 16 KiB per region at the default and 256 KiB at 64 slots, derived.
@@ -554,10 +568,10 @@ one; one bounds a memory-write pattern measured with no provider in it; the
 fourth is what is left after subtracting the other three.  They are nested
 rather than added, and the nesting is the honest way to read them: the ablation
 splits the 15.6 ms gap into 6.2 ms that prefaulting removes and **9.4 ms that
-survives it**, and the projected scan term is a claim about most or all of that
-surviving 9.4 ms.  **Together the three positive parts now account for nearly
-the whole gap**, which is why the remainder below is no longer the large term it
-was.
+survives it**.  **Most of that 9.4 ms is unexplained.**  A later measurement
+bounds everything that varies with how many boxes are claimed at about a tenth
+of the gap, so the scan term cannot be the large part of the surviving half that
+an earlier revision of this page said it was, and nothing identifies what is.
 
 *Page faults inside the measured interval*
 : **At most 40%**, and both reports behind it say upper bound rather than
@@ -568,9 +582,10 @@ was.
   feature and nothing in the series prefaults.
 
 *The receive-side scan over claimed boxes*
-: **About half the gap**, and still **projected rather than observed in this
-  run**.  It was published as 19%, which multiplied the per-operation delta by
-  this run's *receive* count.  **The scan count has since been measured and is
+: **Not known, and at most about a tenth of the gap.**  This component has
+  carried three values in three revisions of this page and the history matters
+  more than any of them.  It was published as 19%, which multiplied a
+  per-operation delta by this run's *receive* count.  **The scan count has since been measured and is
   not the receive count**: one box scan happens per completion read, and this
   cell makes **3.27 of them per send**, 5 runs on the machine above.  The delta
   it is multiplied by is still measured elsewhere -- a two-process ping-pong
@@ -582,10 +597,18 @@ was.
   the same at the two ends of that delta**: the ping-pong makes about 6.5 scans
   per one-way with no boxes and about one with 62, so the delta is a difference
   between two poll regimes and not the price of a scan at a fixed poll rate.
-  And because the three positive parts now sum to between 89% and 102% of the
-  gap, **the per-scan cost in the active cell must be at or below the idle
-  measurement** -- arithmetic rather than a measurement, and the only bound
-  anyone has on it.  It does not overlap the fault term: in-window faults *fall*
+  And a later measurement bounds this term far harder than the arithmetic did.
+  **A configuration holding about an eighth as many boxes per receiver costs
+  nine tenths as much**: at 64 slots with the outgoing cap shipped the share is
+  12.33% against the cliff arm's 97.1%, and the wall cost is +51.7% against
+  +57.4%, both in one session.  Everything in the cliff that varies with how many
+  boxes are claimed is therefore about **a tenth** of it, 1.58 ms of 15.98 --
+  which **contradicts the half this component claims**, since the scan is a loop
+  over the boxes a receiver holds.  So this figure is not just projected but
+  **inconsistent with a measurement**, and the page keeps it only to say so.  The
+  one assumption the bound rests on is that the 512 claims spread roughly evenly
+  over the 64 regions, where the wall is the slowest rank's; the provider exposes
+  no per-rank inbound-box count to check that with.  It does not overlap the fault term: in-window faults *fall*
   as boxes rise, 188 at 0 claimed boxes to 81 at 62.
 
 *The sender writing into many rings rather than one*
@@ -597,10 +620,14 @@ was.
   at 63 rings is not measured.
 
 *Unattributed*
-: **Small, and possibly nothing.**  It is a remainder, and the corrected scan
-  term above leaves between 11% and none of the gap for it.  The page carried
-  "at least 41%" while the scan term was 19%; the measurement that moved the
-  scan term withdraws that.
+: **About half the gap, which is where this page started.**  It is a remainder:
+  at most 40% is faults, about a tenth varies with the boxes, effectively none is
+  the write pattern, and the rest -- roughly 50% -- is unexplained.  **This
+  number has moved twice and is back where it began.**  The page said "at least
+  41%", then "small and possibly nothing" when a measured scan count tripled the
+  scan term, and now about half again because a later measurement bounds that
+  term an order of magnitude lower.  The first value was the closest, and the
+  revision that withdrew it was wrong.
 
 ## Send shapes that never claim a box
 
@@ -655,7 +682,9 @@ on the first send and then carries 100% of the traffic.
 
 **What sets the share, since the figures below quote it.**  With uniform
 traffic the share is arithmetic rather than luck, and **two caps set it, not
-one**.  A receiver's region holds *FI_SM2_FBOX_NUM* slots, and a sender may
+one** -- the strongest derivation on this page, and since reproduced
+independently to two decimals across four configurations, including one the
+arithmetic predicted before it was run.  A receiver's region holds *FI_SM2_FBOX_NUM* slots, and a sender may
 hold at most *FI_SM2_FBOX_OUT_MAX* boxes at once, so the number of boxed pairs
 is the smaller of what the receivers can hold and what the senders may claim,
 and the share is that over the ordered pairs, times the post-threshold
