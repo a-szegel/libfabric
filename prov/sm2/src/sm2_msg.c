@@ -37,6 +37,7 @@
 
 #include "ofi_iov.h"
 #include "sm2.h"
+#include "sm2_fbox.h"
 
 static inline int sm2_select_proto(void **desc, size_t iov_count,
 				   uint64_t op_flags, uint64_t total_len)
@@ -135,6 +136,17 @@ static ssize_t sm2_generic_sendmsg(struct sm2_ep *ep, const struct iovec *iov,
 	assert(!(op_flags & FI_INJECT) || total_len <= sm2_inject_size);
 
 	proto = sm2_select_proto(desc, iov_count, op_flags, total_len);
+
+	/* FI_ORDER_SAS: CMA and IPC go over the FIFO, which is a queue the
+	 * fast box does not share. If this peer holds a box, wait for the
+	 * receiver to drain it before putting a later message behind it. */
+	if (sm2_fbox_enabled && proto != sm2_proto_inject &&
+	    sm2_fbox_active(ep, peer_gid)) {
+		ret = sm2_fbox_drain(ep, peer_gid);
+		if (ret)
+			goto unlock_cq;
+	}
+
 	ret = sm2_proto_ops[proto](ep, peer_smr, peer_gid, op, tag, data,
 				   op_flags, mr, iov, iov_count, total_len,
 				   context);

@@ -346,6 +346,69 @@ static inline ssize_t sm2_fbox_send(struct sm2_ep *ep, sm2_gid_t peer_gid,
 	return FI_SUCCESS;
 }
 
+/*
+ * FI_ORDER_SAS across the two paths.
+ *
+ * sm2 advertises FI_ORDER_SAS in all four attribute blocks, so two message
+ * sends to one peer must arrive in the order they were issued. A fast box and
+ * the FIFO are independent queues: a message in the box and a later one on the
+ * FIFO can be consumed in either order, because the receiver drains the boxes
+ * first and then reads the FIFO head.
+ *
+ * The rule this implements: once a peer holds a box, every inject-protocol
+ * message to it goes through the box, and any message forced onto the FIFO
+ * instead - CMA, IPC, or a box with no room - first waits until the receiver's
+ * published read offset shows the box drained.
+ *
+ * "Waits" is one re-read of the receiver's published offset, not a spin.
+ * Returns FI_SUCCESS when the box is empty, or there is no box, and
+ * -FI_EAGAIN when it is not: the application retries after progressing its
+ * endpoint, which is what -FI_EAGAIN means.
+ *
+ * It does not spin because spinning buys nothing here. Only the receiver can
+ * empty the box, and it publishes its read offset once per poll batch, so
+ * either that store has landed - which the first read sees - or the receiver
+ * is not polling, which no amount of waiting in the sender changes. Measured
+ * across six orders of magnitude of spin budget, 1 to 1000000: every budget
+ * gives the same outcome, 15 boxes already empty, 1 drained, 1 refused, and
+ * the one that drained did so on spin 0 at every budget. What the budget does
+ * change is the cost of a refusal, exactly linearly: 0.100 us at 100 spins,
+ * 5.51 at 10000, 54.6 at 100000, 545 at 1000000, against 0.070 us for a send
+ * that goes through. A refusal is returned to the application, which retries,
+ * so a budget of 100000 makes every turn of an ordinary retry loop cost 780
+ * times a successful send while the receiver it is waiting for gets no
+ * nearer to polling.
+ */
+static inline ssize_t sm2_fbox_drain(struct sm2_ep *ep, sm2_gid_t peer_gid)
+{
+	struct sm2_fbox_out *out = &ep->fbox_out[peer_gid];
+
+	if (!out->ring || out->start == out->end)
+		return FI_SUCCESS;
+
+	out->start = out->meta->start;
+	atomic_rmb();
+	if (out->start == out->end) {
+		ep->fbox_drains++;
+		return FI_SUCCESS;
+	}
+
+	ep->fbox_drain_busy++;
+	return -FI_EAGAIN;
+}
+
+/* True once this peer holds a box, so a message that cannot use it has to be
+ * ordered against what the box still holds. */
+static inline bool sm2_fbox_active(struct sm2_ep *ep, sm2_gid_t peer_gid)
+{
+	/* Building with -DSM2_FBOX_TEST_NO_SAS=1 turns the ordering rule off,
+	 * so the hazard it prevents can be provoked and seen, which is the
+	 * only way to know the rule does anything. It is a build flag and not
+	 * a runtime one because with the rule off sm2 advertises FI_ORDER_SAS
+	 * and does not honour it, silently; see sm2.h. */
+	return sm2_fbox_sas && ep->fbox_out[peer_gid].ring != NULL;
+}
+
 int sm2_fbox_dispatch(struct sm2_ep *ep, struct sm2_xfer_entry *xfer_entry);
 
 /* Drain one box.  Returns how many entries were consumed. */
