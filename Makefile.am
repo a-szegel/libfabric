@@ -496,6 +496,30 @@ prov_util_test_util_srx_post_queue_test_SOURCES = \
 prov_util_test_util_srx_post_queue_test_CPPFLAGS = \
 	$(AM_CPPFLAGS) -I$(top_srcdir)/include -I$(top_srcdir)/prov/util/src
 
+# Unlike the two above, this one DOES need the library: ofi_trywait() and
+# ofi_cq_warn_no_own_wait() are compiled into it, and both are hidden in the
+# shared object - libfabric.map declares "local: *" once, in FABRIC_1.0, which
+# is enough: a symbol no stanza lists as global is local, and neither of these
+# is listed anywhere - so a plain link against src/libfabric.la fails with
+# "undefined reference to ofi_trywait".  (configure.ac also puts
+# -fvisibility=hidden in CFLAGS, but only through ": ${CFLAGS=...}", so a build
+# with CFLAGS set in the environment does not get it; the map file is what
+# makes this unconditional.)  "-static" is what resolves them, and it
+# is why this is the only check here that is conditional: with --disable-static
+# there is no archive to link and the whole build fails, not just this test.  A
+# configuration people legitimately use must not be broken by a test, so
+# "make check" runs three tests there and four everywhere else.
+if HAVE_STATIC_LIB
+TESTS += prov/util/test/ofi_wait_guard_test
+noinst_PROGRAMS += prov/util/test/ofi_wait_guard_test
+prov_util_test_ofi_wait_guard_test_SOURCES = \
+	prov/util/test/ofi_wait_guard_test.c
+prov_util_test_ofi_wait_guard_test_CPPFLAGS = \
+	$(AM_CPPFLAGS) -I$(top_srcdir)/include -I$(top_srcdir)/prov/util/src
+prov_util_test_ofi_wait_guard_test_LDADD = src/libfabric.la
+prov_util_test_ofi_wait_guard_test_LDFLAGS = -static
+endif HAVE_STATIC_LIB
+
 test:
 	./util/fi_info
 

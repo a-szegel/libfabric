@@ -65,6 +65,7 @@ util/fi_pingpong
 util/fi_mon_sampler
 
 prov/util/test/ofi_array_bound_test
+prov/util/test/ofi_wait_guard_test
 prov/util/test/util_srx_post_queue_test
 
 examples/fi_*

@@ -253,6 +253,11 @@ AC_C_TYPEOF
 LT_INIT
 LT_OUTPUT
 
+dnl Whether a static archive is built at all.  Checks in prov/util/test that
+dnl reach symbols the version script keeps local can only link one statically,
+dnl so they are conditional on it rather than breaking --disable-static.
+AM_CONDITIONAL([HAVE_STATIC_LIB], [test "x$enable_static" != "xno"])
+
 dnl dlopen support is optional
 AC_ARG_WITH([dlopen],
 	AS_HELP_STRING([--with-dlopen],
