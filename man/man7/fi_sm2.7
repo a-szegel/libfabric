@@ -117,6 +117,17 @@ peers up to 2,064,384 at 64 peers, median of 5 runs per cell, every cell
 having delivered every message it sent.
 Peer count and payload are the only things varied.
 .PP
+\f[B]Two things to carry out of this page, and neither of them is a
+number.\f[R] Every figure here is given with the conditions it was
+measured under \[em] the machine, the payload, the peer count, whether it
+was observed or projected, whether it is a bound or a value \[em] and
+those conditions are load-bearing: \f[B]a figure quoted without the
+clause that bounds it is a figure this page does not support.\f[R] And
+\f[B]the mechanisms here travel to other machines while the numbers do
+not\f[R]: a different Graviton generation, a different core count or a
+multi-node x86_64 box gets the send shapes, the two-cap arithmetic and
+the ordering rule, and gets none of the ratios.
+.PP
 \f[B]Placement was checked at three of this table\[cq]s twenty-four cells
 and did not matter in any of them.\f[R] This machine has one NUMA node,
 so every core is the same distance from memory, and the mechanism says
@@ -1375,7 +1386,15 @@ The shipped threshold of 16 is what keeps the shipped configuration out
 of that, and it does so by accident rather than by design.
 .SS What is not known
 .IP \[bu] 2
-41% of the 54.5% cost at 64 slots is not attributed to anything.
+\f[B]About half the cost at 64 slots is not attributed to anything\f[R],
+and that figure has moved twice: published as at least 41%, withdrawn to
+nearly nothing when a measured scan count tripled the scan term, and
+restored to about half when a later measurement bounded that term an
+order of magnitude lower.
+The first value was the closest.
+The parts are nested rather than added \[em] FAST BOX gives them and says
+how \[em] and the gap they divide was measured in one session whose raw
+data was not kept.
 .IP \[bu] 2
 The envelope is bounded by what was measured: four payload sizes and six
 peer counts, on two machines, one core count each.

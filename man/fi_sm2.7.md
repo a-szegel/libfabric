@@ -106,6 +106,16 @@ all-to-all between forked processes on one aarch64 machine (c7gn, 64 cores),
 64 peers, median of 5 runs per cell, every cell having delivered every message
 it sent.  Peer count and payload are the only things varied.
 
+**Two things to carry out of this page, and neither of them is a number.**
+Every figure here is given with the conditions it was measured under -- the
+machine, the payload, the peer count, whether it was observed or projected,
+whether it is a bound or a value -- and those conditions are load-bearing:
+**a figure quoted without the clause that bounds it is a figure this page does
+not support.**  And **the mechanisms here travel to other machines while the
+numbers do not**: a different Graviton generation, a different core count or a
+multi-node x86_64 box gets the send shapes, the two-cap arithmetic and the
+ordering rule, and gets none of the ratios.
+
 **Placement was checked at three of this table's twenty-four cells and did not
 matter in any of them.**  This machine has one NUMA node, so every core is the
 same distance from memory, and the mechanism says placement should not matter
@@ -888,7 +898,13 @@ accident rather than by design.
 
 ## What is not known
 
-  - 41% of the 54.5% cost at 64 slots is not attributed to anything.
+  - **About half the cost at 64 slots is not attributed to anything**, and that
+    figure has moved twice: published as at least 41%, withdrawn to nearly
+    nothing when a measured scan count tripled the scan term, and restored to
+    about half when a later measurement bounded that term an order of magnitude
+    lower.  The first value was the closest.  The parts are nested rather than
+    added -- FAST BOX gives them and says how -- and the gap they divide was
+    measured in one session whose raw data was not kept.
   - The envelope is bounded by what was measured: four payload sizes and six
     peer counts, on two machines, one core count each.  Nothing is measured
     between those points, on other Graviton generations, or at other core
