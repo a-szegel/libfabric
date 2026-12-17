@@ -279,6 +279,43 @@ int ofi_verify_av_insert(struct util_av *av, uint64_t flags, void *context)
 	return 0;
 }
 
+/*
+ * A user id supplied with FI_AV_USER_ID becomes the source address the
+ * application sees, and the shared receive context keys its per-source queues
+ * by that address through ofi_array_at(), which addresses at most
+ * OFI_IDX_MAX_INDEX entries.  An id above that has no per-source queue: traffic
+ * from it is still delivered, but only by the queues searched for any sender, so
+ * a receive directed at that peer would never match.  Refuse it here, where the
+ * application can still see which id was wrong, rather than let it become a
+ * silent matching failure later.
+ */
+int ofi_verify_av_user_ids(struct util_av *av, const fi_addr_t *fi_addr,
+			   size_t count, uint64_t flags)
+{
+	size_t i;
+
+	if (!(flags & FI_AV_USER_ID))
+		return 0;
+
+	if (!fi_addr) {
+		FI_WARN(av->prov, FI_LOG_AV,
+			"FI_AV_USER_ID needs the user ids in fi_addr\n");
+		return -FI_EINVAL;
+	}
+
+	for (i = 0; i < count; i++) {
+		if (fi_addr[i] > OFI_IDX_MAX_INDEX) {
+			FI_WARN(av->prov, FI_LOG_AV,
+				"user id %" PRIu64 " is above the largest "
+				"addressable source %u\n",
+				fi_addr[i], OFI_IDX_MAX_INDEX);
+			return -FI_EINVAL;
+		}
+	}
+
+	return 0;
+}
+
 int ofi_av_insert_addr_at(struct util_av *av, const void *addr, fi_addr_t fi_addr)
 {
 	struct util_av_entry *entry = NULL;
@@ -692,6 +729,10 @@ int ofi_ip_av_insert(struct fid_av *av_fid, const void *addr, size_t count,
 
 	av = container_of(av_fid, struct util_av, av_fid);
 	ret = ofi_verify_av_insert(av, flags, context);
+	if (ret)
+		return ret;
+
+	ret = ofi_verify_av_user_ids(av, fi_addr, count, flags);
 	if (ret)
 		return ret;
 

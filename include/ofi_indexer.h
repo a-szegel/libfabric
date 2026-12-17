@@ -292,9 +292,10 @@ int ofi_array_iter(struct ofi_dyn_arr *arr, void *context,
 				   void *context));
 void ofi_array_destroy(struct ofi_dyn_arr *arr);
 
-static inline char *ofi_array_chunk(struct ofi_dyn_arr *arr, int index)
+static inline char *ofi_array_chunk(struct ofi_dyn_arr *arr, uint64_t index)
 {
 	assert(arr->chunk);
+	assert(index <= OFI_IDX_MAX_INDEX);
 	return arr->chunk[ofi_idx_chunk_id(index)];
 }
 
@@ -304,17 +305,25 @@ ofi_array_item(struct ofi_dyn_arr *arr, char *chunk, int offset)
 	return chunk + arr->item_size * offset;
 }
 
-static inline void *ofi_array_at(struct ofi_dyn_arr *arr, int index)
+/*
+ * Returns NULL for an index the array cannot hold, as ofi_idm_lookup() does for
+ * struct index_map.  The index is taken as 64 bits because callers index these
+ * arrays by fi_addr_t, and an fi_addr_t set with FI_AV_USER_ID is whatever value
+ * the application chose: narrowing it to int first would turn 2^32 into 0 and
+ * index the wrong element instead of refusing.
+ */
+static inline void *ofi_array_at(struct ofi_dyn_arr *arr, uint64_t index)
 {
-	assert(index <= OFI_IDX_MAX_INDEX);
+	if (index > OFI_IDX_MAX_INDEX)
+		return NULL;
 
 	if (!ofi_array_chunk(arr, index)) {
-		if (ofi_array_grow(arr, index) < 0)
+		if (ofi_array_grow(arr, (int) index) < 0)
 			return NULL;
 	}
 
 	return ofi_array_item(arr, ofi_array_chunk(arr, index),
-			      ofi_idx_offset(index));
+			      (int) ofi_idx_offset(index));
 }
 
 static inline void *ofi_array_at_max(struct ofi_dyn_arr *arr, int index,

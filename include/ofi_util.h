@@ -1026,6 +1026,8 @@ void ofi_getnodename(uint16_t sa_family, char *buf, int buflen);
 int ofi_av_get_index(struct util_av *av, const void *addr);
 
 int ofi_verify_av_insert(struct util_av *av, uint64_t flags, void *context);
+int ofi_verify_av_user_ids(struct util_av *av, const fi_addr_t *fi_addr,
+			   size_t count, uint64_t flags);
 int ofi_ip_av_insertv(struct util_av *av, const void *addr, size_t addrlen,
 		      size_t count, fi_addr_t *fi_addr, uint64_t flags,
 		      void *context);

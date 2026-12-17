@@ -36,6 +36,20 @@
 #include "ofi_iov.h"
 #include "ofi_util.h"
 
+/*
+ * A source address can only key a per-source queue if the dynamic array can
+ * hold it.  With FI_AV_USER_ID the source address is whatever value the
+ * application handed to fi_av_insert, so it can be outside that range; such a
+ * peer has no per-source queue and is handled exactly as an unspecified source
+ * is, by the queues that are searched for any sender.  fi_av_insert refuses
+ * these ids for providers that verify them, so reaching here means a provider
+ * that stores user ids without verifying them.
+ */
+static inline bool util_srx_src_keyed(fi_addr_t addr)
+{
+	return addr != FI_ADDR_UNSPEC && addr <= OFI_IDX_MAX_INDEX;
+}
+
 static struct util_rx_entry *util_alloc_rx_entry(struct util_srx_ctx *srx)
 {
 	return (struct util_rx_entry *) ofi_buf_alloc(srx->rx_pool);
@@ -214,8 +228,8 @@ static int util_get_msg(struct fid_peer_srx *srx,
 	srx_ctx = srx->ep_fid.fid.context;
 	assert(ofi_genlock_held(srx_ctx->lock));
 
-	queue = attr->addr == FI_ADDR_UNSPEC ? NULL:
-		ofi_array_at(&srx_ctx->src_recv_queues, attr->addr);
+	queue = util_srx_src_keyed(attr->addr) ?
+		ofi_array_at(&srx_ctx->src_recv_queues, attr->addr) : NULL;
 
 	if (!queue || slist_empty(queue))
 		return util_match_msg(srx, attr, rx_entry);
@@ -298,8 +312,8 @@ static int util_get_tag(struct fid_peer_srx *srx,
 	srx_ctx = srx->ep_fid.fid.context;
 	assert(ofi_genlock_held(srx_ctx->lock));
 
-	queue = attr->addr == FI_ADDR_UNSPEC ? NULL:
-		ofi_array_at(&srx_ctx->src_trecv_queues, attr->addr);
+	queue = util_srx_src_keyed(attr->addr) ?
+		ofi_array_at(&srx_ctx->src_trecv_queues, attr->addr) : NULL;
 
 	if (!queue || slist_empty(queue))
 		return util_match_tag(srx, attr, rx_entry);
@@ -348,7 +362,7 @@ static int util_queue_msg(struct fi_peer_rx_entry *rx_entry)
 	assert(util_entry->status == RX_ENTRY_UNEXP_UNQUEUED);
 	util_entry->status = RX_ENTRY_UNEXP;
 	ofi_genlock_lock(&srx_ctx->unexp_lock);
-	if (!srx_ctx->dir_recv || rx_entry->addr == FI_ADDR_UNSPEC) {
+	if (!srx_ctx->dir_recv || !util_srx_src_keyed(rx_entry->addr)) {
 		dlist_insert_tail(&util_entry->d_entry,
 				  &srx_ctx->unspec_unexp_msg_queue);
 	} else {
@@ -376,7 +390,7 @@ static int util_queue_tag(struct fi_peer_rx_entry *rx_entry)
 	assert(util_entry->status == RX_ENTRY_UNEXP_UNQUEUED);
 	util_entry->status = RX_ENTRY_UNEXP;
 	ofi_genlock_lock(&srx_ctx->unexp_lock);
-	if (!srx_ctx->dir_recv || rx_entry->addr == FI_ADDR_UNSPEC) {
+	if (!srx_ctx->dir_recv || !util_srx_src_keyed(rx_entry->addr)) {
 		dlist_insert_tail(&util_entry->d_entry,
 				  &srx_ctx->unspec_unexp_tag_queue);
 	} else {
@@ -425,7 +439,7 @@ static void util_free_entry(struct fi_peer_rx_entry *entry)
 	if (util_entry->status == RX_ENTRY_UNEXP) {
 		ofi_genlock_lock(&srx->unexp_lock);
 		if (!srx->dir_recv ||
-		    util_entry->peer_entry.addr == FI_ADDR_UNSPEC) {
+		    !util_srx_src_keyed(util_entry->peer_entry.addr)) {
 			dlist_remove(&util_entry->d_entry);
 		} else {
 			unexp_peer = ofi_array_at(&srx->src_unexp_peers,
@@ -468,7 +482,7 @@ static void util_foreach_unspec(struct fid_peer_srx *srx,
 		if (rx_entry->peer_entry.srx != srx)
 			continue;
 		rx_entry->peer_entry.addr = get_addr(&rx_entry->peer_entry);
-		if (rx_entry->peer_entry.addr == FI_ADDR_UNSPEC ||
+		if (!util_srx_src_keyed(rx_entry->peer_entry.addr) ||
 		    !srx_ctx->dir_recv)
 			continue;
 
@@ -488,7 +502,7 @@ static void util_foreach_unspec(struct fid_peer_srx *srx,
 		if (rx_entry->peer_entry.srx != srx)
 			continue;
 		rx_entry->peer_entry.addr = get_addr(&rx_entry->peer_entry);
-		if (rx_entry->peer_entry.addr == FI_ADDR_UNSPEC ||
+		if (!util_srx_src_keyed(rx_entry->peer_entry.addr) ||
 		    !srx_ctx->dir_recv)
 			continue;
 
@@ -540,8 +554,8 @@ static struct util_rx_entry *util_search_peer_msg(struct util_unexp_peer *peer)
 {
 	struct util_rx_entry *rx_entry;
 
-	assert(peer);
-	if (slist_empty(&peer->msg_queue))
+	/* No per-source queue for this peer, or the array could not grow */
+	if (!peer || slist_empty(&peer->msg_queue))
 		return NULL;
 
 	rx_entry = (struct util_rx_entry *) slist_remove_head(&peer->msg_queue);
@@ -558,7 +572,7 @@ static struct util_rx_entry *util_search_unexp_msg(struct util_srx_ctx *srx,
 	struct util_rx_entry *rx_entry;
 	struct util_unexp_peer *unexp_peer;
 
-	if (addr == FI_ADDR_UNSPEC) {
+	if (!util_srx_src_keyed(addr)) {
 		ofi_genlock_lock(&srx->unexp_lock);
 		if (!dlist_empty(&srx->unspec_unexp_msg_queue)) {
 			dlist_pop_front(&srx->unspec_unexp_msg_queue,
@@ -667,8 +681,8 @@ static struct util_rx_entry *util_search_peer_tag(struct util_unexp_peer *peer,
 	struct util_rx_entry *rx_entry;
 	struct slist_entry *item, *prev;
 
-	assert(peer);
-	if (slist_empty(&peer->tag_queue))
+	/* No per-source queue for this peer, or the array could not grow */
+	if (!peer || slist_empty(&peer->tag_queue))
 		return NULL;
 
 	slist_foreach(&peer->tag_queue, item, prev) {
@@ -694,7 +708,7 @@ static struct util_rx_entry *util_search_unexp_tag(struct util_srx_ctx *srx,
 	struct util_rx_entry *rx_entry;
 	struct util_unexp_peer *unexp_peer;
 
-	if (addr == FI_ADDR_UNSPEC) {
+	if (!util_srx_src_keyed(addr)) {
 		ofi_genlock_lock(&srx->unexp_lock);
 		dlist_foreach_container(&srx->unspec_unexp_tag_queue,
 					struct util_rx_entry, rx_entry,
