@@ -293,6 +293,21 @@ a descriptor it did not choose the wait object for should treat -FI_ENOSYS as
 distinct from -FI_EINVAL, which this call returns for a descriptor class it
 does not handle at all.
 
+A provider that implements fi_trywait() itself is not required to answer this
+way and providers in this tree do not agree: some return -FI_ENOSYS as above,
+at least one returns -FI_EINVAL, and at least one reports such a descriptor as
+safe to block on.  fi_control(FI_GETWAIT) does not settle it either - for a
+completion queue opened with FI_WAIT_NONE it variously fails with -FI_ENODATA,
+fails with -FI_ENOSYS, or succeeds and hands back a descriptor.
+
+So there is no portable way to discover, after the fact, that a fabric
+descriptor cannot be blocked on natively.  An application that intends to block
+should open the event queue, completion queue or counter with a wait object it
+chose - FI_WAIT_UNSPEC, FI_WAIT_FD, FI_WAIT_POLLFD or FI_WAIT_YIELD - which is
+the case the loop above is written for.  A library handed a descriptor someone
+else opened has no reliable test, and should treat any of the returns above as
+"poll this instead of blocking on it".
+
 ## fi_control
 
 The fi_control call is used to access provider or implementation specific
