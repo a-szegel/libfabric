@@ -63,6 +63,7 @@ bin_PROGRAMS = \
 	unit/fi_eq_test \
 	unit/fi_cq_test \
 	unit/fi_cq_err_test \
+	unit/fi_sm2_coord_dir_test \
 	unit/fi_mr_test \
 	unit/fi_mr_cache_evict \
 	unit/fi_cntr_test \
@@ -497,6 +498,11 @@ unit_fi_cq_err_test_SOURCES = \
 	unit/cq_err_test.c \
 	$(unit_srcs)
 unit_fi_cq_err_test_LDADD = libfabtests.la
+
+unit_fi_sm2_coord_dir_test_SOURCES = \
+	unit/sm2_coord_dir_test.c \
+	$(unit_srcs)
+unit_fi_sm2_coord_dir_test_LDADD = libfabtests.la
 
 unit_fi_mr_test_SOURCES = \
 	unit/mr_test.c \
