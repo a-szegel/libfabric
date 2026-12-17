@@ -16,13 +16,9 @@
 # named (pytest/efa/efa_common.py) -- that is the difference a reader looks for.
 # So if a --with-ze build is ever added here, these five are expected, not new
 # defects; give each a line with this reason rather than hunting for a case.
-ep_close_eq_events      # FI_EP_MSG only; shim proposed
-fi_loopback             # shim proposed
 fi_mcast                # fi_getinfo grants FI_MULTICAST, fi_endpoint refuses it
 fi_rdm_deferred_wq      # needs a provider with FI_TRIGGER
 fi_rdm_multi_domain     # fixed bind lands first, then fi_mr_bind upstream
-fi_resmgmt_test         # shim proposed, default and shm only
-fi_rma_tx_completion    # shim proposed, default and shm only (sm2 has no FI_RMA)
 lpp_regression          # the LPP provider's own two-node driver
 pep_close_eq_read       # its getopt has no E; a ClientServerTest adds -E
 sock_test               # benchmarks kernel sockets, not libfabric
