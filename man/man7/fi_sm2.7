@@ -329,6 +329,26 @@ peer, where the one-off cost of claiming a box has amortised), 4 peers
 is 0.46 of the no-box run at 1 and 64 bytes, 0.58 at 1 KiB and 0.83 at 4
 KiB.
 .PP
+\f[B]These figures were taken with the ranks unpinned, and on a
+four-node machine that is a condition rather than a default.\f[R]
+Measured at 4 KiB, 2,048 messages per ordered pair, 20 runs per cell,
+the no-box arm\[cq]s median changes by a factor of two with placement at
+small rank counts: pinning 2, 4 or 8 ranks onto one NUMA node makes the
+run 1.7 to 2.0 times faster than spreading them across four, and the
+Linux scheduler\[cq]s own choice tracks the spread arrangement rather
+than the packed one.
+That reaches the ratio: at 4 peers the box is a 19% win with the ranks
+spread and a 2.7% win with them packed, with the same box share in both.
+\f[B]So the small-peer win on this machine is substantially a NUMA
+effect\f[R] \[en] the FIFO path bounces an entry between two address
+spaces and pays cross-node distance, where the box path writes once into
+a ring \[en] and a job that pins its ranks together should expect much
+less of it.
+At 16 peers and above placement stops mattering (1.06 at 16) and then
+reverses, because 24 cores per node is fewer than the ranks.
+The figures above are what the scheduler gives; they are not what a
+packed job gets.
+.PP
 \f[B]The two-peer column here carries a larger claim transient than the
 aarch64 one, and understates the win by more.\f[R] At 512 messages per
 ordered pair the box share in these cells runs from 16% to 97% \[en] the
