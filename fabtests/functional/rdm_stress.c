@@ -104,6 +104,17 @@ enum {
 	rpc_write_key = 189,
 	rpc_read_key = 724,
 	rpc_threads = 32,
+	/* The largest msg_inject_req payload the shipped control files ask
+	 * for. handle_msg_inject() injects a header plus this, which is what
+	 * the inject_size hint has to cover.
+	 *
+	 * shortcut: a control file asking for more than this gets whatever the
+	 * provider does with an oversized inject, exactly as it did when the
+	 * hint was sizeof(struct rpc_hello_msg) and the payload was still 32.
+	 * Upgrade when a control file needs a bigger inject: init_ctrls() runs
+	 * before the child's fi_getinfo(), so the maximum can be taken from
+	 * the parsed ops instead of from here. */
+	rpc_inject_payload = 32,
 };
 
 /* Wire protocol */
@@ -128,7 +139,14 @@ struct rpc_hdr {
 
 struct rpc_hello_msg {
 	struct rpc_hdr hdr;
-	char addr[32];
+	/* An endpoint name, not a payload. 32 bytes held every provider's
+	 * ordinary name and not shm's retry name: when smr_create() finds the
+	 * name already in /dev/shm it answers -FI_EBUSY and smr_ep.c:865
+	 * retries with "%s:%u" and a seed, which runs to 35 or 37 bytes, and
+	 * fi_getname() then returns -FI_ETOOSMALL and the client dies. This is
+	 * a control message, so it is sized like one; only hdr.size bytes of
+	 * it ever go on the wire. */
+	char addr[FT_MAX_CTRL_MSG];
 };
 
 enum {
@@ -1443,7 +1461,14 @@ int main(int argc, char **argv)
 	hints->domain_attr->mr_mode = opts.mr_mode;
 	hints->domain_attr->av_type = FI_AV_TABLE;
 	hints->ep_attr->type = FI_EP_RDM;
-	hints->tx_attr->inject_size = sizeof(struct rpc_hello_msg);
+	/* What this test injects: a header plus a msg_inject_req payload. It
+	 * used to ask for sizeof(struct rpc_hello_msg), which was the same 64
+	 * bytes only because the address buffer in that struct was also 32.
+	 * Tying the two together meant a buffer big enough for an endpoint
+	 * name would have raised a requirement that decides which providers
+	 * fi_getinfo returns at all. */
+	hints->tx_attr->inject_size = sizeof(struct rpc_hdr) +
+				      rpc_inject_payload;
 
 	if (opts.dst_addr)
 		ret = run_parent(ctrlfile);
