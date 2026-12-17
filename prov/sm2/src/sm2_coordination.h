@@ -105,8 +105,16 @@ extern size_t sm2_universe_size;
  * x86_64, measured.
  */
 #define SM2_XFER_ENTRY_SIZE_DEFAULT 4160
-#define SM2_NUM_XFER_ENTRIES_MIN     8
-#define SM2_NUM_XFER_ENTRIES_MAX     (1 << 20)
+#define SM2_NUM_XFER_ENTRIES_MIN 8
+/*
+ * The entries live in a struct smr_freestack, whose free, top and entry_next[]
+ * are int16_t while its size is a size_t (include/ofi_mem.h:219-226).  So
+ * smr_freestack_isfull() compares an int16_t against a size_t and cannot be
+ * true above INT16_MAX, and every gate that hands a slot back reads that
+ * macro.  The ceiling is what the structure can represent, not what the file
+ * could hold.
+ */
+#define SM2_NUM_XFER_ENTRIES_MAX     32767
 #define SM2_NUM_XFER_ENTRIES_DEFAULT 1024
 
 extern size_t sm2_xfer_entry_size;
