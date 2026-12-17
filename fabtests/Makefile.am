@@ -175,11 +175,13 @@ nobase_dist_config_DATA = \
 	pytest/default/test_cm.py \
 	pytest/default/test_cntr.py \
 	pytest/default/test_cq.py \
+	pytest/default/test_cq_err.py \
 	pytest/default/test_dgram.py \
 	pytest/default/test_dom.py \
 	pytest/default/test_eq.py \
 	pytest/default/test_getinfo.py \
 	pytest/default/test_mr.py \
+	pytest/default/test_multi_iov.py \
 	pytest/default/test_inject_test.py \
 	pytest/default/test_msg.py \
 	pytest/default/test_multinode.py \
@@ -230,10 +232,12 @@ nobase_dist_config_DATA = \
 	pytest/shm/test_av_capacity.py \
 	pytest/shm/test_cntr.py \
 	pytest/shm/test_cq.py \
+	pytest/shm/test_cq_err.py \
 	pytest/shm/test_dom.py \
 	pytest/shm/test_eq.py \
 	pytest/shm/test_getinfo.py \
 	pytest/shm/test_mr.py \
+	pytest/shm/test_multi_iov.py \
 	pytest/shm/test_multi_recv.py \
 	pytest/shm/test_rdm.py \
 	pytest/shm/test_rma_bw.py \
@@ -246,12 +250,17 @@ nobase_dist_config_DATA = \
 	pytest/sm2/test_rdm.py \
 	pytest/sm2/test_rdm_stress.py \
 	pytest/sm2/test_av.py \
+	pytest/sm2/test_coord_dir.py \
 	pytest/sm2/test_cntr.py \
 	pytest/sm2/test_cq.py \
+	pytest/sm2/test_cq_err.py \
 	pytest/sm2/test_dom.py \
 	pytest/sm2/test_eq.py \
+	pytest/sm2/test_getinfo.py \
 	pytest/sm2/test_mr.py \
+	pytest/sm2/test_multi_iov.py \
 	pytest/sm2/test_sighandler.py \
+	pytest/sm2/test_unexpected_msg.py \
 	pytest/sm2/test_ubertest.py
 
 noinst_LTLIBRARIES = libfabtests.la
