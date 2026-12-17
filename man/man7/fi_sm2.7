@@ -380,9 +380,23 @@ The box share is identical across placements in every cell, so none of
 this is an arming difference.
 Where placement stops mattering also depends on the payload: at 4 KiB it
 is 16 peers (1.06 there) and above that it reverses, because 24 cores
-per node is fewer than the ranks; at 1 byte and 64 bytes the no-box arm
-is still 2.0 times slower spread than packed at 16 peers, so the
-boundary is further out.
+per node is fewer than the ranks.
+\f[B]At one byte there is no such point below 64 peers.\f[R] Measured at
+16, 24, 32, 48 and 64 ranks with the total message count held near nine
+million, the no-box arm is slower spread than packed by 2.09, 1.74,
+1.54, 1.60 and 1.11 times \[en] a gradual decay that is still resolvable
+at 64 peers, where the run-to-run spread is about 3%.
+Two consequences for the table above.
+Every small-payload row in it was taken unpinned, and unpinned is not
+merely spread-like but slightly worse than deliberate round-robin
+spreading at every rank count measured (843 ms against 724 at 16 ranks,
+642 against 552 at 24).
+And \f[B]with its ranks packed the box is a net loss at 48 and 64
+peers\f[R] \[en] 1.0022 and 1.0193 against the unpinned 0.9823 and
+1.0020 \[en] so the break-even this page reports at high peer counts is
+itself a consequence of the ranks being spread.
+The box share is identical across placements in every one of those
+cells, so none of it is an arming difference.
 The figures above are what the scheduler gives; they are not what a
 packed job gets.
 .PP
