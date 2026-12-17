@@ -147,8 +147,14 @@ nobase_dist_config_DATA = \
 	test_configs/shm/cuda.exclude \
 	test_configs/shm/quick.test \
 	test_configs/shm/verify.test \
+	test_configs/sm2/all.test \
 	test_configs/sm2/quick.test \
 	test_configs/sm2/verify.test \
+	test_configs/sm2/sm2.exclude \
+	test_configs/rdm_stress/stress.json \
+	test_configs/rdm_stress/stress-msg.json \
+	test_configs/rdm_stress/stress-rd.json \
+	test_configs/rdm_stress/stress-wr.json \
 	test_configs/efa/efa-neuron.exclude \
 	test_configs/efa/efa.exclude \
 	test_configs/lpp/all.test \
