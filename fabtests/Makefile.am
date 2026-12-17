@@ -107,7 +107,10 @@ dist_bin_SCRIPTS = \
 
 dist_noinst_SCRIPTS = \
 	scripts/parseyaml.py \
-	scripts/check-data-list.sh
+	scripts/check-data-list.sh \
+	scripts/check_binary_is_named.py \
+	scripts/collect_invocation_cases.py \
+	scripts/toCSV.py
 
 nobase_dist_config_DATA = \
 	test_configs/osx.exclude \
@@ -815,15 +818,27 @@ man_MANS = $(real_man_pages) $(dummy_man_pages)
 EXTRA_DIST += \
 	fabtests.spec.in $(real_man_pages) $(dummy_man_pages)
 
+# Files under scripts/ that are neither installed nor built: the expected-list
+# the binary-naming check reads, and the two Windows runners. They are here so
+# that a release tarball carries everything in that directory -- check-local
+# compares the two and a file missing from both lists fails the build.
+EXTRA_DIST += \
+	scripts/binaries-named.txt \
+	scripts/runfabtests.cmd \
+	scripts/run_with_output.cmd
+
 dist-hook: fabtests.spec
 	cp fabtests.spec $(distdir)
 
 # A pytest file or test config that is not in nobase_dist_config_DATA is not
-# installed, and nothing else notices: it still collects and still runs from the
-# source tree. "make check" compares the two.
+# installed, and a script in no dist list is not in the tarball. Neither is
+# noticed by anything else: both still work in a source tree, which is where
+# this is run from and where CI runs. "make check" compares the tree with the
+# lists.
 check-local:
 	@$(SHELL) $(srcdir)/scripts/check-data-list.sh $(srcdir) \
-		$(nobase_dist_config_DATA)
+		--installed $(nobase_dist_config_DATA) \
+		--dist $(dist_bin_SCRIPTS) $(dist_noinst_SCRIPTS) $(EXTRA_DIST)
 
 test:
 	./scripts/runfabtests.sh -vvv -S $(os_excludes) -f ./test_configs/sockets/sockets.exclude sockets

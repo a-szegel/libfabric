@@ -1,31 +1,65 @@
 #!/bin/sh
 #
-# Every pytest file and test config in the source tree must be named in
-# nobase_dist_config_DATA, or it is not installed. A file that is missing from
-# that list still collects and still runs from a source tree, so nothing about
-# it looks wrong until somebody runs the installed fabtests, which quietly has
-# fewer tests. Eleven files were in that state at once before this check
-# existed, including a provider's only coverage of two paths.
+# Everything the source tree carries under pytest/, test_configs/ and scripts/
+# must be named in a Makefile list, or the build quietly drops it.
 #
-# Run by "make check". The list is passed in by the Makefile rather than parsed
-# out of it, so files listed in a prov/*/Makefile.include count too.
+# Two different failures, which is why there are two lists:
 #
-#   check-data-list.sh <srcdir> <file>...
+#   INSTALLED  a pytest file or test config missing from nobase_dist_config_DATA
+#              is not installed. It still collects and still runs from a source
+#              tree, so nothing looks wrong until somebody runs the installed
+#              fabtests, which has fewer tests. Eleven files were in that state
+#              at once, including a provider's only coverage of two paths.
+#
+#   DISTRIBUTED  a script missing from every dist list is not in the release
+#              tarball. It works in a git checkout -- which is where CI runs --
+#              and is absent from the tarball a user builds, so a CI step that
+#              calls it fails only there. Six files under scripts/ were in that
+#              state, three of them added by the commit that made CI call one.
+#
+# The name says "data list" because that is what it started as; it now checks
+# both, and renaming it would churn two Makefile lists for no behaviour.
+#
+# Run by "make check". The lists are passed in by the Makefile rather than
+# parsed out of it, so a file listed in a prov/*/Makefile.include counts too.
+#
+#   check-data-list.sh <srcdir> --installed <file>... --dist <file>...
 
 srcdir=$1
-[ -n "$srcdir" ] || { echo "usage: $0 <srcdir> <file>..." >&2; exit 2; }
+[ -n "$srcdir" ] || {
+	echo "usage: $0 <srcdir> --installed <file>... --dist <file>..." >&2
+	exit 2
+}
 shift
 
-listed=" $* "
+installed=""
+dist=""
+group=""
+for arg in "$@"; do
+	case "$arg" in
+	--installed) group=installed ;;
+	--dist) group=dist ;;
+	*)
+		case "$group" in
+		installed) installed="$installed $arg" ;;
+		dist) dist="$dist $arg" ;;
+		esac
+		;;
+	esac
+done
+installed=" $installed "
+dist=" $dist "
+
 missing=0
-checked=0
+checked_data=0
+checked_scripts=0
 
 for f in $(cd "$srcdir" && find pytest test_configs -type f \
 		\( -name '*.py' -o -name '*.test' -o -name '*.exclude' \
 		   -o -name '*.json' -o -name '*.ini' -o -name '*.yaml' \) \
 		2>/dev/null | grep -v __pycache__ | sort); do
-	checked=$((checked + 1))
-	case "$listed" in
+	checked_data=$((checked_data + 1))
+	case "$installed" in
 	*" $f "*) ;;
 	*)
 		echo "$f is not in nobase_dist_config_DATA: it will not be installed" >&2
@@ -34,18 +68,36 @@ for f in $(cd "$srcdir" && find pytest test_configs -type f \
 	esac
 done
 
-# A check that can only pass is not a check. If the find above matched nothing
-# the list cannot have been verified, so say so and fail rather than report a
-# clean tree.
-if [ "$checked" -eq 0 ]; then
-	echo "check-data-list: found no data files under $srcdir; refusing to report a clean list" >&2
+# scripts/ may be installed or not; what matters is that something distributes
+# it, so both lists count here.
+for f in $(cd "$srcdir" && find scripts -type f 2>/dev/null |
+		grep -v __pycache__ | sort); do
+	checked_scripts=$((checked_scripts + 1))
+	case "$installed$dist" in
+	*" $f "*) ;;
+	*)
+		echo "$f is in no Makefile list: it will not be in the tarball" >&2
+		missing=$((missing + 1))
+		;;
+	esac
+done
+
+# A check that can only pass is not a check. If either search matched nothing
+# then that half was not verified, so say so and fail rather than report a clean
+# tree.
+if [ "$checked_data" -eq 0 ] || [ "$checked_scripts" -eq 0 ]; then
+	echo "check-data-list: found $checked_data data file(s) and" \
+	     "$checked_scripts script(s) under $srcdir; refusing to report a" \
+	     "clean list" >&2
 	exit 2
 fi
 
 if [ "$missing" -gt 0 ]; then
-	echo "check-data-list: $missing of $checked data file(s) would not be installed" >&2
+	echo "check-data-list: $missing file(s) of" \
+	     "$((checked_data + checked_scripts)) would be dropped by the build" >&2
 	exit 1
 fi
 
-echo "check-data-list: all $checked data files are in the install list"
+echo "check-data-list: all $checked_data data files are installed and all" \
+     "$checked_scripts scripts are distributed"
 exit 0
