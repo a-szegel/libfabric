@@ -653,9 +653,11 @@ int sm2_entry_lookup(const char *name, struct sm2_mmap *map)
  */
 /*
  * Release a slot this process reserved for a peer that never created an
- * endpoint.  sm2_av_insert() takes a slot on a named peer's behalf and marks
- * it -getpid(); until now nothing gave it back, so a universe slot was spent
- * for the lifetime of the file on every address ever inserted.
+ * endpoint.  Requires the lock.
+ *
+ * sm2_av_insert() takes a slot on a named peer's behalf and marks it
+ * -getpid(); until now nothing gave it back, so a universe slot was spent for
+ * the lifetime of the file on every address ever inserted.
  *
  * Only a reservation this process made is released.  A slot with pid > 0
  * belongs to a live endpoint and is that endpoint's to free: removing an
@@ -666,10 +668,7 @@ int sm2_entry_lookup(const char *name, struct sm2_mmap *map)
  */
 void sm2_entry_drop_reservation(struct sm2_mmap *map, sm2_gid_t gid)
 {
-	struct sm2_ep_allocation_entry *entries;
-
-	sm2_file_lock(map);
-	entries = sm2_mmap_entries(map);
+	struct sm2_ep_allocation_entry *entries = sm2_mmap_entries(map);
 
 	if (entries[gid].pid == -getpid()) {
 		entries[gid].startup_ready = 0;
@@ -682,8 +681,6 @@ void sm2_entry_drop_reservation(struct sm2_mmap *map, sm2_gid_t gid)
 			"now %" PRIu64 "\n",
 			gid, entries[gid].generation);
 	}
-
-	sm2_file_unlock(map);
 }
 
 void sm2_entry_free(struct sm2_mmap *map, sm2_gid_t gid)

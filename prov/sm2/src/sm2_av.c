@@ -150,6 +150,10 @@ static int sm2_av_remove(struct fid_av *av_fid, fi_addr_t *fi_addr,
 	util_av = container_of(av_fid, struct util_av, av_fid);
 	sm2_av = container_of(util_av, struct sm2_av, util_av);
 
+	/* File lock outside the AV lock, the order sm2_av_insert() uses.  Both
+	 * paths touch the coordination file and the util AV together, so there
+	 * is one order for the pair and neither takes them the other way. */
+	sm2_file_lock(&sm2_av->mmap);
 	ofi_genlock_lock(&util_av->lock);
 	for (i = 0; i < count; i++) {
 		gid = *((sm2_gid_t *) ofi_av_get_addr(util_av, fi_addr[i]));
@@ -170,6 +174,7 @@ static int sm2_av_remove(struct fid_av *av_fid, fi_addr_t *fi_addr,
 	}
 
 	ofi_genlock_unlock(&util_av->lock);
+	sm2_file_unlock(&sm2_av->mmap);
 	return ret;
 }
 
