@@ -29,6 +29,7 @@
 #include <sys/stat.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <signal.h>
 
 #include <rdma/fi_errno.h>
 
@@ -42,6 +43,10 @@ static char err_buf[512];
 static char dir_a[128];
 static char dir_b[128];
 static char self_path[512];
+
+/* Cases that actually exercised the parameter. Zero with nothing failed means
+ * every case skipped, which is a Notrun and not a pass. */
+static int cases_ran;
 
 /* Child: load sm2 and get far enough to join the coordination file, which is
  * what opening the AV does. Nothing is transferred; no peer is needed. */
@@ -125,6 +130,27 @@ static void unlink_in(const char *dir)
 	(void) unlink(path);
 }
 
+/* Remove what this test put in /dev/shm. Safe to call twice and safe from a
+ * signal handler: unlink, rmdir and a guarded strlen only. */
+static void cleanup_dirs(void)
+{
+	if (*dir_a) {
+		unlink_in(dir_a);
+		rmdir(dir_a);
+	}
+	if (*dir_b) {
+		unlink_in(dir_b);
+		rmdir(dir_b);
+	}
+}
+
+static void cleanup_and_reraise(int sig)
+{
+	cleanup_dirs();
+	signal(sig, SIG_DFL);
+	raise(sig);
+}
+
 /* The directory asked for is the one used, and the shared default is not
  * touched. The default is only ever read here, never written or removed: it
  * is shared with every other sm2 process on the host. */
@@ -150,6 +176,8 @@ static int asked_dir_is_used(void)
 		return FAIL;
 	}
 
+	cases_ran++;
+
 	default_after = file_in(DEFAULT_DIR);
 	if (default_after != default_before) {
 		sprintf(err_buf, "%s/%s appeared or vanished while the "
@@ -171,15 +199,25 @@ static int two_dirs_two_files(void)
 	unlink_in(dir_b);
 
 	rc = run_child("FI_SM2_COORDINATION_DIR", dir_a, NULL, NULL);
+	if (rc == FI_ENODATA) {
+		sprintf(err_buf, "sm2 is not available");
+		return SKIPPED;
+	}
 	if (rc) {
 		sprintf(err_buf, "child exited %d with %s", rc, dir_a);
 		return FAIL;
 	}
 	rc = run_child("FI_SM2_COORDINATION_DIR", dir_b, NULL, NULL);
+	if (rc == FI_ENODATA) {
+		sprintf(err_buf, "sm2 is not available");
+		return SKIPPED;
+	}
 	if (rc) {
 		sprintf(err_buf, "child exited %d with %s", rc, dir_b);
 		return FAIL;
 	}
+
+	cases_ran++;
 
 	if (!file_in(dir_a) || !file_in(dir_b)) {
 		sprintf(err_buf, "expected a file in both %s and %s, got %s "
@@ -208,11 +246,17 @@ static int refusal_still_fires_per_dir(void)
 		unlink_in(dirs[i]);
 
 		rc = run_child("FI_SM2_COORDINATION_DIR", dirs[i], NULL, NULL);
+		if (rc == FI_ENODATA) {
+			sprintf(err_buf, "sm2 is not available");
+			return SKIPPED;
+		}
 		if (rc) {
 			sprintf(err_buf, "could not create a file in %s: %d",
 				dirs[i], rc);
 			return FAIL;
 		}
+
+		cases_ran++;
 
 		/* Same directory, a stride this build does not agree with. */
 		rc = run_child("FI_SM2_COORDINATION_DIR", dirs[i],
@@ -259,18 +303,34 @@ int main(int argc, char **argv)
 		return EXIT_FAILURE;
 	}
 
+	/* /dev/shm is shared with everything else on the host, so the
+	 * directories go away even if this process is killed. The handlers
+	 * clean up and re-raise so the exit status is still the signal; the
+	 * leftovers would otherwise need a person, and a test that litters a
+	 * shared filesystem is a small version of a hazard this provider has
+	 * already had a larger one of. */
+	signal(SIGINT, cleanup_and_reraise);
+	signal(SIGTERM, cleanup_and_reraise);
+	signal(SIGHUP, cleanup_and_reraise);
+
 	printf("Testing FI_SM2_COORDINATION_DIR with %s and %s\n", dir_a,
 	       dir_b);
 	failed = run_tests(test_array, err_buf);
-	if (failed > 0)
+	if (failed > 0) {
 		printf("Summary: %d tests failed\n", failed);
-	else
+	} else if (!cases_ran) {
+		/* Every case skipped. Saying "all tests passed" here is the
+		 * defect this series took out of fi_mr_cache_evict: green with
+		 * nothing exercised. FI_ENODATA is what runfabtests.sh:508 and
+		 * pytest/common.py:240 read as Notrun. */
+		printf("Summary: sm2 is not available, nothing was tested\n");
+		cleanup_dirs();
+		return FI_ENODATA;
+	} else {
 		printf("Summary: all tests passed\n");
+	}
 
-	unlink_in(dir_a);
-	unlink_in(dir_b);
-	rmdir(dir_a);
-	rmdir(dir_b);
+	cleanup_dirs();
 
 	return failed > 0 ? EXIT_FAILURE : EXIT_SUCCESS;
 }
