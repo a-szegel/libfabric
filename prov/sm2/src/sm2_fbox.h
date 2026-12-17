@@ -94,6 +94,7 @@
 
 #include "sm2.h"
 #include "sm2_atom.h"
+#include "sm2_fbox_report.h"
 #include <stdint.h>
 #include <string.h>
 
@@ -123,30 +124,6 @@ static_assert(offsetof(struct sm2_xfer_entry, user_data) ==
 static_assert(sizeof(struct sm2_fbox_meta) % SM2_FBOX_ALIGNMENT == 0,
 	      "fast box rings must start aligned");
 #endif
-
-/*
- * Every counter below is also on the endpoint close line, which is no use to
- * somebody three hours into a run. These two states are the ones a running
- * job cannot otherwise see - the box stalling, and the box enabled but
- * carrying nothing - so each reports from the path that produces it at 1, 10,
- * 100 ... occurrences. A run that stalls a billion times prints ten lines,
- * and the test on the path is a load and a compare.
- */
-static inline bool sm2_fbox_report_due(uint64_t count, uint64_t *next,
-				       uint64_t first)
-{
-	if (!*next)
-		/* The count can already be past the floor the first time this
-		 * is reached, because the caller may have gated it on
-		 * something else. Starting the decades from where it actually
-		 * is keeps the first three reports from landing on three
-		 * consecutive occurrences. */
-		*next = count > first ? count : first;
-	if (count < *next)
-		return false;
-	*next *= 10;
-	return true;
-}
 
 /* Tag values.  0 means "no entry here yet", which is what the zeroed ring
  * reads as.  0xff marks bytes to skip at the end of the ring. */
