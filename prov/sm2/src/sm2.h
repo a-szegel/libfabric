@@ -372,6 +372,47 @@ struct sm2_ep {
  * flag and a predicted branch at each point the box would have been taken. */
 extern bool sm2_fbox_enabled;
 
+/*
+ * Largest payload copied inline, instead of through ofi_copy_from_mr_iov or
+ * ofi_copy_to_mr_iov and on into glibc's memcpy. Set from
+ * FI_SM2_INLINE_COPY_MAX at init; 0 turns the inline path off entirely.
+ */
+extern size_t sm2_inline_copy_max;
+
+/*
+ * Which copy path ran, per endpoint. Counted so that each condition in
+ * sm2_inline_copy_ok() can be shown refusing: a guard nobody has seen refuse
+ * is not a guard. Plain non-atomic counters, printed at endpoint close.
+ */
+struct sm2_copy_stats {
+	uint64_t tx_inline, tx_general, rx_inline, rx_general;
+};
+extern struct sm2_copy_stats sm2_copy_stats;
+
+/*
+ * A payload may be copied inline only when all of these hold.
+ *
+ *   iov_count == 1   a multi-iov transfer needs the general gather/scatter.
+ *   len != 0         memcpy() with a null pointer and length 0 is undefined,
+ *                    and a zero-length transfer is not worth a fast path.
+ *   len <= max       above the threshold the call stops being the cost.
+ *   no descriptor    a registered descriptor may name device memory, which
+ *                    must go through ofi_copy_*_mr_iov and its hmem handlers.
+ *                    Refusing every descriptor, rather than only the device
+ *                    ones, keeps the test here to a single load: a registered
+ *                    host buffer gives up the fast path, which costs it
+ *                    nothing it had before.
+ *
+ * The caller checks the destination length separately, because only it knows
+ * which side is the destination.
+ */
+static inline bool sm2_inline_copy_ok(struct ofi_mr **mr, size_t iov_count,
+				      size_t len)
+{
+	return iov_count == 1 && len && len <= sm2_inline_copy_max &&
+	       !(mr && mr[0]);
+}
+
 static inline struct fid_peer_srx *sm2_get_peer_srx(struct sm2_ep *ep)
 {
 	return container_of(ep->srx, struct fid_peer_srx, ep_fid);

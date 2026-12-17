@@ -377,10 +377,13 @@ size_t sm2_fbox_size = 4 * SM2_XFER_ENTRY_SIZE_DEFAULT;
 size_t sm2_fbox_num = SM2_FBOX_NUM_DEFAULT;
 size_t sm2_fbox_threshold = SM2_FBOX_THRESHOLD_DEFAULT;
 size_t sm2_fbox_out_max = SM2_FBOX_OUT_MAX_DEFAULT;
+size_t sm2_inline_copy_max = SM2_INLINE_COPY_MAX_DEFAULT;
+struct sm2_copy_stats sm2_copy_stats;
 
 SM2_INI
 {
 	int val = 0;
+	size_t size_val = 0;
 
 	fi_param_define(&sm2_prov, "xfer_entry_size", FI_PARAM_SIZE_T,
 			"Size in bytes of one transfer entry. A message of up "
@@ -466,6 +469,23 @@ SM2_INI
 				"1 KiB, break-even or worse above that, and "
 				"slower at every size on x86_64; see "
 				"sm2_fbox.h\n");
+		}
+	}
+
+	fi_param_define(&sm2_prov, "inline_copy_max", FI_PARAM_SIZE_T,
+			"Largest payload copied inline rather than through "
+			"ofi_copy_*_mr_iov, in bytes. 0 disables the inline "
+			"path (default: %zu)",
+			(size_t) SM2_INLINE_COPY_MAX_DEFAULT);
+	if (!fi_param_get_size_t(&sm2_prov, "inline_copy_max", &size_val)) {
+		if (size_val > SM2_INLINE_COPY_MAX_LIMIT) {
+			FI_WARN(&sm2_prov, FI_LOG_CORE,
+				"FI_SM2_INLINE_COPY_MAX %zu above the %d byte "
+				"limit, keeping %zu\n",
+				size_val, SM2_INLINE_COPY_MAX_LIMIT,
+				sm2_inline_copy_max);
+		} else {
+			sm2_inline_copy_max = size_val;
 		}
 	}
 
