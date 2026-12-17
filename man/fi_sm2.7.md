@@ -219,6 +219,41 @@ a consequence of the ranks being spread.  The box share is identical across
 placements in every one of those cells, so none of it is an arming difference.  The figures above are what the scheduler gives; they are
 not what a packed job gets.
 
+**Which memory the distance is in.**  On a 96-core four-node hpc6a.48xlarge
+(EPYC 7R13), 16 ranks, one byte, 20 runs per cell, binding every page a rank
+allocates to a remote NUMA node costs 124.9 ns per message at 8,192 messages per
+ordered pair and 129.2 ns at 32,768.  That cost is paid per message and not once
+per run: over a 64-fold span of message counts on the same host and rank count,
+20 runs per cell, the penalty fits 0.52 ms plus 3.85 ms per thousand messages
+per pair, so the fixed term is 0.4% of the penalty at 32,768.  Placing a rank's
+own send and receive buffers back on its local node while the coordination file
+stays remote recovers none of it -- the file side alone accounts for 133.3 and
+134.9 ns against those two totals, 20 runs per cell -- so **the distance a job
+pays for is the traffic through the coordination file, not a rank's own
+memory.**  The limit on that sentence: the provider's own per-endpoint state is
+allocated under the same policy as the file and stays remote with it, so what is
+separated is the file plus the provider's internal state from the application's
+buffers, and not the file on its own.
+
+**One effect in those measurements is unexplained, and the two obvious
+explanations are already excluded.**  On the host, rank count and payload above,
+20 runs per cell, the arm with local buffers is about 1% *slower* than the arm
+with everything remote: 1.08%, 0.90% and 1.12% in three measurements across two
+sessions and two binaries, each at p < 0.005.  Buffer layout is not the cause --
+real `malloc` is indistinguishable from a 64-byte-strided slab at p = 0.98 -- and
+neither is poll count, measured directly at 0.9932 of the remote arm's
+`fi_cq_read` calls per send, p = 0.65.  No figure in this page rests on it.
+
+**Which payload measures more steadily depends on the machine, and it is not the
+one this page assumed for six rounds.**  On the single-NUMA Graviton3 at 64
+peers, 20 runs per cell, the 4 KiB cells are three to five times steadier than
+the one-byte cells: 0.49% against 1.57% with ranks pinned, 0.89% against 4.50%
+unpinned.  A long bulk-copy run averages its own noise where a short
+overhead-dominated one does not.  On the four-node hpc6a at the same peer count
+the order reverses, 6.41% at 4 KiB against 3.27% at one byte unpinned.  **A small
+effect and a noisy measurement are different quantities**: the 4 KiB end is the
+smaller effect on both machines and the steadier measurement on only one.
+
 **The two-peer column here carries a larger claim transient than the aarch64
 one, and understates the win by more.**  At 512 messages per ordered pair the
 box share in these cells runs from 16% to 97% -- the claim can arrive as late as
