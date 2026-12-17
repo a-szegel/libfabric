@@ -116,6 +116,21 @@ peers up to 2,064,384 at 64 peers, median of 5 runs per cell, every cell
 having delivered every message it sent.
 Peer count and payload are the only things varied.
 .PP
+\f[B]Placement is not a variable on this machine, and that is measured
+rather than unchecked.\f[R] It has one NUMA node, so every core is the
+same distance from memory: pinning each rank to its own core against
+leaving them to the scheduler changes the no-box arm\[cq]s median by at
+most 1.3% at 4 KiB and at one byte, at 32 and at 64 ranks, and changes
+nothing at all with spare cores available (178.1 ms either way at 32
+ranks).
+Dispersion does move \[en] unpinned is up to three times wider at one
+byte, 4.50% against 1.57% \[en] so the figures in this section are
+steadier pinned than the scheduler leaves them, but their central values
+do not depend on where the ranks sit.
+\f[B]The placement conditions in the x86_64 section below do not apply
+here\f[R], and a reader comparing the two tables is not comparing a
+conditioned one with an unchecked one.
+.PP
 Wall time with the fast box divided by wall time without it, so below
 1.00 is a win:
 .PP
@@ -345,8 +360,15 @@ packing.
 At 1 byte and 64 bytes \[en] the sizes the table\[cq]s largest
 small-peer figures use \[en] the same comparison is a 57% win spread
 against a 38% win packed, so \f[B]two thirds of the win survives\f[R]:
-there the advantage is mostly intrinsic to the two paths and only partly
-a distance effect.
+there the advantage is mostly a property of the two paths and only
+partly a distance effect.
+\f[I]Mostly a property of the two paths\f[R] is as far as that goes: at
+four ranks the packed arm is four cores of one node, so the surviving
+two thirds is a within-node figure on this processor, and whether it
+would survive on another is not something either machine in this page
+can answer \[en] the single-node machine above is a different
+microarchitecture, so it cannot separate \[lq]intrinsic to the
+protocol\[rq] from \[lq]intrinsic to this chip\[rq].
 The mechanism is the same either way \[en] the FIFO path bounces an
 entry between two address spaces and pays cross-node distance, where the
 box path writes once into a ring \[en] but at 4 KiB it also taxes the

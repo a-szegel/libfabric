@@ -106,6 +106,18 @@ all-to-all between forked processes on one aarch64 machine (c7gn, 64 cores),
 64 peers, median of 5 runs per cell, every cell having delivered every message
 it sent.  Peer count and payload are the only things varied.
 
+**Placement is not a variable on this machine, and that is measured rather than
+unchecked.**  It has one NUMA node, so every core is the same distance from
+memory: pinning each rank to its own core against leaving them to the scheduler
+changes the no-box arm's median by at most 1.3% at 4 KiB and at one byte, at 32
+and at 64 ranks, and changes nothing at all with spare cores available (178.1 ms
+either way at 32 ranks).  Dispersion does move -- unpinned is up to three times
+wider at one byte, 4.50% against 1.57% -- so the figures in this section are
+steadier pinned than the scheduler leaves them, but their central values do not
+depend on where the ranks sit.  **The placement conditions in the x86_64 section
+below do not apply here**, and a reader comparing the two tables is not
+comparing a conditioned one with an unchecked one.
+
 Wall time with the fast box divided by wall time without it, so below 1.00 is
 a win:
 
@@ -175,8 +187,13 @@ the packed one.  That reaches the ratio, **and how far it reaches depends on the
 them packed, so only a seventh of that win survives packing.  At 1 byte and 64
 bytes -- the sizes the table's largest small-peer figures use -- the same
 comparison is a 57% win spread against a 38% win packed, so **two thirds of the
-win survives**: there the advantage is mostly intrinsic to the two paths and
-only partly a distance effect.  The mechanism is the same either way -- the FIFO
+win survives**: there the advantage is mostly a property of the two paths and
+only partly a distance effect.  *Mostly a property of the two paths* is as far
+as that goes: at four ranks the packed arm is four cores of one node, so the
+surviving two thirds is a within-node figure on this processor, and whether it
+would survive on another is not something either machine in this page can
+answer -- the single-node machine above is a different microarchitecture, so it
+cannot separate "intrinsic to the protocol" from "intrinsic to this chip".  The mechanism is the same either way -- the FIFO
 path bounces an entry between two address spaces and pays cross-node distance,
 where the box path writes once into a ring -- but at 4 KiB it also taxes the bulk
 copy, which is what makes that cell's win almost entirely a placement artefact.
