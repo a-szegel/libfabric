@@ -253,9 +253,22 @@ static int rpc_deliver(struct rpc_hdr *hdr, size_t size, fi_addr_t addr)
 static int rpc_recv(struct rpc_hdr *hdr, size_t size, fi_addr_t addr)
 {
 	struct fi_cq_tagged_entry comp;
+	uint64_t start;
 	int ret;
 
-	ret = (int) fi_recv(ep, hdr, size, NULL, addr, hdr);
+	/* -FI_EAGAIN here means the receive queue is momentarily full, which
+	 * in a test that deliberately churns peers is ordinary. rpc_send() and
+	 * rpc_inject() both retry it for rpc_timeout; this call did not, and
+	 * returned it, so the client exited 11 and -- before the clients' exit
+	 * status was reported at all -- the parent discarded that and exited 0.
+	 * Same bound as its siblings rather than a new one: a retry without a
+	 * bound replaces a failure with a hang. */
+	start = ft_gettime_ms();
+	do {
+		ret = (int) fi_recv(ep, hdr, size, NULL, addr, hdr);
+	} while ((ret == -FI_EAGAIN) &&
+		 (ft_gettime_ms() - start < rpc_timeout));
+
 	if (ret) {
 		FT_PRINTERR("fi_recv", ret);
 		return ret;
