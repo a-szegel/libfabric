@@ -306,17 +306,39 @@ is simply inert.  Driven: the same cell with the threshold lowered to 1 claims
 on the first send and then carries 100% of the traffic.
 
 **What sets the share, since the figures below quote it.**  With uniform
-traffic the share is arithmetic rather than luck: every region's
-*FI_SM2_FBOX_NUM* slots fill, every send after the threshold to a boxed pair
-uses the box, so the share is the slots times the peers over the ordered
-pairs, times the post-threshold fraction of the run -- 56.7% at 8 peers, 26.5%
-at 16 and 6.3% at 64 for the default settings.  **That is a property of the
-traffic and not of the provider.**  Measured: ranks released from one barrier
-reproduce the share to five parts in ten thousand, and the same job with its
-ranks started a millisecond apart carries 4% fewer messages in boxes, because
-the ordering rule reroutes more sends before a slot is ever claimed.  A job
-whose peers are unevenly loaded, or whose pairs do not all reach the
-threshold, will see a different share again.
+traffic the share is arithmetic rather than luck, and **two caps set it, not
+one**.  A receiver's region holds *FI_SM2_FBOX_NUM* slots, and a sender may
+hold at most *FI_SM2_FBOX_OUT_MAX* boxes at once, so the number of boxed pairs
+is the smaller of what the receivers can hold and what the senders may claim,
+and the share is that over the ordered pairs, times the post-threshold
+fraction of the run.  When every rank claims, the receiver cap is the binding
+one at any peer count, because the shipped slot count is below the shipped
+outgoing cap -- that is why 56.7% at 8 peers, 26.5% at 16 and 6.3% at 64 all
+follow the slot count.  The sender cap binds instead when only some ranks
+claim: at 16 peers with five claiming, each holds its eight boxes and the
+share is 16.5% rather than the 26.5% the slot count alone would give.  **That is a property of the traffic and not of the provider.**
+Measured on a Graviton3 at 8 and 16 peers, one byte, seven runs per cell: the
+share sits on the arithmetic to the digit, and it does not fall when claimers
+are taken away until too few are left to fill the slots -- with five of eight
+ranks claiming the share is still 56.7%, and only below that does it come off
+its ceiling.  Where the two caps are equal, neither forces the total: at 16
+peers with 8 of 16 ranks claiming, both caps are 64 boxes, first-come
+allocation reaches 58 to 63 of them across fifteen runs, and about 9% of the
+capacity goes unclaimed.  That costs no measurable time at one byte, but it
+means the claim count is only repeatable while one cap binds with room to
+spare.
+
+**A staggered start lowers the share, in proportion to the skew.**  A rank
+that reaches its threshold while its peer is still starting up finds FIFO
+traffic outstanding to that peer and reroutes.  Measured on a Graviton3, 4
+KiB, 8 and 16 peers, seven runs per dose: a per-rank start skew of 10 to 25 us
+is inside the run-to-run band and costs nothing, 1 ms costs 5.2% of the boxed
+messages at 8 peers and 4.0% at 16, and 8 ms costs 17.4% and 10.2%.  The dose
+that matters is the total skew against the job's own phase, not the
+microseconds: a skew worth a fifth of a phase costs about a twentieth of the
+share, and a skew as long as the phase costs about a sixth of it.  A job whose
+peers are unevenly loaded, or whose pairs do not all reach the threshold, will
+see a different share again.
 
 **Where it does still carry traffic, large payloads get much worse.**  At 64
 ranks on 16 cores, 4 KiB, with the box carrying the 6.2% that peer count
