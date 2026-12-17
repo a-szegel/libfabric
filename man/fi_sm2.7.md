@@ -182,7 +182,24 @@ per ordered pair, 20 runs per cell, the no-box arm's median changes by a factor
 of two with placement at small rank counts: pinning 2, 4 or 8 ranks onto one
 NUMA node makes the run 1.7 to 2.0 times faster than spreading them across four,
 and the Linux scheduler's own choice tracks the spread arrangement rather than
-the packed one.  That reaches the ratio, **and how far it reaches depends on the payload**.  At
+the packed one.
+
+**Packing is not always the faster arrangement, and a number taken at one
+payload does not give the direction at the other.**  On the same four-node
+hpc6a.48xlarge, 20 runs per cell, the two payloads disagree about which way
+placement runs once the ranks outnumber a node's 24 cores.  At one byte, total
+messages held near nine million, packing is faster at every rank count measured
+up to 64: 347.3 ms against the scheduler's 843.3 at 16 ranks, 244.8 against
+429.8 at 32, and 204.6 against 232.1 at 64.  At 4 KiB, 2,048 messages per
+ordered pair, the direction changes above 16 ranks -- the scheduler's own choice
+is 1.006 of the packed median at 16 ranks, 0.685 at 32 (316.3 ms against 461.4)
+and 0.786 at 64 (1,078.5 against 1,372.4) -- because 24 cores per node is fewer
+than the ranks, so a job packed onto consecutive cores at those counts is
+spanning nodes anyway.  So the rank count at which packing
+stops paying is a property of the payload: above 16 at 4 KiB, and not below 64
+at one byte.
+
+That reaches the ratio, **and how far it reaches depends on the payload**.  At
 4 peers and 4 KiB the box is a 19% win with the ranks spread and a 2.7% win with
 them packed, so only a seventh of that win survives packing.  At 1 byte and 64
 bytes -- the sizes the table's largest small-peer figures use -- the same
@@ -253,6 +270,20 @@ overhead-dominated one does not.  On the four-node hpc6a at the same peer count
 the order reverses, 6.41% at 4 KiB against 3.27% at one byte unpinned.  **A small
 effect and a noisy measurement are different quantities**: the 4 KiB end is the
 smaller effect on both machines and the steadier measurement on only one.
+
+**Two test harnesses produced the figures in this section, and anyone adding a
+row should know which.**  The per-message costs just above -- 124.9 and 129.2 ns,
+and the 133.3 and 134.9 ns file-side figures, and the 1% local-buffer effect --
+come from a harness that takes every send and receive buffer from one
+64-byte-strided anonymous mapping.  Every other figure in this section,
+including the 0.52 ms plus 3.85 ms fit, all the spread-against-packed ratios and
+all the dispersions, comes from an earlier harness that allocated each buffer
+separately.  The per-message penalty reproduces across that change -- 124.9 and
+129.2 ns against the 123.8 to 139.2 ns measured on the earlier harness at four
+message counts spanning 64-fold, 16 ranks, one byte, 20 runs per cell -- which is
+why figures from the two are quoted in one paragraph.  **Absolute wall times
+from the two harnesses are not comparable**, and no comparison here crosses
+them.
 
 **The two-peer column here carries a larger claim transient than the aarch64
 one, and understates the win by more.**  At 512 messages per ordered pair the
