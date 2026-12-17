@@ -386,7 +386,17 @@ int main(int argc, char **argv)
 			ft_csusage(argv[0], "Unexpected message handling test.");
 			FT_PRINT_OPTS_USAGE("-v", "Enable data verification");
 			FT_PRINT_OPTS_USAGE("-C", "transfer remote CQ data");
-			FT_PRINT_OPTS_USAGE("-M <count>", "number of concurrent msgs");
+			/* This binary claims -M from the shared set by naming
+			 * it in its own getopt string above, so it owns the
+			 * usage line too. ft_usage() prints the shared
+			 * "-M <mode>  Disable mode bit" for every binary; say
+			 * here that it does not apply, because a reader who
+			 * sees both lines has no way to tell which one this
+			 * binary obeys. */
+			FT_PRINT_OPTS_USAGE("-M <count>", "number of concurrent "
+					    "msgs; this test claims -M, so the "
+					    "\"-M <mode>\" line above does not "
+					    "apply to it");
 			FT_PRINT_OPTS_USAGE("-U", "Do transmission with FI_DELIVERY_COMPLETE");
 			FT_PRINT_OPTS_USAGE("-T", "post one short receive, so the "
 					    "provider raises an error completion "

@@ -370,6 +370,27 @@ extern int ft_parent_proc;
 extern int ft_socket_pair[2];
 extern int sock, oob_sock;
 extern int listen_sock;
+/*
+ * Option letters shared by every test. A binary composes these into its own
+ * getopt string and the shared handlers in ft_parse*() deal with them.
+ *
+ * A binary may claim one of these letters for itself by naming it in its own
+ * getopt string ahead of these macros: its own case then wins, because getopt
+ * takes the first specification of a letter. Three do today -- -M in
+ * fi_unexpected_msg, -c in fi_efa_rnr_queue_resend, -Q in fi_multi_ep -- and
+ * each is correct. What comes with claiming a letter is that the binary owns
+ * BOTH halves of it: the handler and the usage line. ft_usage() still prints
+ * the shared description for every binary, so a claimed letter needs its own
+ * FT_PRINT_OPTS_USAGE saying so, or the printed help contradicts the code.
+ *
+ * One consequence worth knowing rather than fixing: -Q's shared meaning,
+ * FT_OPT_DOMAIN_EQ (common/shared.c:3910, whose one effect is the
+ * fi_domain_bind at common/shared.c:776), is currently reached by nothing. The
+ * only shim in the tree that passes -Q passes it to fi_multi_ep, which has
+ * claimed Q for a shared completion queue (functional/multi_ep.c:633). The
+ * letter stays in CS_OPTS: a dead option is a smaller problem than one removed
+ * from a shared header on behalf of providers nobody here has surveyed.
+ */
 #define ADDR_OPTS "B:P:s:a:b::E::C:F:O:"
 #define FAB_OPTS "f:d:p:K"
 #define HMEM_OPTS "D:i:HR"

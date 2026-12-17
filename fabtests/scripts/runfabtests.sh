@@ -252,6 +252,7 @@ unit_tests=(
 	"fi_cq_test"
 	"fi_cq_err_test"
 	"fi_sm2_coord_dir_test"
+	"fi_mr_cache_evict"
 	"fi_mr_test"
 	"fi_cntr_test"
 	"fi_setopt_test"

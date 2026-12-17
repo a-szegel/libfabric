@@ -1,1 +1,1 @@
-from default.test_mr import test_mr
+from default.test_mr import test_mr, test_mr_cache_evict
