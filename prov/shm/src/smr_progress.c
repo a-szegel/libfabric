@@ -904,6 +904,33 @@ static int smr_copy_saved(struct smr_cmd_ctx *cmd_ctx,
 		ofi_buf_free(buf);
 	}
 
+	if (bytes != cmd_ctx->cmd->hdr.size &&
+	    (cmd_ctx->cmd->hdr.proto != smr_proto_sar ||
+	     ofi_total_iov_len(rx_entry->iov, rx_entry->count) <
+		     cmd_ctx->cmd->hdr.size)) {
+		/* The copy is short because the posted buffer is smaller than
+		 * the saved message, not because the sender has more to send.
+		 * That is truncation, and it gets the same answer the
+		 * never-saved path gives it in smr_progress_inject(): warn,
+		 * complete with FI_ETRUNC, free the entry. Falling into the
+		 * continuation below instead would read cmd_ctx->pend, which
+		 * only the SAR save path ever sets.
+		 */
+		FI_WARN(&smr_prov, FI_LOG_EP_CTRL,
+			"saved recv truncated. Expected size %zu copied size "
+			"%zu\n",
+			cmd_ctx->cmd->hdr.size, bytes);
+		cmd_ctx->cmd->hdr.smr_flags |= SMR_OP_ERROR;
+		ret = smr_write_err_comp(cmd_ctx->ep->util_ep.rx_cq,
+					 rx_entry->context, comp_flags,
+					 cmd_ctx->cmd->hdr.tag, -FI_ETRUNC);
+		if (ret)
+			FI_WARN(&smr_prov, FI_LOG_EP_CTRL,
+				"unable to process rx completion\n");
+		cmd_ctx->ep->srx->owner_ops->free_entry(rx_entry);
+		return ret;
+	}
+
 	if (bytes != cmd_ctx->cmd->hdr.size) {
 		assert(cmd_ctx->cmd->hdr.proto == smr_proto_sar);
 		sar_entry = (struct smr_pend_entry *) cmd_ctx->pend;
