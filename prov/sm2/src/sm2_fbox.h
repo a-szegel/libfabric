@@ -51,8 +51,9 @@
  * WHEN THIS IS WORTH TURNING ON. Read fi_sm2(7) before setting FI_SM2_FBOX=1.
  * The box is not a general small-message optimisation, "small messages" is the
  * wrong description of what it helps, and it is a LOSS outside a narrow
- * envelope: past a peer count that depends on the message size, at every size
- * measured on x86_64, and in any program whose send loop cannot claim a box.
+ * envelope: past a peer count that depends on the message size, in a
+ * two-process ping-pong on x86_64, and in any program whose send loop cannot
+ * claim a box.
  *
  * MAN PAGE fi_sm2(7) (man/fi_sm2.7.md) IS THE ONE PLACE THE NUMBERS LIVE.
  * Its FAST BOX section carries the measured envelope, the workload every

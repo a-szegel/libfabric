@@ -437,7 +437,8 @@ SM2_INI
 			"SMALL-MESSAGE WIN, and the peer count where it stops "
 			"winning DEPENDS ON THE MESSAGE SIZE, so there is no "
 			"single number. It is worth the most in a SMALL "
-			"all-to-all and is slower at every size on x86_64. It "
+			"all-to-all and loses a two-process ping-pong at "
+			"small sizes on x86_64. It "
 			"also only helps a program that interleaves peers or "
 			"drains as it goes, because a sender with an entry "
 			"still outstanding to a peer never claims that peer's "
@@ -472,11 +473,13 @@ SM2_INI
 			 * warn would cry wolf on a configuration that is
 			 * correct and measurably faster. */
 			FI_INFO(&sm2_prov, FI_LOG_CORE,
-				"sm2 fast box envelope: faster to 16 peers at "
-				"1 byte, 8 peers at 64 bytes, 4 peers at "
-				"1 KiB, break-even or worse above that, and "
-				"slower at every size on x86_64; see "
-				"fi_sm2(7)\n");
+				"sm2 fast box envelope: in an all-to-all, "
+				"faster to 16 peers at 1 byte, 8 peers at "
+				"64 bytes and 4 peers at 1 KiB on aarch64, "
+				"to 16 peers at every one of those sizes on "
+				"x86_64, break-even or worse past that, and "
+				"slower than no box in a two-process "
+				"ping-pong on x86_64; see fi_sm2(7)\n");
 		}
 	}
 

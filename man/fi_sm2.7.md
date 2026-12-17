@@ -95,8 +95,8 @@ modelled on the Open MPI btl/sm fast box.
 
 The fast box is off by default and is enabled with *FI_SM2_FBOX=1*.  It is not
 a general small-message optimisation, and whether it helps or hurts depends on
-the peer count, the message size, the architecture and the shape of the send
-loop.  Read this section before turning it on.
+the shape of the send loop first, then the peer count and the message size,
+and least of all the architecture.  Read this section before turning it on.
 
 ## Measured envelope
 
@@ -128,12 +128,44 @@ measured.  A job sending kilobytes to eight peers is already past the turn and
 should leave the box off.  At 64 peers the box ranges from break-even to 4.4%
 slower across the four sizes.
 
-On x86_64 the box is slower at every size measured, and the loss grows with
-size: 0.040 us worse at 1 and 8 bytes and 0.080 us worse at 1 KiB, where the
-same sizes gain 0.090 to 0.270 us on Graviton.  Those are two-process ping-pong
-latencies rather than the all-to-all above, and they are not the measurement
-of the author of this page.  That architecture difference is why the gate ships
-off.
+## The same workload on x86_64
+
+The table above is one machine.  The same sweep on x86_64 (hpc6a.48xlarge,
+EPYC 7R13, 96 cores, idle, same build, same arms, same 512 messages per peer,
+median of 5, the two arms rotated inside every cell):
+
+|         | 2 peers | 4 peers | 8 peers | 16 peers | 32 peers | 64 peers |
+|---------|---------|---------|---------|----------|----------|----------|
+| 1 B     | 0.76    | 0.54    | 0.82    | 0.92     | 0.97     | 0.99     |
+| 64 B    | 0.75    | 0.53    | 0.81    | 0.92     | 0.99     | 1.03     |
+| 1 KiB   | 0.82    | 0.69    | 0.86    | 0.95     | 0.99     | 1.01     |
+| 4 KiB   | 0.92    | 0.86    | 0.93    | 0.98     | 0.98     | 0.98     |
+
+The all-to-all win is therefore not an aarch64 property.  On this machine the
+box wins out to 16 peers at every size measured, which is further than the
+aarch64 turn at 1 KiB and 4 KiB, and the 2 to 4 peer win is larger.  With the
+small-peer cells run eight times longer (4096 messages per peer, where the
+one-off cost of claiming a box has amortised), 4 peers is 0.46 of the no-box
+run at 1 and 64 bytes, 0.58 at 1 KiB and 0.83 at 4 KiB.
+
+What x86_64 does lose is the two-process ping-pong, and that is the shape the
+figures this page used to carry came from.  On the same hpc6a machine as the
+table above, fi_rdm_pingpong with 20,000 iterations, 7 runs per arm, the two
+processes pinned to cores 0 and 1: 0.21 us against 0.19 at 1 byte, 0.21
+against 0.20 at 8 bytes, no measurable difference at 1 KiB, and 0.45 against
+0.49 at 4 KiB.  So the box costs 0.020 us per transfer at a byte and saves
+0.040 at 4 KiB, with the tool reporting to 0.010 us, which is the resolution
+of those four figures.  An earlier measurement on a different x86_64 machine
+(EPYC 9R14, 16 cores, not this author's) put the ping-pong loss at 0.040 us at
+1 and 8 bytes and 0.080 us at 1 KiB.  The two x86_64 chips agree on the sign
+at small sizes and disagree on the size of the loss.
+
+The useful statement for a user is about the shape rather than the
+architecture.  A ping-pong has one message in flight at a time, which is the
+shape the box has least to offer: nothing queues, so there is no round trip to
+remove, and the ring's footprint is pure cost.  An all-to-all that interleaves
+peers is the shape it was built for, and it wins there on both architectures
+measured.
 
 ## What the slot count costs
 
@@ -200,12 +232,17 @@ flag and a predicted branch where the box would have been taken.
 
   - 41% of the 54.5% cost at 64 slots is not attributed to anything.
   - The envelope is bounded by what was measured: four payload sizes and six
-    peer counts, on one machine, one core count and one architecture.  Nothing
-    is measured between those points, on other Graviton generations, or at
-    other core counts, and the turn is close enough to 1.00 at 8 and 16 peers
-    that a different machine may put it elsewhere.
-  - The x86_64 figures are ping-pong latencies from another measurement, so
-    the x86_64 all-to-all case has no number here at all.
+    peer counts, on two machines, one core count each.  Nothing is measured
+    between those points, on other Graviton generations, or at other core
+    counts, and where the ratio sits within a few percent of 1.00 a different
+    machine may put the turn elsewhere.  The two machines measured disagree by
+    three peer counts on where the turn falls at 1 KiB.
+  - Both all-to-all tables come from one process per core on an otherwise idle
+    machine.  A busy machine was attempted and produced run-to-run spreads of
+    up to 618% on the no-box arm, so nothing is known about the box under
+    load.
+  - The default being off is a decision taken before the x86_64 all-to-all was
+    measured, when the only x86_64 evidence was the ping-pong loss.
   - The box is not exercised with *FI_HMEM*; device memory with the box
     enabled is untested.
   - The box is single threaded only.  The provider advertises
@@ -241,9 +278,9 @@ The *sm2* provider checks for the following environment variables:
 : Carry inject sends in a per-peer fast box instead of a transfer entry round
   trip.  Not a general small-message win: it is worth the most in a small
   all-to-all, the peer count where it stops winning depends on the message
-  size, it is slower at every size measured on x86_64, and it only helps a
-  program whose sends can claim a box.  Read FAST BOX before setting this.
-  Default false
+  size, it loses a two-process ping-pong at small sizes on x86_64 while
+  winning the same machine's all-to-all, and it only helps a program whose
+  sends can claim a box.  Read FAST BOX before setting this.  Default false
 
 *FI_SM2_FBOX_NUM*
 : Fast box slots reserved in each peer region.  This is a cap on how many peers
