@@ -120,6 +120,18 @@ The best case is a small all-to-all rather than a two-process ping-pong: at 2
 and 4 peers the box takes 28% to 40% off total wall time at 1 and 64 bytes.
 That is the case to reach for.
 
+**The two-peer column understates it, because 512 messages is a short run.**  A
+box is claimed on the sixteenth send to a peer and not before, and at two peers
+that transient is a measurable fraction of the run: the box share in those cells
+is 92% to 97% rather than 100%, and the claim lands between the 15th and the
+42nd send.  Re-measured on the same machine with the run lengthened to 32,768
+messages per ordered pair -- 20 runs per arm, share then 99.9% -- the ratio is
+**0.61 at one byte and 0.63 at 64 bytes**, against the 0.67 and 0.72 above, and
+unchanged at 4 KiB.  So the steady-state two-peer win is about 39% rather than
+33%.  Two-process runs are also unpinned here, and their ratio still spans about
+0.2 run to run at a saturated share, so a single two-peer measurement is worth
+little however long it is.
+
 Five runs per arm, arms interleaved, one session.  The peer count at which the
 win ends depends on the message size, and there is no single number to quote.
 Scoring each cell against the spread of its own paired ratio rather than against
@@ -396,6 +408,46 @@ twentieth of them
 (5.2% at 8 peers, 4.0% at 16), and a skew as long as the phase costs about a
 sixth of them (17.4% and 10.2%).  A job whose peers are unevenly loaded, or
 whose pairs do not all reach the threshold, will see a different share again.
+
+**Between those two cases there is a hazard, and it is the worst behaviour this
+provider has.**  Whether a pair can hold a box at all is set by two limits, and
+the smaller one wins: the slot limit, *FI_SM2_FBOX_NUM* regions over the ordered
+pairs, and a scheduling limit, roughly `(cores - 1) / (ranks - 1)`, because a
+box is claimed only at a moment with nothing outstanding to that peer and at
+most `cores - 1` of a rank's peers are on a core with it.  Where the slot limit
+is the smaller, the share is steady and so is the run.  Where the scheduling
+limit is the smaller **and not zero**, the box can claim a pair that the
+scheduler cannot then service, and a sender holding a full ring to a
+descheduled receiver cannot fall back to the FIFO without breaking ordering --
+so it spins.  Measured on a Graviton3 at 4 KiB, 20 runs per arm per cell:
+
+| ranks | cores | smaller limit | box share | collapsed |
+|-------|-------|---------------|-----------|-----------|
+| 4     | 4     | neither       | 99.2%     | 0 of 20   |
+| 4     | 3     | sched, 67%    | 66.2%     | 0 of 20   |
+| 4     | 2     | sched, 33%    | 31--81%   | 1 of 20   |
+| 4     | 1     | sched, 0%     | 0.0%      | 0 of 20   |
+| 8     | 4     | sched, 43%    | 27--54%   | 8 of 20   |
+| 16    | 8     | slots, 27%    | 23--26%   | 0 of 20   |
+
+A collapsed run is one that claimed one pair more than its geometry keeps
+drained.  The 4-ranks-on-2-cores row collapsed 1 of 20 in that session and 4 of
+15 in each of two earlier ones, so its incidence is somewhere between 5% and
+27% and is not pinned.  What it costs, against a no-box arm whose own spread is under 60% in
+both cells: at 8 ranks on 4 cores the median run is 1.25 times the no-box run
+while the **mean is 9.3 times** and the worst run in twenty is **42.6 times** the
+no-box median; at 4 ranks on 2 cores the median is break-even, the mean is 3.6
+times and the worst run is 58.6 times.  A job judged on its median sees almost
+nothing; a job judged on its mean, or holding a latency bound, sees all of it.
+
+The shipped *FI_SM2_FBOX_THRESHOLD* of 16 is what keeps the 4-ranks-on-1-core
+case at zero: lowered to 1, a claim lands on the first send before any backlog
+exists to block it, every pair claims, and all 20 runs collapse -- 5,850 ms
+against 73 ms, with 183 million sender refusals.  **Whether the threshold should
+scale with the ratio of ranks to cores, or the box should refuse to claim at all
+when ranks exceed cores, is an open question this page does not answer.**  The
+measurement above is here so that a job with more ranks than cores can see what
+the feature costs it.
 
 **Where it does still carry traffic, large payloads get much worse.**  At 64
 ranks on 16 cores, 4 KiB, with the box carrying the 6.2% that peer count
