@@ -362,6 +362,13 @@ static int sm2_start_common(struct sm2_ep *ep,
 	case sm2_proto_cma:
 		err = sm2_progress_cma(ep, xfer_entry, rx_entry, &total_len, 0,
 				       &ipc_host_to_dev);
+		if (sm2_fbox_trace)
+			FI_WARN(&sm2_prov, FI_LOG_EP_CTRL,
+				"TRACE cma gid=%u err=%d total_len=%zu "
+				"msg_size=%zu rx_iov_len=%zu\n",
+				ep->gid, err, total_len,
+				(size_t) xfer_entry->hdr.size,
+				rx_entry->iov[0].iov_len);
 		break;
 	default:
 		FI_WARN(&sm2_prov, FI_LOG_EP_CTRL,
@@ -401,6 +408,19 @@ static int sm2_start_common(struct sm2_ep *ep,
 
 	if (!sm2_proto_imm_send_comp(xfer_entry->hdr.proto))
 		xfer_entry->hdr.proto_flags |= SM2_GENERATE_COMPLETION;
+
+	if (sm2_fbox_trace)
+		FI_WARN(&sm2_prov, FI_LOG_EP_CTRL,
+			"TRACE start_common gid=%u entry=%p proto=%u "
+			"proto_flags=0x%x size=%zu err=%d -> %s\n",
+			ep->gid, (void *) xfer_entry, xfer_entry->hdr.proto,
+			xfer_entry->hdr.proto_flags,
+			(size_t) xfer_entry->hdr.size, err,
+			(xfer_entry->hdr.proto_flags & SM2_FBOX)
+				? "FBOX, no write_back"
+				: (!(xfer_entry->hdr.proto_flags & SM2_UNEXP)
+					   ? "write_back"
+					   : "UNEXP path"));
 
 	if (xfer_entry->hdr.proto_flags & SM2_FBOX) {
 		/* PROTOTYPE (FI_SM2_FBOX): a fast box slot is released by
@@ -611,6 +631,16 @@ static int sm2_progress_recv_msg(struct sm2_ep *ep,
 		}
 	} else {
 		ret = peer_srx->owner_ops->get_msg(peer_srx, &attr, &rx_entry);
+		if (sm2_fbox_trace)
+			FI_WARN(&sm2_prov, FI_LOG_EP_CTRL,
+				"TRACE get_msg gid=%u proto=%u size=%zu "
+				"ret=%d %s\n",
+				ep->gid, xfer_entry->hdr.proto,
+				(size_t) xfer_entry->hdr.size, ret,
+				ret == -FI_ENOENT
+					? "ENOENT: no posted receive fits, "
+					  "queued as UNEXPECTED"
+					: "matched a posted receive");
 		if (ret == -FI_ENOENT) {
 			xfer_entry->hdr.proto_flags |= SM2_UNEXP;
 			ret = sm2_alloc_xfer_entry_ctx(ep, rx_entry,
@@ -862,6 +892,15 @@ void sm2_progress_recv(struct sm2_ep *ep)
 		xfer_entry = sm2_fifo_read(ep);
 		if (!xfer_entry)
 			break;
+
+		if (sm2_fbox_trace)
+			FI_WARN(&sm2_prov, FI_LOG_EP_CTRL,
+				"TRACE fifo_read gid=%u entry=%p proto=%u "
+				"proto_flags=0x%x op=%u size=%zu\n",
+				ep->gid, (void *) xfer_entry,
+				xfer_entry->hdr.proto,
+				xfer_entry->hdr.proto_flags, xfer_entry->hdr.op,
+				(size_t) xfer_entry->hdr.size);
 
 		if (xfer_entry->hdr.proto_flags & SM2_RETURN) {
 			sm2_progress_return(ep, xfer_entry);

@@ -430,6 +430,13 @@ static inline int sm2_fbox_poll_one(struct sm2_ep *ep, struct sm2_fbox_in *in)
 			 * xfer_ctx when the receive is not yet posted,
 			 * before start moves, so the sender may reuse the
 			 * slot the moment it sees the new start. */
+			if (sm2_fbox_trace)
+				FI_WARN(&sm2_prov, FI_LOG_EP_CTRL,
+					"TRACE box_poll gid=%u entry=%p "
+					"proto=%u proto_flags=0x%x size=%zu\n",
+					ep->gid, (void *) xfer, xfer->hdr.proto,
+					xfer->hdr.proto_flags,
+					(size_t) xfer->hdr.size);
 			if (sm2_fbox_dispatch(ep, xfer))
 				break;
 			ep->fbox_recvd++;

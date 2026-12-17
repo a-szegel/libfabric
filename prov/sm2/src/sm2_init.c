@@ -353,6 +353,7 @@ struct util_prov sm2_util_prov = {
 /* PROTOTYPE (FI_SM2_FBOX): off by default. */
 bool sm2_fbox_enabled = false;
 bool sm2_fbox_sas = true;
+bool sm2_fbox_trace = false;
 
 size_t sm2_fbox_size = 4 * SM2_XFER_ENTRY_SIZE_DEFAULT;
 size_t sm2_fbox_num = SM2_FBOX_NUM_DEFAULT;
@@ -438,6 +439,14 @@ SM2_INI
 			"sm2 fast box: FI_ORDER_SAS rule DISABLED, this "
 			"endpoint advertises an ordering it does not keep\n");
 	}
+	fi_param_define(&sm2_prov, "fbox_trace", FI_PARAM_BOOL,
+			"Print the fast box discriminator's input and verdict "
+			"for every entry the receive path handles "
+			"(default: no)");
+	val = 0;
+	if (!fi_param_get_bool(&sm2_prov, "fbox_trace", &val) && val)
+		sm2_fbox_trace = true;
+
 	fi_param_define(&sm2_prov, "inline_copy_max", FI_PARAM_SIZE_T,
 			"Largest payload copied inline rather than through "
 			"ofi_copy_*_mr_iov, in bytes. 0 disables the inline "
