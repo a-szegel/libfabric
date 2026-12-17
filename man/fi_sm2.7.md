@@ -111,8 +111,9 @@ unchecked.**  It has one NUMA node, so every core is the same distance from
 memory: pinning each rank to its own core against leaving them to the scheduler
 changes the no-box arm's median by at most 1.3% at 4 KiB and at one byte, at 32
 and at 64 ranks, and changes nothing at all with spare cores available (178.1 ms
-either way at 32 ranks).  Dispersion does move -- unpinned is up to three times
-wider at one byte, 4.50% against 1.57% -- so the figures in this section are
+either way at 32 ranks, 4 KiB, 20 runs per cell).  Dispersion does move --
+at 64 peers and one byte, 20 runs per cell, unpinned is up to three times
+wider, 4.50% against 1.57% -- so the figures in this section are
 steadier pinned than the scheduler leaves them, but their central values do not
 depend on where the ranks sit.  **The placement conditions in the x86_64 section
 below do not apply here**, and a reader comparing the two tables is not
@@ -173,8 +174,9 @@ The all-to-all win is therefore not an aarch64 property.  On this machine the
 box wins out to 16 peers at every size measured, which is further than the
 aarch64 turn at 1 KiB and 4 KiB, and the 2 to 4 peer win is larger.  With the
 small-peer cells run eight times longer (4096 messages per peer, where the
-one-off cost of claiming a box has amortised), 4 peers is 0.46 of the no-box
-run at 1 and 64 bytes, 0.58 at 1 KiB and 0.83 at 4 KiB.
+one-off cost of claiming a box has amortised, median of 5 runs per arm), 4
+peers is 0.46 of the no-box run at 1 and 64 bytes, 0.58 at 1 KiB and 0.83 at
+4 KiB.
 
 **These figures were taken with the ranks unpinned, and on a four-node machine
 that is a condition rather than a default.**  Measured at 4 KiB, 2,048 messages
@@ -200,10 +202,11 @@ stops paying is a property of the payload: above 16 at 4 KiB, and not below 64
 at one byte.
 
 That reaches the ratio, **and how far it reaches depends on the payload**.  At
-4 peers and 4 KiB the box is a 19% win with the ranks spread and a 2.7% win with
-them packed, so only a seventh of that win survives packing.  At 1 byte and 64
+4 peers and 4 KiB, 20 runs per cell, the box is a 19% win with the ranks spread
+and a 2.7% win with them packed, so only a seventh of that win survives packing.  At 1 byte and 64
 bytes -- the sizes the table's largest small-peer figures use -- the same
-comparison is a 57% win spread against a 38% win packed, so **two thirds of the
+comparison, at the same 4 peers and 20 runs per cell, is a 57% win spread
+against a 38% win packed, so **two thirds of the
 win survives**: there the advantage is mostly a property of the two paths and
 only partly a distance effect.  *Mostly a property of the two paths* is as far
 as that goes: at four ranks the packed arm is four cores of one node, so the
@@ -351,7 +354,7 @@ there on both architectures measured.
 in entries, and a send consumes the header plus the payload rounded up to the
 ring's alignment, so one span is a different number of messages at different
 sizes: a 16 KiB ring holds 3 messages of 4 KiB, 15 of 1 KiB and 128 of one
-byte.  Two effects set the size and only one of them is on every machine.  A
+byte -- derived from the entry size and alignment, not measured.  Two effects set the size and only one of them is on every machine.  A
 ring that holds a single entry can be refilled only after it has gone
 completely empty, so it stalls under any traffic with more than one message in
 flight, which *drain_busy* and *drains* on the endpoint close line count; that
@@ -359,7 +362,8 @@ floor applies everywhere.  On x86_64 there is also a ceiling, the cost rising
 with the bytes the live entries touch, measured as extra L2 refills on both
 the sending and the receiving side, so a larger ring is not free.  On aarch64
 (Neoverse V1) no such ceiling was found out to a 256 KiB ring, eight times
-that core's L1 data cache.  Those two effects point in opposite directions on
+that core's L1 data cache.  Both halves were measured with two processes, the
+ceiling on one EPYC 9R14 and its absence on one c7gn, so each is one chip.  Those two effects point in opposite directions on
 the two chips: on x86_64 towards a smaller ring than the 32 KiB default, on
 aarch64 towards a larger one.
 
@@ -394,7 +398,7 @@ own paired unarmed run -- the bigger rings are consistently the slower ones:
 | 8 peers | 0.900 | 0.895 | 0.887 | 0.912 | 0.912 |
 | 16 peers | 0.952 | 0.954 | 0.946 | 0.960 | 0.955 |
 
-Medians of five runs per arm, x86_64 at 4 KiB; the differences in that table
+Medians of five runs per arm on the hpc6a.48xlarge above, at 4 KiB; the differences in that table
 are small and not ordered.  The ordered effect is clearest where the box
 carries most of the traffic: on a Graviton3 at 8 peers and one byte, 30 runs
 per ring in each of three different cell orderings pooled to 90 runs, the 256
@@ -426,7 +430,8 @@ one byte, 60 runs per ring in two cell orderings:
 It also costs memory, in proportion: the fast-box area of a region is
 *FI_SM2_FBOX_NUM* times the ring plus 128 bytes of metadata, so 128 KiB per
 region at the shipped 32 KiB ring against 2 MiB at 512 KiB -- 2 MiB against 32
-MiB of coordination file for a sixteen-rank job.  The reservation is sparse,
+MiB of coordination file for a sixteen-rank job.  Those four are derived from
+the slot count and the ring size rather than measured.  The reservation is sparse,
 and the part that becomes resident grows with it: minor faults in the timed
 window go from 1,621 to 9,341 across that range.
 
@@ -454,7 +459,8 @@ through boxes, and at 64 peers box traffic is the slower path, so a higher cap
 buys more of the slower path.
 
 Each reserved slot also costs one 4 KiB page of the coordination file per
-region: 16 KiB per region at the default and 256 KiB at 64 slots.  That figure
+region: 16 KiB per region at the default and 256 KiB at 64 slots, derived.
+The 4 KiB page behind them
 was measured as the resident-size delta of a 2-peer run sending one message
 with the box off (4096, 4267 and 4224 bytes across three deltas), so it is a
 property of the reservation and does not grow with the length of the run.
