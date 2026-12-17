@@ -369,6 +369,13 @@ struct sm2_ep {
 	uint64_t fbox_drain_busy; /* drains that found the box not empty */
 	uint64_t fbox_sas_fifo;	 /* box sends routed to the FIFO to stay ordered */
 	uint64_t fbox_rejected;	 /* box entries refused by the dispatch check */
+	/* Counts at which the next mid-run report is due, so that the two
+	 * states a running job cannot otherwise see - stalling, and enabled
+	 * but carrying nothing - are reported while it runs and not only at
+	 * endpoint close. Each reports once at its floor and then once per
+	 * decade; zero from calloc means the floor has not been set yet. */
+	uint64_t fbox_stall_report_at;
+	uint64_t fbox_noclaim_report_at;
 	/*
 	 * FI_ORDER_SAS, second half. fifo_out[gid] counts this endpoint's
 	 * entries on that peer's FIFO that have not come home; fifo_dest[]

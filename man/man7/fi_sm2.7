@@ -458,6 +458,18 @@ satisfied, as 150.
 A job hitting this will see \f[I]drain_busy\f[R] climb into the hundreds
 of millions while \f[I]drains\f[R] stays in the hundreds.
 .PP
+\f[B]Both states say so in the log while the job is still running\f[R],
+rather than only at endpoint close.
+A box that is enabled and has never carried a message reports at
+\f[I]FI_LOG_LEVEL=info\f[R], naming the peer and the number of sends the
+ordering rule has routed to the FIFO; a stalling box reports at
+\f[I]FI_LOG_LEVEL=warn\f[R], carrying \f[I]drain_busy\f[R],
+\f[I]drains\f[R], \f[I]fbox_sent\f[R], \f[I]capped\f[R] and
+\f[I]sas_fifo\f[R] in one line.
+Each reports once and then once per decade of occurrences, so a run that
+stalls ten million times prints seven lines.
+A healthy run prints neither.
+.PP
 \f[B]Lowering the threshold on a busy machine is the worst thing to
 do.\f[R] With \f[I]FI_SM2_FBOX_THRESHOLD=1\f[R], so that the box is
 armed under the same load, 4 ranks on 1 core take 10 times as long at 1

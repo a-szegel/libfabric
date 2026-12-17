@@ -269,6 +269,15 @@ it.  The same run reports *drains*, the number of times that wait was
 satisfied, as 150.  A job hitting this will see *drain_busy* climb into the
 hundreds of millions while *drains* stays in the hundreds.
 
+**Both states say so in the log while the job is still running**, rather than
+only at endpoint close.  A box that is enabled and has never carried a message
+reports at *FI_LOG_LEVEL=info*, naming the peer and the number of sends the
+ordering rule has routed to the FIFO; a stalling box reports at
+*FI_LOG_LEVEL=warn*, carrying *drain_busy*, *drains*, *fbox_sent*, *capped*
+and *sas_fifo* in one line.  Each reports once and then once per decade of
+occurrences, so a run that stalls ten million times prints seven lines.  A
+healthy run prints neither.
+
 **Lowering the threshold on a busy machine is the worst thing to do.**  With
 *FI_SM2_FBOX_THRESHOLD=1*, so that the box is armed under the same load, 4
 ranks on 1 core take 10 times as long at 1 KiB and 44 times as long at 4 KiB

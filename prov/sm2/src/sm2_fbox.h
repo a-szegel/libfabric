@@ -124,6 +124,30 @@ static_assert(sizeof(struct sm2_fbox_meta) % SM2_FBOX_ALIGNMENT == 0,
 	      "fast box rings must start aligned");
 #endif
 
+/*
+ * Every counter below is also on the endpoint close line, which is no use to
+ * somebody three hours into a run. These two states are the ones a running
+ * job cannot otherwise see - the box stalling, and the box enabled but
+ * carrying nothing - so each reports from the path that produces it at 1, 10,
+ * 100 ... occurrences. A run that stalls a billion times prints ten lines,
+ * and the test on the path is a load and a compare.
+ */
+static inline bool sm2_fbox_report_due(uint64_t count, uint64_t *next,
+				       uint64_t first)
+{
+	if (!*next)
+		/* The count can already be past the floor the first time this
+		 * is reached, because the caller may have gated it on
+		 * something else. Starting the decades from where it actually
+		 * is keeps the first three reports from landing on three
+		 * consecutive occurrences. */
+		*next = count > first ? count : first;
+	if (count < *next)
+		return false;
+	*next *= 10;
+	return true;
+}
+
 /* Tag values.  0 means "no entry here yet", which is what the zeroed ring
  * reads as.  0xff marks bytes to skip at the end of the ring. */
 #define SM2_FBOX_TAG_MSG  1
@@ -417,6 +441,21 @@ static inline ssize_t sm2_fbox_send(struct sm2_ep *ep, sm2_gid_t peer_gid,
 	 * and only this function knows which of its two refusals this is. */
 	if (OFI_UNLIKELY(sm2_fbox_sas && sm2_fifo_outstanding(ep, peer_gid))) {
 		ep->fbox_sas_fifo++;
+		/* The box is on and has never carried a message: on an
+		 * oversubscribed machine the rule above can route every send
+		 * to the FIFO, so the claim below is never reached and the
+		 * feature is inert. Nothing else says so until close. */
+		if (OFI_UNLIKELY(!ep->fbox_sent) &&
+		    sm2_fbox_report_due(ep->fbox_sas_fifo,
+					&ep->fbox_noclaim_report_at,
+					100 * sm2_fbox_threshold))
+			FI_INFO(&sm2_prov, FI_LOG_EP_DATA,
+				"sm2 fast box enabled and carrying nothing: "
+				"%lu sends to peer %u ordered onto the FIFO "
+				"because an earlier send of ours is still "
+				"outstanding there, so no box has been "
+				"claimed yet\n",
+				(unsigned long) ep->fbox_sas_fifo, peer_gid);
 		return SM2_FBOX_REROUTE;
 	}
 
@@ -529,6 +568,24 @@ static inline ssize_t sm2_fbox_drain(struct sm2_ep *ep, sm2_gid_t peer_gid)
 	}
 
 	ep->fbox_drain_busy++;
+	/* A healthy run waits on a full ring sometimes: measured, a few
+	 * hundred times against six thousand sends. What is worth a warning is
+	 * waiting more than sending, which a stalled run does by four orders
+	 * of magnitude, so the ratio is the test and the count only decides
+	 * how often it is repeated. */
+	if (OFI_UNLIKELY(ep->fbox_drain_busy > 10 * (ep->fbox_sent + 1)) &&
+	    sm2_fbox_report_due(ep->fbox_drain_busy,
+				&ep->fbox_stall_report_at, 1))
+		FI_WARN(&sm2_prov, FI_LOG_EP_DATA,
+			"sm2 fast box stalling on peer %u: a message may only "
+			"go round the box once the box is EMPTY, and it is "
+			"not. drain_busy=%lu drains=%lu fbox_sent=%lu "
+			"capped=%lu sas_fifo=%lu\n",
+			peer_gid, (unsigned long) ep->fbox_drain_busy,
+			(unsigned long) ep->fbox_drains,
+			(unsigned long) ep->fbox_sent,
+			(unsigned long) ep->fbox_capped,
+			(unsigned long) ep->fbox_sas_fifo);
 	return -FI_EAGAIN;
 }
 
