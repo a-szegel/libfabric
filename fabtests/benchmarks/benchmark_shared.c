@@ -693,10 +693,7 @@ static int bw_rx_loop(void)
 		if (opts.use_fi_more) {
 			flags = set_fi_more_flag(i, j, flags);
 			ret = ft_recvmsg(ep, remote_fi_addr,
-					 rx_ctx_arr[j].buf,
-					 MAX(opts.transfer_size,
-					     FT_MAX_CTRL_MSG) +
-						 ft_rx_prefix_size(),
+					 rx_ctx_arr[j].buf, rx_size,
 					 &rx_ctx_arr[j].context, flags);
 			if (!ret && opts.use_fi_flush &&
 			    fi_more_last_post(i, j)) {
@@ -709,7 +706,12 @@ static int bw_rx_loop(void)
 				}
 			}
 		} else {
-			ret = ft_post_rx_buf(ep, remote_fi_addr, opts.transfer_size,
+			/* Post the whole receive slot, not just this size. A
+			 * size sweep leaves one receive outstanding when it
+			 * moves on, and a receive sized for the previous size
+			 * truncates the first message of the next one as soon
+			 * as that exceeds FT_MAX_CTRL_MSG. */
+			ret = ft_post_rx_buf(ep, remote_fi_addr, rx_size,
 					     &rx_ctx_arr[j].context,
 					     rx_ctx_arr[j].buf, mr_desc,
 					     ft_tag);
