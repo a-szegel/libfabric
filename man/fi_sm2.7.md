@@ -106,12 +106,18 @@ all-to-all between forked processes on one aarch64 machine (c7gn, 64 cores),
 64 peers, median of 5 runs per cell, every cell having delivered every message
 it sent.  Peer count and payload are the only things varied.
 
-**Placement is not a variable on this machine, and that is measured rather than
-unchecked.**  It has one NUMA node, so every core is the same distance from
-memory: pinning each rank to its own core against leaving them to the scheduler
-changes the no-box arm's median by at most 1.3% at 4 KiB and at one byte, at 32
-and at 64 ranks, and changes nothing at all with spare cores available (178.1 ms
-either way at 32 ranks, 4 KiB, 20 runs per cell).  Dispersion does move --
+**Placement was checked at three of this table's twenty-four cells and did not
+matter in any of them.**  This machine has one NUMA node, so every core is the
+same distance from memory, and the mechanism says placement should not matter
+anywhere in the table.  What was measured is narrower than that: pinning each
+rank to its own core against leaving them to the scheduler changes the no-box
+arm's median by 1.3% at 64 ranks and one byte, and not at all at 32 and 64 ranks
+at 4 KiB (178.1 ms either way at 32 ranks, 20 runs per cell).  **At 2, 4, 8 and
+16 ranks placement was not varied on this machine at all** -- and those are the
+counts the page tells a reader to reach for, and the counts at which the
+companion machine's placement effect is largest, a factor of two at 2, 4 and 8
+ranks against 1.06 at 16.  So the small-peer columns of the table below rest on
+the single-NUMA mechanism and not on a measurement.  Dispersion does move --
 at 64 peers and one byte, 20 runs per cell, unpinned is up to three times
 wider, 4.50% against 1.57% -- so the figures in this section are
 steadier pinned than the scheduler leaves them, but their central values do not
@@ -589,9 +595,13 @@ hold at most *FI_SM2_FBOX_OUT_MAX* boxes at once, so the number of boxed pairs
 is the smaller of what the receivers can hold and what the senders may claim,
 and the share is that over the ordered pairs, times the post-threshold
 fraction of the run.  When every rank claims, the receiver cap is the binding
-one at any peer count, because the shipped slot count is below the shipped
-outgoing cap -- that is why 56.7% at 8 peers, 26.5% at 16 and 6.3% at 64 all
-follow the slot count.  The sender cap binds instead when only some ranks
+one **at 8 peers and above**, because the shipped slot count is below the
+shipped outgoing cap once there are more ordered pairs than slots -- that is why
+56.7% at 8 peers, 26.5% at 16 and 6.3% at 64 all follow the slot count.  **Below
+6 peers neither cap binds**: the receivers hold four slots each, which is 16
+boxes against 12 ordered pairs at 4 peers and 8 against 2 at two, so every pair
+that wants a box gets one, which is the 99.2% share the tables report at 4
+peers.  The sender cap binds instead when only some ranks
 claim: at 16 peers with five claiming, each holds its eight boxes and the
 share is 16.5% rather than the 26.5% the slot count alone would give.  **That
 is a property of the traffic and not of the provider.**  Measured on a
