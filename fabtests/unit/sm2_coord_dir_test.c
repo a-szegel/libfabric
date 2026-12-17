@@ -22,6 +22,8 @@
  * environment for each case, and inspects the filesystem between runs.
  */
 
+#include <dirent.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -149,6 +151,43 @@ static void cleanup_and_reraise(int sig)
 	cleanup_dirs();
 	signal(sig, SIG_DFL);
 	raise(sig);
+}
+
+/* Clear what an earlier run left in /dev/shm when it was killed outright.
+ * SIGKILL cannot be handled, so the only cleanup that survives it is one that
+ * runs afterwards, and the next run of this test is the one thing certain to
+ * come along. The directory name carries its creator's pid: a pid that is
+ * still alive belongs to a live run and is left alone, and a recycled pid
+ * leaves a directory behind, which is the safe direction to be wrong in. */
+static void sweep_stale_dirs(void)
+{
+	struct dirent *e;
+	char path[256];
+	long pid;
+	DIR *d;
+
+	d = opendir(DEFAULT_DIR);
+	if (!d)
+		return;
+
+	while ((e = readdir(d))) {
+		if (sscanf(e->d_name, "fi_sm2_coord_a_%ld", &pid) != 1 &&
+		    sscanf(e->d_name, "fi_sm2_coord_b_%ld", &pid) != 1)
+			continue;
+		if (pid <= 0 || kill((pid_t) pid, 0) == 0 || errno != ESRCH)
+			continue;
+
+		/* A name this test wrote is about thirty characters; anything
+		 * that would not fit is not one of ours, and a truncated path
+		 * would name a directory nobody asked to remove. */
+		if (snprintf(path, sizeof(path), "%s/%s", DEFAULT_DIR,
+			     e->d_name) >= (int) sizeof(path))
+			continue;
+
+		unlink_in(path);
+		rmdir(path);
+	}
+	closedir(d);
 }
 
 /* The directory asked for is the one used, and the shared default is not
@@ -295,6 +334,8 @@ int main(int argc, char **argv)
 		FT_ERR("cannot resolve my own path to re-run: %s", argv[0]);
 		return EXIT_FAILURE;
 	}
+
+	sweep_stale_dirs();
 
 	snprintf(dir_a, sizeof(dir_a), "/dev/shm/fi_sm2_coord_a_%d", getpid());
 	snprintf(dir_b, sizeof(dir_b), "/dev/shm/fi_sm2_coord_b_%d", getpid());
