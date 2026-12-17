@@ -51,16 +51,19 @@ int sm2_complete_tx(struct sm2_ep *ep, void *context, uint32_t op,
 				 FI_ADDR_NOTAVAIL);
 }
 
+/* err is a negative fabric errno, the way every caller in this provider has
+ * it. fi_cq(3) wants err_entry.err positive, so it is negated here and the
+ * provider-specific code keeps the sign. Same shape as smr_write_err_comp(). */
 int sm2_write_err_comp(struct util_cq *cq, void *context, uint64_t flags,
-		       uint64_t tag, uint64_t err)
+		       uint64_t tag, int err)
 {
 	struct fi_cq_err_entry err_entry;
 	memset(&err_entry, 0, sizeof err_entry);
 	err_entry.op_context = context;
 	err_entry.flags = flags;
 	err_entry.tag = tag;
-	err_entry.err = err;
-	err_entry.prov_errno = -err;
+	err_entry.err = -err;
+	err_entry.prov_errno = err;
 	return ofi_peer_cq_write_error(cq, &err_entry);
 }
 
