@@ -44,16 +44,37 @@ size_t sm2_num_xfer_entries = SM2_NUM_XFER_ENTRIES_DEFAULT;
 size_t sm2_inject_size =
 	SM2_XFER_ENTRY_SIZE_DEFAULT - sizeof(struct sm2_xfer_hdr);
 
+/*
+ * Give the receive queue a cache line of its own.
+ *
+ * Packed back to back, the region header ends at 24, the fifo head and tail sit
+ * at 24 and 32, and the freestack's entry_base_offset, object_size and size sit
+ * at 40, 48 and 56 - all in one 64-byte line. The peer writes head and tail on
+ * every message while the owner reads those three freestack constants on every
+ * pop and every push, so the line moves between the two cores on every message
+ * for reasons that have nothing to do with the queue.
+ *
+ * Only the two fixed-size members need rounding here: the fast box area that
+ * follows already rounds total_size to SM2_FBOX_ALIGNMENT, which is 64, so on
+ * this branch the stride is line-aligned whether or not this change is in.
+ */
+#define SM2_REGION_LINE 64
+
+static inline size_t sm2_round_to_line(size_t n)
+{
+	return (n + SM2_REGION_LINE - 1) & ~((size_t) SM2_REGION_LINE - 1);
+}
+
 size_t sm2_calculate_size_offsets(ptrdiff_t *rq_offset, ptrdiff_t *fs_offset,
 				  ptrdiff_t *fbox_offset)
 {
 	size_t total_size;
 
-	total_size = sizeof(struct sm2_region);
+	total_size = sm2_round_to_line(sizeof(struct sm2_region));
 
 	if (rq_offset)
 		*rq_offset = total_size;
-	total_size += sizeof(struct sm2_fifo);
+	total_size += sm2_round_to_line(sizeof(struct sm2_fifo));
 
 	if (fs_offset)
 		*fs_offset = total_size;
