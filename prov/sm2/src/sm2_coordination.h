@@ -69,6 +69,21 @@
 #define SM2_FBOX_SIZE	   16384
 #define SM2_FBOX_ALIGNMENT 64
 #define SM2_FBOX_POLL_COUNT 31
+
+/*
+ * Largest payload copied inline rather than through ofi_copy_*_mr_iov.
+ *
+ * The default is where the inline copy stops paying, swept on a c7gn: the gain
+ * is a flat 0.040 usec to 64 bytes, 0.015 at 256, 0.010 at 512 and 1024, and
+ * inside the run to run spread from 2048 up. Above about 2 KiB the copy itself
+ * dominates and the wrapper it avoids is no longer measurable. See
+ * r2y-inline-copy.md.
+ *
+ * The limit exists only so that a mistyped environment variable cannot ask
+ * for a copy larger than an entry can hold.
+ */
+#define SM2_INLINE_COPY_MAX_DEFAULT 1024
+#define SM2_INLINE_COPY_MAX_LIMIT   SM2_XFER_ENTRY_SIZE
 /* TODO: Tune max GDRCopy size for SM2 */
 #define SM2_MAX_GDRCOPY_SIZE 3072
 /* TODO: Make the number of XFER ENTRY's configurable */

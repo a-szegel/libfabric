@@ -259,9 +259,21 @@ static int sm2_progress_inject(struct sm2_xfer_entry *xfer_entry,
 {
 	ssize_t hmem_copy_ret;
 
-	hmem_copy_ret =
-		ofi_copy_to_mr_iov(mr, iov, iov_count, 0, xfer_entry->user_data,
-				   xfer_entry->hdr.size);
+	/* The destination length is checked here as well: a receive buffer
+	 * shorter than the message must reach ofi_copy_to_mr_iov, which returns
+	 * the truncated count so the caller below reports -FI_ETRUNC. */
+	if (sm2_inline_copy_ok(mr, iov_count, xfer_entry->hdr.size) &&
+	    iov[0].iov_len >= xfer_entry->hdr.size) {
+		memcpy(iov[0].iov_base, xfer_entry->user_data,
+		       xfer_entry->hdr.size);
+		hmem_copy_ret = xfer_entry->hdr.size;
+		sm2_copy_stats.rx_inline++;
+	} else {
+		hmem_copy_ret = ofi_copy_to_mr_iov(mr, iov, iov_count, 0,
+						   xfer_entry->user_data,
+						   xfer_entry->hdr.size);
+		sm2_copy_stats.rx_general++;
+	}
 
 	if (hmem_copy_ret < 0) {
 		FI_WARN(&sm2_prov, FI_LOG_EP_CTRL,
