@@ -183,21 +183,49 @@ floor applies everywhere.  On x86_64 there is also a ceiling, the cost rising
 with the bytes the live entries touch, measured as extra L2 refills on both
 the sending and the receiving side, so a larger ring is not free.  On aarch64
 (Neoverse V1) no such ceiling was found out to a 256 KiB ring, eight times
-that core's L1 data cache.  So on x86_64 the ring wants to be the smallest
-that clears the stall floor -- about three entries at the message size in
-flight, 16 KiB for 4 KiB messages -- while on aarch64 a larger ring is better
-or indistinguishable and 64 KiB is the smallest span at which it stops
-improving.
+that core's L1 data cache.  Those two effects point in opposite directions on
+the two chips: on x86_64 towards a smaller ring than the 32 KiB default, on
+aarch64 towards a larger one.
 
-Two limits on that, both load-bearing.  The ring is derived from
-*FI_SM2_XFER_ENTRY_SIZE* and is not separately settable, so this is a fact
-about what a default should be rather than a knob to turn.  And every ring
-figure quoted here, including the per-chip recommendation, comes from two
-processes on one pair of cores, measured by another author; a process holding
-boxes to many peers at once touches that much ring in the same cache, and
-nobody has measured it.  Neither figure should be assumed to generalise to
-other silicon, and neither can be applied without knowing the message size in
-flight.
+**None of that is a setting, and the x86_64 half is not reachable at all.**
+The ring is derived from *FI_SM2_XFER_ENTRY_SIZE* rather than set directly,
+and the smaller ring the x86_64 measurement points at cannot be configured
+with a 4 KiB payload: the box refuses to enable unless the header plus the
+inject size fits a quarter of the ring, and a quarter of 16 KiB is 4096
+against the 4160 such a message needs.  Driven, with the default entry size:
+
+    FI_SM2_XFER_ENTRY_SIZE default, 16 KiB ring
+      "sm2 fast box NOT enabled: an inject of 4104 bytes plus a 56 byte
+       header does not fit a quarter of the 16384 byte ring"
+
+Lowering the entry size to make the ring legal makes the payload ineligible
+instead, because a 4096-byte entry carries only 4040 bytes of inject.  So the
+x86_64 direction is a statement about what the quarter-ring rule and the
+default should be, not advice a user can act on, and it is not offered here as
+a configuration.
+
+**And at many peers the ring does not appear to matter either way.**  All the
+figures above come from two processes on one pair of cores, where a rank holds
+one box.  In the all-to-all this page's own envelope is about, a rank holds up
+to twelve rings at once, and sweeping the ring across the whole legal range at
+one rank per core moves nothing that can be distinguished from the no-box
+arm's own run-to-run spread:
+
+| ring | 32 KiB | 64 KiB | 128 KiB | 256 KiB | 512 KiB |
+|---|---|---|---|---|---|
+| 8 peers | 0.900 | 0.895 | 0.887 | 0.912 | 0.912 |
+| 16 peers | 0.952 | 0.954 | 0.946 | 0.960 | 0.955 |
+
+The no-box arm's own spread in those cells is 1.0% to 4.6% at 8 peers and
+0.8% to 3.4% at 16.  No ring differs from the default by more than 1.3 points
+against a band of 3.4 to 4.6, and the stall counter that sets the floor at two
+processes
+(*drain_busy*) is zero per send in every one of those cells.  A bigger ring
+does cost memory that is touched -- minor faults in the timed window rise from
+1,621 to 9,341 at 8 peers across that range, and the same figures are
+repeatable to within 5% -- but at these peer counts that cost does not reach
+the wall clock.  At 64 peers the same sweep is unreadable: the no-box arm's
+spread there is 32% to 40%, which is wider than any ring effect in the table.
 
 ## What the slot count costs
 
