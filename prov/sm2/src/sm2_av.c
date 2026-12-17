@@ -140,7 +140,7 @@ static int sm2_av_remove(struct fid_av *av_fid, fi_addr_t *fi_addr,
 	ofi_genlock_lock(&util_av->lock);
 	for (i = 0; i < count; i++) {
 		gid = *((sm2_gid_t *) ofi_av_get_addr(util_av, fi_addr[i]));
-		if (gid > 0 && gid < SM2_MAX_UNIVERSE_SIZE)
+		if (gid > 0 && gid < sm2_universe_size)
 			sm2_av->reverse_lookup[gid] = FI_ADDR_NOTAVAIL;
 
 		ret = ofi_av_remove_addr(util_av, fi_addr[i]);
@@ -173,7 +173,7 @@ static int sm2_av_lookup(struct fid_av *av, fi_addr_t fi_addr, void *addr,
 	gid = *((sm2_gid_t *) ofi_av_get_addr(util_av, fi_addr));
 	ofi_genlock_unlock(&util_av->lock);
 
-	if (gid >= SM2_MAX_UNIVERSE_SIZE) {
+	if (gid >= sm2_universe_size) {
 		FI_WARN(&sm2_prov, FI_LOG_EP_DATA,
 			"Looking up fi_addr %" PRIu64
 			" which does not exist in map\n",
@@ -252,9 +252,14 @@ int sm2_av_open(struct fid_domain *domain, struct fi_av_attr *attr,
 	util_attr.addrlen = sizeof(sm2_gid_t);
 	util_attr.context_len = 0;
 	util_attr.flags = 0;
-	if (attr->count > SM2_MAX_UNIVERSE_SIZE) {
-		FI_INFO(&sm2_prov, FI_LOG_AV, "count %d exceeds max peers\n",
-			(int) attr->count);
+	/* the count check below needs the configured universe, and this is the
+	 * first thing in the provider to ask for it */
+	sm2_universe_init_env();
+	if (attr->count > sm2_universe_size) {
+		FI_INFO(&sm2_prov, FI_LOG_AV,
+			"count %d exceeds the %zu endpoints this universe "
+			"holds\n",
+			(int) attr->count, sm2_universe_size);
 		free(sm2_av);
 		return -FI_ENOSYS;
 	}
@@ -273,7 +278,7 @@ int sm2_av_open(struct fid_domain *domain, struct fi_av_attr *attr,
 	(*av)->ops = &sm2_av_ops;
 
 	/* Initialize all addresses to FI_ADDR_NOTAVAIL */
-	for (i = 0; i < SM2_MAX_UNIVERSE_SIZE; i++)
+	for (i = 0; i < (int) sm2_universe_size; i++)
 		sm2_av->reverse_lookup[i] = FI_ADDR_NOTAVAIL;
 
 	return 0;

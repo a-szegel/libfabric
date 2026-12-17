@@ -48,7 +48,38 @@
 
 #include <rdma/providers/fi_prov.h>
 
-#define SM2_MAX_UNIVERSE_SIZE 256
+/*
+ * How many endpoints one host's coordination file holds.  Set once at provider
+ * init from FI_SM2_UNIVERSE_SIZE, and read, never written, after that.  It
+ * decides the length of the allocation table and, with the region size, the
+ * extent of the file, so processes that disagree on it cannot share a file;
+ * sm2_mmap_check_compatibility() refuses that case.
+ *
+ * Entries are shared across every peer a process talks to rather than held per
+ * peer, and a geometry below about four entries per peer spends most of its
+ * time returning -FI_EAGAIN.  FI_SM2_NUM_XFER_ENTRIES therefore has to be
+ * raised alongside this: its 1024 default is four per peer at a universe of
+ * 256, and two per peer at 512.
+ *
+ * The ceiling below is a compile-time constant because things outside the
+ * file are sized and checked against it and cannot read a variable: the AV's
+ * reverse_lookup array, the two gid asserts, and the ep_cnt the provider
+ * advertises.  Against the ceiling those are the honest answer for the
+ * provider; against one file's universe_size they would be the answer for one
+ * file.  Raising the ceiling is a rebuild, not a file-format change.
+ */
+#define SM2_UNIVERSE_SIZE_MIN	  8
+#define SM2_UNIVERSE_SIZE_DEFAULT 256
+/*
+ * 1024 covers every instance EFA asks ncores slots for - the largest EC2
+ * instance today is 896 vCPUs - and costs 8 bytes per slot per AV in
+ * reverse_lookup and nothing at all in the file, whose extent follows
+ * universe_size.
+ */
+#define SM2_MAX_UNIVERSE_SIZE	  1024
+
+extern size_t sm2_universe_size;
+
 /* TODO: Tune max GDRCopy size for SM2 */
 #define SM2_MAX_GDRCOPY_SIZE 3072
 
@@ -110,6 +141,12 @@ struct sm2_coord_file_header {
 	 * two builds with different strides would address, and write into,
 	 * each other's regions. */
 	int64_t ep_region_size;
+	/* How many entries the allocation table holds, and how many regions
+	 * the file was sized for.  Stamped and checked like ep_region_size,
+	 * and for the same reason: a joining process that assumed a different
+	 * length would run off the end of the table, and address regions the
+	 * file does not have. */
+	int64_t universe_size;
 
 	ptrdiff_t ep_allocation_offset; /* struct sm2_ep_allocation_entry */
 	ptrdiff_t ep_regions_offset; /* struct ep_region */
@@ -145,9 +182,25 @@ ssize_t sm2_entry_allocate(const char *name, struct sm2_mmap *map,
 			   sm2_gid_t *gid, bool self);
 void sm2_entry_free(struct sm2_mmap *map, sm2_gid_t gid);
 
+/* Read FI_SM2_UNIVERSE_SIZE once.  Callers that need sm2_universe_size before
+ * the coordination file is open call this first; it is idempotent. */
+void sm2_universe_init_env(void);
+
 ssize_t sm2_file_open_or_create(struct sm2_mmap *map_shared);
 void sm2_file_lock(struct sm2_mmap *map);
 void sm2_file_unlock(struct sm2_mmap *map);
+
+/*
+ * The length of the allocation table in an open file.  Walks over an existing
+ * file take it from here rather than from sm2_universe_size, so the file stays
+ * the authority on its own layout even though the compatibility check has
+ * already made the two agree.
+ */
+static inline size_t sm2_mmap_universe_size(struct sm2_mmap *map)
+{
+	struct sm2_coord_file_header *header = (void *) map->base;
+	return (size_t) header->universe_size;
+}
 
 static inline struct sm2_ep_allocation_entry *
 sm2_mmap_entries(struct sm2_mmap *map)

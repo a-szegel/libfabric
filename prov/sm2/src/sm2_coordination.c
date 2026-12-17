@@ -47,7 +47,68 @@
 #define SM2_COORDINATION_FILE	 SM2_COORDINATION_DIR "/fi_sm2_mmaps"
 #define SM2_STARTUP_MAX_TRIES	 1000
 
+size_t sm2_universe_size = SM2_UNIVERSE_SIZE_DEFAULT;
+
 static void sm2_file_attempt_shrink(struct sm2_mmap *map);
+
+/*
+ * Read FI_SM2_UNIVERSE_SIZE.  This belongs beside the other two geometry
+ * parameters in sm2_init.c's SM2_INI block; that file is not this change's to
+ * touch, so the read happens on the first open of the coordination file, which
+ * is still before anything uses the value.  The cost is that fi_info -e does
+ * not list the parameter until some process has opened a file.
+ */
+static void sm2_universe_read_env(void)
+{
+	size_t value;
+
+	fi_param_define(&sm2_prov, "universe_size", FI_PARAM_SIZE_T,
+			"How many endpoints one host's coordination file "
+			"holds. Transfer entries are shared across every peer "
+			"a process talks to, so FI_SM2_NUM_XFER_ENTRIES should "
+			"be at least four times this. Every process sharing a "
+			"host must use the same value. Range: [%d, %d]. "
+			"Default: %d",
+			SM2_UNIVERSE_SIZE_MIN, SM2_MAX_UNIVERSE_SIZE,
+			SM2_UNIVERSE_SIZE_DEFAULT);
+
+	if (!fi_param_get_size_t(&sm2_prov, "universe_size", &value)) {
+		if (value < SM2_UNIVERSE_SIZE_MIN ||
+		    value > SM2_MAX_UNIVERSE_SIZE) {
+			FI_WARN(&sm2_prov, FI_LOG_CORE,
+				"FI_SM2_UNIVERSE_SIZE of %zu is outside the "
+				"supported range [%d, %d], ignoring it\n",
+				value, SM2_UNIVERSE_SIZE_MIN,
+				SM2_MAX_UNIVERSE_SIZE);
+		} else {
+			sm2_universe_size = value;
+		}
+	}
+
+	/* Entries are shared across peers, not held per peer, so the ratio is
+	 * what decides whether a full universe can make progress.  Below about
+	 * four per peer a send spends nearly all of its time retrying. */
+	if (sm2_num_xfer_entries < 4 * sm2_universe_size)
+		FI_WARN(&sm2_prov, FI_LOG_CORE,
+			"universe size %zu with %zu transfer entries is %.2f "
+			"entries per peer at a full universe; below 4 a send "
+			"spends most of its time returning -FI_EAGAIN. "
+			"Consider FI_SM2_NUM_XFER_ENTRIES=%zu\n",
+			sm2_universe_size, sm2_num_xfer_entries,
+			(double) sm2_num_xfer_entries /
+				(double) sm2_universe_size,
+			4 * sm2_universe_size);
+
+	FI_INFO(&sm2_prov, FI_LOG_CORE, "universe size %zu endpoints\n",
+		sm2_universe_size);
+}
+
+void sm2_universe_init_env(void)
+{
+	static pthread_once_t once = PTHREAD_ONCE_INIT;
+
+	pthread_once(&once, sm2_universe_read_env);
+}
 int sm2_entry_lookup(const char *name, struct sm2_mmap *map);
 
 /*
@@ -63,10 +124,12 @@ static inline bool pid_lives(int pid)
 /*
  * Refuse an existing coordination file this build cannot share safely.
  *
- * The version catches a changed file or region layout.  The region size
- * catches two builds that agree on the layout but compute a different stride
- * between peer regions, which would otherwise have them write into each
- * other's regions with no error anywhere.
+ * The version catches a changed file or region layout.  The universe size
+ * catches two processes that would disagree about how long the allocation
+ * table is and how many regions the file has.  The region size catches two
+ * builds that agree on both and still compute a different stride between peer
+ * regions, which would otherwise have them write into each other's regions
+ * with no error anywhere.
  */
 static inline int
 sm2_mmap_check_compatibility(struct sm2_coord_file_header *tmp_header)
@@ -81,6 +144,21 @@ sm2_mmap_check_compatibility(struct sm2_coord_file_header *tmp_header)
 			"the existing file: %s\n",
 			tmp_header->file_version, SM2_VERSION,
 			SM2_COORDINATION_FILE);
+		return -FI_EAVAIL;
+	}
+
+	if (tmp_header->universe_size != (int64_t) sm2_universe_size) {
+		FI_WARN(&sm2_prov, FI_LOG_AV,
+			"Cannot open the sm2 coordination file because the "
+			"existing file holds (%ld) endpoints but this process "
+			"is configured for (%ld), so the two would disagree "
+			"about the length of the allocation table and about "
+			"which regions the file has.\n Every sm2 process "
+			"using the existing file must exit before a process "
+			"with a different FI_SM2_UNIVERSE_SIZE can run; "
+			"consider removing the existing file: %s\n",
+			(long) tmp_header->universe_size,
+			(long) sm2_universe_size, SM2_COORDINATION_FILE);
 		return -FI_EAVAIL;
 	}
 
@@ -228,6 +306,8 @@ ssize_t sm2_file_open_or_create(struct sm2_mmap *map_shared)
 	long int page_size;
 	long int max_file_size;
 
+	sm2_universe_init_env();
+
 	page_size = ofi_get_page_size();
 	if (page_size <= 0) {
 		FI_WARN(&sm2_prov, FI_LOG_AV,
@@ -262,9 +342,10 @@ ssize_t sm2_file_open_or_create(struct sm2_mmap *map_shared)
 
 	header->file_version = SM2_VERSION;
 	header->ep_region_size = sm2_calculate_size_offsets(NULL, NULL);
+	header->universe_size = (int64_t) sm2_universe_size;
 	header->ep_allocation_offset = sizeof(*header);
 	header->ep_regions_offset = header->ep_allocation_offset +
-				    (SM2_MAX_UNIVERSE_SIZE * sizeof(*entries));
+				    (sm2_universe_size * sizeof(*entries));
 	header->ep_regions_offset =
 		NEXT_MULTIPLE_OF(header->ep_regions_offset, page_size);
 
@@ -278,7 +359,7 @@ ssize_t sm2_file_open_or_create(struct sm2_mmap *map_shared)
 
 	header = (struct sm2_coord_file_header *) map_ours.base;
 	entries = sm2_mmap_entries(&map_ours);
-	for (item = 0; item < SM2_MAX_UNIVERSE_SIZE; item++)
+	for (item = 0; item < (int) sm2_universe_size; item++)
 		entries[item].pid = 0;
 
 	/* Make sure the header is written before we link the file,
@@ -355,7 +436,7 @@ ssize_t sm2_file_open_or_create(struct sm2_mmap *map_shared)
 	 */
 	header = (struct sm2_coord_file_header *) map_shared->base;
 	max_file_size = header->ep_regions_offset +
-			header->ep_region_size * SM2_MAX_UNIVERSE_SIZE;
+			header->ep_region_size * header->universe_size;
 	err = sm2_mmap_remap(map_shared, max_file_size);
 
 	/* File we created either became the shared file, or got unlinked */
@@ -458,7 +539,7 @@ retry_lookup:
 	}
 
 	/* fine, we could not find the entry, so now look for an empty slot */
-	for (item = 0; item < SM2_MAX_UNIVERSE_SIZE; item++) {
+	for (item = 0; item < (int) sm2_mmap_universe_size(map); item++) {
 		peer_pid = entries[item].pid;
 		if (peer_pid == 0)
 			goto found;
@@ -486,8 +567,8 @@ retry_lookup:
 
 	FI_WARN(&sm2_prov, FI_LOG_AV,
 		"No available entries were found in the coordination file, all "
-		"%d were used\n",
-		SM2_MAX_UNIVERSE_SIZE);
+		"%zu were used\n",
+		sm2_mmap_universe_size(map));
 	return -FI_EAVAIL;
 
 found:
@@ -522,7 +603,7 @@ int sm2_entry_lookup(const char *name, struct sm2_mmap *map)
 
 	entries = sm2_mmap_entries(map);
 	/* TODO Optimize this lookup*/
-	for (item = 0; item < SM2_MAX_UNIVERSE_SIZE; item++) {
+	for (item = 0; item < (int) sm2_mmap_universe_size(map); item++) {
 		if (0 == strncmp(name, entries[item].ep_name, OFI_NAME_MAX)) {
 			FI_DBG(&sm2_prov, FI_LOG_AV,
 			       "Found existing %s in slot %d\n", name, item);
@@ -628,7 +709,7 @@ static void sm2_file_attempt_shrink(struct sm2_mmap *map)
 	struct sm2_ep_allocation_entry *entries = sm2_mmap_entries(map);
 	int item;
 
-	for (item = 0; item < SM2_MAX_UNIVERSE_SIZE; item++) {
+	for (item = 0; item < (int) sm2_mmap_universe_size(map); item++) {
 		if (entries[item].pid != 0 &&
 		    pid_lives(abs(entries[item].pid))) {
 			FI_INFO(&sm2_prov, FI_LOG_AV,
@@ -638,6 +719,6 @@ static void sm2_file_attempt_shrink(struct sm2_mmap *map)
 		}
 	}
 
-	memset(entries, 0, sizeof(*entries) * SM2_MAX_UNIVERSE_SIZE);
+	memset(entries, 0, sizeof(*entries) * sm2_mmap_universe_size(map));
 	sm2_mmap_shrink_to_size(map, header->ep_regions_offset);
 }
