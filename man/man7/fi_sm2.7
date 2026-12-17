@@ -337,15 +337,30 @@ small rank counts: pinning 2, 4 or 8 ranks onto one NUMA node makes the
 run 1.7 to 2.0 times faster than spreading them across four, and the
 Linux scheduler\[cq]s own choice tracks the spread arrangement rather
 than the packed one.
-That reaches the ratio: at 4 peers the box is a 19% win with the ranks
-spread and a 2.7% win with them packed, with the same box share in both.
-\f[B]So the small-peer win on this machine is substantially a NUMA
-effect\f[R] \[en] the FIFO path bounces an entry between two address
-spaces and pays cross-node distance, where the box path writes once into
-a ring \[en] and a job that pins its ranks together should expect much
-less of it.
-At 16 peers and above placement stops mattering (1.06 at 16) and then
-reverses, because 24 cores per node is fewer than the ranks.
+That reaches the ratio, \f[B]and how far it reaches depends on the
+payload\f[R].
+At 4 peers and 4 KiB the box is a 19% win with the ranks spread and a
+2.7% win with them packed, so only a seventh of that win survives
+packing.
+At 1 byte and 64 bytes \[en] the sizes the table\[cq]s largest
+small-peer figures use \[en] the same comparison is a 57% win spread
+against a 38% win packed, so \f[B]two thirds of the win survives\f[R]:
+there the advantage is mostly intrinsic to the two paths and only partly
+a distance effect.
+The mechanism is the same either way \[en] the FIFO path bounces an
+entry between two address spaces and pays cross-node distance, where the
+box path writes once into a ring \[en] but at 4 KiB it also taxes the
+bulk copy, which is what makes that cell\[cq]s win almost entirely a
+placement artefact.
+A job that pins its ranks together should expect most of the
+small-payload win and very little of the 4 KiB one.
+The box share is identical across placements in every cell, so none of
+this is an arming difference.
+Where placement stops mattering also depends on the payload: at 4 KiB it
+is 16 peers (1.06 there) and above that it reverses, because 24 cores
+per node is fewer than the ranks; at 1 byte and 64 bytes the no-box arm
+is still 2.0 times slower spread than packed at 16 peers, so the
+boundary is further out.
 The figures above are what the scheduler gives; they are not what a
 packed job gets.
 .PP
