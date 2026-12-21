@@ -427,15 +427,21 @@ static_assert(sizeof(struct efa_proto_ctsdata_send_progress) <=
 struct efa_proto_rxe_recv {
 	struct efa_proto_rxe rxe;
 	struct efa_proto_recv_progress receiver;
+};
+
+/**
+ * @brief The remote memory an rxe reads its data from, and the progress of
+ * those reads
+ */
+struct efa_proto_rxe_reader {
 	struct efa_proto_rma_target rma;
 	struct efa_proto_read_progress read;
 };
 
 /**
- * @brief The rxe of a message
+ * @brief The rxe of an eager, medium or long CTS message
  *
- * Only an rxe that reads the message from the sender uses recv.rma and
- * recv.read.
+ * Every message rxe struct starts with it.
  */
 struct efa_proto_rxe_msg {
 	struct efa_proto_rxe_recv recv;
@@ -452,13 +458,29 @@ struct efa_proto_rxe_msg {
 };
 
 /**
- * @brief The rxe of an emulated write
+ * @brief The rxe of a long read or runt read message
  *
- * Only an rxe that reads the data from the sender uses recv.rma and
- * recv.read.
+ * A READ NACK switches a long read or runt read rxe to long CTS in place, so
+ * it starts with the message rxe.
+ */
+struct efa_proto_rxe_read_msg {
+	struct efa_proto_rxe_msg msg;
+	struct efa_proto_rxe_reader reader;
+};
+
+/**
+ * @brief The rxe of an emulated eager or long CTS write
  */
 struct efa_proto_rxe_write {
 	struct efa_proto_rxe_recv recv;
+};
+
+/**
+ * @brief The rxe of an emulated long read write
+ */
+struct efa_proto_rxe_read_write {
+	struct efa_proto_rxe_recv recv;
+	struct efa_proto_rxe_reader reader;
 };
 
 /**
@@ -517,7 +539,9 @@ static_assert(EFA_PROTO_TXE_RMA_END + sizeof(struct efa_proto_recv_progress) <=
 union efa_proto_rxe_slot {
 	struct efa_proto_rxe rxe;
 	struct efa_proto_rxe_msg msg;
+	struct efa_proto_rxe_read_msg read_msg;
 	struct efa_proto_rxe_write write;
+	struct efa_proto_rxe_read_write read_write;
 	struct efa_proto_rxe_read_rsp read_rsp;
 	struct efa_proto_rxe_atomic atomic;
 };
@@ -544,14 +568,27 @@ efa_proto_txe_rma(struct efa_proto_ope *txe)
 }
 
 /**
- * @brief The start of an rxe that reads its data from the sender
+ * @brief Whether an rxe's protocol reads its data from the sender
  */
-static inline struct efa_proto_rxe_recv *
-efa_proto_rxe_recv(struct efa_proto_ope *rxe)
+bool efa_proto_rxe_reads_from_sender(const struct efa_proto_ope *rxe);
+
+/**
+ * @brief The reader of an rxe that reads its data from the sender
+ *
+ * For code that only has the rxe, such as the read completion and the
+ * queued read paths. A write rxe keeps it right after its receiver, a message
+ * rxe right after the message rxe it starts with. Like
+ * efa_proto_ope_recv_progress(), this is generic code that picks the layout,
+ * here by the rxe's op.
+ */
+static inline struct efa_proto_rxe_reader *
+efa_proto_rxe_reader(struct efa_proto_ope *rxe)
 {
 	assert(rxe->type == EFA_PROTO_RXE);
-	assert(efa_proto_rxe_has_receiver(rxe));
-	return (struct efa_proto_rxe_recv *) rxe;
+	assert(efa_proto_rxe_reads_from_sender(rxe));
+	if (rxe->op == ofi_op_write)
+		return &((struct efa_proto_rxe_read_write *) rxe)->reader;
+	return &((struct efa_proto_rxe_read_msg *) rxe)->reader;
 }
 
 /**

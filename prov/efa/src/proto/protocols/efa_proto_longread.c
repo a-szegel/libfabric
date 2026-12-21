@@ -12,7 +12,7 @@
 #include "efa_proto_tracepoint.h"
 
 #define EFA_PROTO_LONGREAD_TXE struct efa_proto_txe_msg
-#define EFA_PROTO_LONGREAD_RXE struct efa_proto_rxe_msg
+#define EFA_PROTO_LONGREAD_RXE struct efa_proto_rxe_read_msg
 
 static inline EFA_PROTO_LONGREAD_RXE *
 efa_proto_longread_rxe(struct efa_proto_ope *rxe)
@@ -45,7 +45,7 @@ static ssize_t
 efa_proto_longread_handle_matched_rtm(struct efa_proto_pke *pkt_entry)
 {
 	struct efa_proto_ope *rxe = pkt_entry->ope;
-	EFA_PROTO_LONGREAD_RXE *msg_rxe = efa_proto_longread_rxe(rxe);
+	EFA_PROTO_LONGREAD_RXE *read_rxe = efa_proto_longread_rxe(rxe);
 	struct efa_proto_longread_rtm_base_hdr *rtm_hdr =
 		efa_proto_pke_get_longread_rtm_base_hdr(pkt_entry);
 	struct fi_rma_iov *read_iov = (struct fi_rma_iov *)
@@ -55,16 +55,16 @@ efa_proto_longread_handle_matched_rtm(struct efa_proto_pke *pkt_entry)
 	efa_proto_pke_prepare_matched_rtm(pkt_entry);
 
 	rxe->remote_ope_id = rtm_hdr->send_id;
-	msg_rxe->recv.rma.rma_iov_count = rtm_hdr->read_iov_count;
-	memcpy(msg_rxe->recv.rma.rma_iov, read_iov,
-	       msg_rxe->recv.rma.rma_iov_count * sizeof (struct fi_rma_iov));
+	read_rxe->reader.rma.rma_iov_count = rtm_hdr->read_iov_count;
+	memcpy(read_rxe->reader.rma.rma_iov, read_iov,
+	       read_rxe->reader.rma.rma_iov_count * sizeof (struct fi_rma_iov));
 
 	efa_proto_tracepoint(longread_read_posted, rxe->msg_id,
 			   (size_t) rxe->cq_entry.op_context, rxe->total_len);
 
 	ret = efa_proto_pke_post_remote_read_or_nack(rxe->ep, pkt_entry, rxe,
-						     &msg_rxe->recv.rma,
-						     &msg_rxe->recv.read, 0);
+						     &read_rxe->reader.rma,
+						     &read_rxe->reader.read, 0);
 	efa_proto_pke_release_rx(pkt_entry);
 	return ret;
 }

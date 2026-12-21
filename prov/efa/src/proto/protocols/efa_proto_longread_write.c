@@ -18,7 +18,7 @@
 #include "efa_proto_longread.h"
 
 #define EFA_PROTO_LONGREAD_WRITE_TXE struct efa_proto_txe_rma
-#define EFA_PROTO_LONGREAD_WRITE_RXE struct efa_proto_rxe_write
+#define EFA_PROTO_LONGREAD_WRITE_RXE struct efa_proto_rxe_read_write
 
 static inline EFA_PROTO_LONGREAD_WRITE_TXE *
 efa_proto_longread_write_txe(struct efa_proto_ope *txe)
@@ -295,13 +295,13 @@ void efa_proto_longread_write_handle_rtw_recv(struct efa_proto_pke *pkt_entry)
 	rxe->peer = pkt_entry->peer;
 	rxe->remote_ope_id = rtw_hdr->send_id;
 	write_rxe = efa_proto_longread_write_rxe(rxe);
-	write_rxe->recv.rma.rma_iov_count = rtw_hdr->read_iov_count;
-	memcpy(write_rxe->recv.rma.rma_iov, read_iov,
-	       write_rxe->recv.rma.rma_iov_count * sizeof(struct fi_rma_iov));
+	write_rxe->reader.rma.rma_iov_count = rtw_hdr->read_iov_count;
+	memcpy(write_rxe->reader.rma.rma_iov, read_iov,
+	       write_rxe->reader.rma.rma_iov_count * sizeof(struct fi_rma_iov));
 
 	err = efa_proto_pke_post_remote_read_or_nack(rxe->ep, pkt_entry, rxe,
-						     &write_rxe->recv.rma,
-						     &write_rxe->recv.read, 0);
+						     &write_rxe->reader.rma,
+						     &write_rxe->reader.read, 0);
 
 	efa_proto_pke_release_rx(pkt_entry);
 
@@ -309,7 +309,7 @@ void efa_proto_longread_write_handle_rtw_recv(struct efa_proto_pke *pkt_entry)
 		EFA_WARN(FI_LOG_CQ,
 			"RDMA post read or queue failed, tx_id %u, rma_iov_count %zu, total_len %" PRIu64 ": %s\n",
 			rxe->remote_ope_id,
-			write_rxe->recv.rma.rma_iov_count,
+			write_rxe->reader.rma.rma_iov_count,
 			rxe->total_len,
 			fi_strerror(-err));
 		efa_base_ep_write_eq_error(&ep->base_ep, err, FI_EFA_ERR_RDMA_READ_POST);

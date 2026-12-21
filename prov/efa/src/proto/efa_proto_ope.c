@@ -18,6 +18,9 @@
 #include "protocols/efa_proto_atomic.h"
 #include "protocols/efa_proto_longcts.h"
 #include "protocols/efa_proto_longcts_write.h"
+#include "protocols/efa_proto_longread.h"
+#include "protocols/efa_proto_longread_write.h"
+#include "protocols/efa_proto_runtread.h"
 #include "protocols/efa_proto_device_read.h"
 #include "protocols/efa_proto_longcts_rtr.h"
 #include "protocols/efa_proto_short_rtr.h"
@@ -2334,6 +2337,17 @@ int efa_proto_ope_post_remote_read_or_queue(
 }
 
 /**
+ * @brief Whether an rxe's protocol reads its data from the sender
+ */
+bool efa_proto_rxe_reads_from_sender(const struct efa_proto_ope *rxe)
+{
+	assert(rxe->type == EFA_PROTO_RXE);
+	return rxe->proto == &efa_proto_longread ||
+	       rxe->proto == &efa_proto_runtread ||
+	       rxe->proto == &efa_proto_longread_write;
+}
+
+/**
  * @brief Repost the reads of an ope whose reads were queued
  *
  * The ope is a device read txe, or an rxe that reads its data from the sender.
@@ -2343,11 +2357,11 @@ int efa_proto_ope_post_remote_read_or_queue(
 static int efa_proto_ope_post_queued_read(struct efa_proto_ope *ope)
 {
 	struct efa_proto_txe_device_read *device_read;
-	struct efa_proto_rxe_recv *recv;
+	struct efa_proto_rxe_reader *reader;
 
 	if (ope->type == EFA_PROTO_RXE) {
-		recv = efa_proto_rxe_recv(ope);
-		return efa_proto_ope_post_read(ope, &recv->rma, &recv->read);
+		reader = efa_proto_rxe_reader(ope);
+		return efa_proto_ope_post_read(ope, &reader->rma, &reader->read);
 	}
 
 	device_read = efa_proto_device_read_txe(ope);
