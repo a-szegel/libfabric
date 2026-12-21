@@ -9,6 +9,7 @@
 #include <ofi_proto.h>
 
 #include "efa_proto_pke.h"
+#include "efa_cacheline.h"
 
 #define EFA_PROTO_IOV_LIMIT		(4)
 
@@ -92,6 +93,7 @@ enum efa_proto_cuda_copy_method {
 struct efa_proto_ope {
 	/* cache line 1 start */
 	/* shared fast path fields */
+	EFA_CACHELINE_GROUP_BEGIN(shared_line1)
 	/* enum efa_proto_ope_type */
 	uint8_t type;
 	/* enum efa_proto_ope_state */
@@ -120,23 +122,31 @@ struct efa_proto_ope {
 	uint32_t local_ope_id;
 	/* cache line 2 starts inside following struct */
 	struct iovec iov[EFA_PROTO_IOV_LIMIT];
+	EFA_CACHELINE_GROUP_END(shared_line1)
 	/* progress fast path fields */
+	EFA_CACHELINE_GROUP_BEGIN(progress_line2)
 	/* queued_entry is linked with ope_queued_list in efa_proto_ep */
 	struct dlist_entry queued_entry;
+	EFA_CACHELINE_GROUP_END(progress_line2)
 	/* cache line 3 start */
 	/* shared fast path fields */
+	EFA_CACHELINE_GROUP_BEGIN(shared_line3)
 	struct fi_cq_tagged_entry cq_entry;
 	/* cache line 4 starts inside following struct */
 	void *desc[EFA_PROTO_IOV_LIMIT];
+	EFA_CACHELINE_GROUP_END(shared_line3)
 	/* shared fast path fields */
+	EFA_CACHELINE_GROUP_BEGIN(shared_line4)
 	/* ep_entry is linked to base_ep.ope_list */
 	struct dlist_entry ep_entry;
 	/* linked with tx/rxe_list in rdm_peer */
 	struct dlist_entry peer_entry;
 	/* Queued packets due to TX queue full or RNR backoff */
 	struct dlist_entry queued_pkts;
+	EFA_CACHELINE_GROUP_END(shared_line4)
 	/* cache line 5 start */
 	/* shared fast path fields */
+	EFA_CACHELINE_GROUP_BEGIN(shared_line5)
 	/**
 	 * Snapshots of each desc[i] efa_proto_mr generation counter,
 	 * captured at dispatch time (and re-captured whenever desc[] is
@@ -164,12 +174,48 @@ struct efa_proto_ope {
 	uint64_t fi_flags;
 	/* cache line 6 starts inside following struct */
 	struct fid_mr *mr[EFA_PROTO_IOV_LIMIT];
+	EFA_CACHELINE_GROUP_END(shared_line5)
 #if ENABLE_DEBUG
 	/* slow path fields */
 	/* linked with ope_recv_list in efa_proto_ep */
 	struct dlist_entry pending_recv_entry;
 #endif
 };
+
+/*
+ * Cache line layout checks. They are compiled only with CHECK_STRUCT_ORDERING.
+ * The fast path ends with the shared group of cache line 5. The debug-only
+ * member comes after it, so it never moves a fast path field.
+ */
+/* Shared code structs that struct efa_proto_ope embeds */
+EFA_ASSERT_SHARED_STRUCT_SIZE(struct dlist_entry, 2 * sizeof(void *));
+EFA_ASSERT_SHARED_STRUCT_SIZE(struct fi_cq_tagged_entry,
+			      2 * sizeof(void *) + sizeof(size_t) +
+			      3 * sizeof(uint64_t));
+
+/* The fast path does not grow past the six cache lines it spans now */
+EFA_ASSERT_FAST_PATH_MAX_CACHELINES(struct efa_proto_ope, shared_line5, 6);
+
+/* No group grows past the cache lines it uses now */
+EFA_ASSERT_GROUP_MAX_CACHELINES(struct efa_proto_ope, shared_line1, 2);
+EFA_ASSERT_GROUP_MAX_CACHELINES(struct efa_proto_ope, progress_line2, 1);
+EFA_ASSERT_GROUP_MAX_CACHELINES(struct efa_proto_ope, shared_line3, 2);
+EFA_ASSERT_GROUP_MAX_CACHELINES(struct efa_proto_ope, shared_line4, 1);
+EFA_ASSERT_GROUP_MAX_CACHELINES(struct efa_proto_ope, shared_line5, 2);
+
+/*
+ * iov[0] stays in cache line 1, so the members before it, which a send
+ * completion reads, stay there too. An ope with one iov that is not queued
+ * does not touch cache line 2, which holds only the tail of iov and
+ * queued_entry: cq_entry starts cache line 3. desc[0] stays in cache line 3
+ * with cq_entry, so a received MEDIUM or CTSDATA packet reads only cache lines
+ * 1 and 3 of the ope. A txe with one iov does not touch the tail of mr in
+ * cache line 6: mr[0] stays in cache line 5. The macros count lines from 0.
+ */
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, iov[0], 0);
+EFA_ASSERT_FIELD_STARTS_CACHELINE(struct efa_proto_ope, cq_entry);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, desc[0], 2);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_ope, mr[0], 4);
 
 /* Every bit set is reserved as an ope id that is never legal, so a peer-owned
  * id that has not been learned yet cannot be mistaken for a pool index. */
@@ -472,6 +518,7 @@ struct efa_proto_rxe_msg {
 	/* cache line 1 start */
 	/* cache line 2-7 starts inside following struct */
 	/* shared fast path fields */
+	EFA_CACHELINE_GROUP_BEGIN(shared)
 	struct efa_proto_rxe_recv recv;
 	/** the head of the list of the unexpected packets of the message */
 	struct efa_proto_pke *unexp_pkt;
@@ -481,7 +528,30 @@ struct efa_proto_rxe_msg {
 	struct efa_proto_rxe_map *rxe_map;
 	/** bytes the sender sent in the REQ packets of a runt read */
 	uint64_t bytes_runt;
+	EFA_CACHELINE_GROUP_END(shared)
 };
+
+/*
+ * Cache line layout checks of the message rxe. They are compiled only with
+ * CHECK_STRUCT_ORDERING. A debug build adds pending_recv_entry to the ope at
+ * the start of the rxe, which moves every member below by 16 bytes, so the
+ * checks hold for a release build only.
+ */
+#if !ENABLE_DEBUG
+/* The fast path does not grow past the seven cache lines it spans now */
+EFA_ASSERT_FAST_PATH_MAX_CACHELINES(struct efa_proto_rxe_msg, shared, 7);
+
+/* No group grows past the cache lines it uses now */
+EFA_ASSERT_GROUP_MAX_CACHELINES(struct efa_proto_rxe_msg, shared, 7);
+
+/*
+ * The message state shares cache line 7 with the end of the receiver, so an
+ * eager, medium or long CTS receive stops at cache line 7. The macros count
+ * lines from 0.
+ */
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_rxe_msg, unexp_pkt, 6);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_rxe_msg, bytes_runt, 6);
+#endif
 
 /**
  * @brief The rxe of a long read or runt read message
@@ -493,14 +563,39 @@ struct efa_proto_rxe_read_msg {
 	/* cache line 1 start */
 	/* cache line 2-7 starts inside following struct */
 	/* shared fast path fields */
+	EFA_CACHELINE_GROUP_BEGIN(shared)
 	struct efa_proto_rxe_msg msg;
 	/* cache line 8 start */
 	/* cache line 9-10 starts inside following struct */
 	struct efa_proto_rxe_reader reader;
+	EFA_CACHELINE_GROUP_END(shared)
 	/* slow path fields */
 	/** provider errno the PEER_ERROR packet of an aborted read carries */
 	int peer_error_prov_errno;
 };
+
+/*
+ * Cache line layout checks of the read message rxe. They are compiled only
+ * with CHECK_STRUCT_ORDERING. Like the message rxe checks, they hold for a
+ * release build only.
+ */
+#if !ENABLE_DEBUG
+/* The fast path does not grow past the ten cache lines it spans now */
+EFA_ASSERT_FAST_PATH_MAX_CACHELINES(struct efa_proto_rxe_read_msg, shared, 10);
+
+/* No group grows past the cache lines it uses now */
+EFA_ASSERT_GROUP_MAX_CACHELINES(struct efa_proto_rxe_read_msg, shared, 10);
+
+/*
+ * peer_error_prov_errno comes after the reader, so the reader starts cache
+ * line 8, and the read progress, rma_iov_count and rma_iov[0] share that line.
+ * A long read or runt read receive of one remote iov does not touch cache
+ * lines 9 and 10. The macros count lines from 0.
+ */
+EFA_ASSERT_FIELD_STARTS_CACHELINE(struct efa_proto_rxe_read_msg, reader);
+EFA_ASSERT_FIELD_IN_CACHELINE(struct efa_proto_rxe_read_msg,
+			      reader.rma.rma_iov[0], 7);
+#endif
 
 /**
  * @brief The rxe of an emulated eager or long CTS write
