@@ -79,8 +79,15 @@ enum efa_proto_cuda_copy_method {
 /**
  * @brief EFA proto operation entry (ope)
  *
+ * queued_ctrl_type and queued_entry are progress fields, which only a
+ * queued ope uses, but they sit among the shared fast path fields.
+ * queued_ctrl_type fills the byte after iov_count. queued_entry fills cache
+ * line 2 with the tail of iov, so that an ope with one iov that is not
+ * queued does not touch cache line 2.
  */
 struct efa_proto_ope {
+	/* cache line 1 start */
+	/* shared fast path fields */
 	/* enum efa_proto_ope_type */
 	uint8_t type;
 	/**
@@ -103,23 +110,14 @@ struct efa_proto_ope {
 	uint8_t req_pkt_type;
 	uint8_t iov_count;
 	uint8_t queued_ctrl_type;
-
 	struct efa_proto_ep *ep;
 	struct efa_proto_peer *peer;
 	struct efa_proto_iface *proto; /**< protocol of the operation */
-
 	/** this ope's own id, from efa_proto_ope_get_ope_id() */
 	uint32_t local_ope_id;
 	/** the id of the peer's ope of the same transfer */
 	uint32_t remote_ope_id;
-
 	uint32_t msg_id;
-	uint32_t efa_outstanding_tx_ops;
-
-	uint64_t total_len;
-
-	uint64_t fi_flags;
-
 	/**
 	 * @brief used by EFA provider to check status of an operation entry
 	 * @details
@@ -130,36 +128,36 @@ struct efa_proto_ope {
 	 * applied to CQ entry's returned to user.
 	 */
 	uint32_t internal_flags;
-
+	/* cache line 2 starts inside following struct */
 	struct iovec iov[EFA_PROTO_IOV_LIMIT];
-	void *desc[EFA_PROTO_IOV_LIMIT];
+	/* queued_entry is linked with ope_queued_list in efa_proto_ep */
+	struct dlist_entry queued_entry;
+	/* cache line 3 start */
+	struct fi_cq_tagged_entry cq_entry;
+	uint64_t total_len;
+	uint64_t fi_flags;
+	/* cache line 4 start */
+	/* ep_entry is linked to base_ep.ope_list */
+	struct dlist_entry ep_entry;
+	/* linked with tx/rxe_list in rdm_peer */
+	struct dlist_entry peer_entry;
+	/* Queued packets due to TX queue full or RNR backoff */
+	struct dlist_entry queued_pkts;
+	/* entry is linked with ope_longcts_send_list in efa_proto_ep */
+	struct dlist_entry entry;
+	/* cache line 5 start */
 	/**
 	 * Snapshots of each desc[i] efa_proto_mr generation counter,
 	 * captured at dispatch time (and re-captured whenever desc[] is
 	 * rewritten). Used by the data path to detect a closed MR.
 	 */
 	uint32_t desc_gen[EFA_PROTO_IOV_LIMIT];
+	void *desc[EFA_PROTO_IOV_LIMIT];
+	uint32_t efa_outstanding_tx_ops;
+	/* cache line 6 starts inside following struct */
 	struct fid_mr *mr[EFA_PROTO_IOV_LIMIT];
-
-	struct fi_cq_tagged_entry cq_entry;
-
-	/* entry is linked with ope_longcts_send_list in efa_proto_ep */
-	struct dlist_entry entry;
-
-	/* ep_entry is linked to base_ep.ope_list */
-	struct dlist_entry ep_entry;
-
-	/* queued_entry is linked with ope_queued_list in efa_proto_ep */
-	struct dlist_entry queued_entry;
-
-	/* Queued packets due to TX queue full or RNR backoff */
-	struct dlist_entry queued_pkts;
-
-
-	/* linked with tx/rxe_list in rdm_peer */
-	struct dlist_entry peer_entry;
-
 #if ENABLE_DEBUG
+	/* slow path fields */
 	/* linked with ope_recv_list in efa_proto_ep */
 	struct dlist_entry pending_recv_entry;
 #endif
